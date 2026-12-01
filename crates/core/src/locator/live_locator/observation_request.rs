@@ -161,4 +161,10 @@ impl ObservationRequest {
     pub fn hydrates_root_name_from_children(self) -> bool {
         self.evidence_plan.hydrates_root_name_from_children()
     }
+
+    /// Adds name and value reads so tokenless positional rows can be proven by name.
+    pub(crate) fn with_positional_name_evidence(mut self) -> Self {
+        self.evidence_plan = self.evidence_plan.with_names_and_values();
+        self
+    }
 }

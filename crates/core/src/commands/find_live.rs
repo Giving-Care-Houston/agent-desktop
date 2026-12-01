@@ -97,7 +97,7 @@ fn rooted_resolution(
 ) -> Result<LocatorResolution, AppError> {
     let (_, local_root_ref) = crate::refs::ref_token::resolve_ref_target(root_ref)?;
     let entry = crate::commands::helpers::load_ref_entry(root_ref, context)?;
-    crate::locator::live_locator::resolve_query_from(adapter, query, request, |deadline| {
+    crate::locator::live_locator::resolve_query_from(adapter, query, request, |deadline, _| {
         let read = read_saved_root(
             adapter,
             &entry,

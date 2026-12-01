@@ -39,6 +39,7 @@ mod observation_root;
 mod observation_source;
 mod observed_node;
 mod observed_observation;
+mod observed_positional;
 mod observed_subtree;
 mod observed_tree;
 mod predicate;
@@ -94,6 +95,8 @@ pub use validate::{validate_query, validate_request};
 mod evaluator_identifier_tests;
 #[cfg(test)]
 mod evaluator_tests;
+#[cfg(test)]
+mod materialize_positional_tests;
 #[cfg(test)]
 mod materialize_tests;
 #[cfg(test)]

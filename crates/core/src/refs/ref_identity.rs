@@ -5,6 +5,9 @@ use crate::{
     tree::roles::is_mutable_value_role,
 };
 
+#[path = "ref_positional_id.rs"]
+pub(crate) mod ref_positional_id;
+
 const ELEMENT_TOKEN_TAG: &str = "token:";
 
 /// The element token a ref carries: the adapter's own bytes, which only that
