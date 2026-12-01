@@ -118,6 +118,7 @@ fn resolve_point_from_entry(
         x: bounds.x + bounds.width / 2.0,
         y: bounds.y + bounds.height / 2.0,
     };
+    super::point_display::require_point_on_display(adapter, &point, deadline)?;
     if verify_receives_events {
         crate::actionability::require_receives_events(&handle, point.clone(), adapter, deadline)?;
     }

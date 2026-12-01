@@ -64,13 +64,18 @@ fn verify_selection(
 #[cfg(any(target_os = "macos", test))]
 fn first_delivered<T>(
     attempts: impl IntoIterator<Item = T>,
-    mut write: impl FnMut(T) -> Result<bool, agent_desktop_core::AdapterError>,
-) -> Result<bool, agent_desktop_core::AdapterError> {
+    mut write: impl FnMut(
+        T,
+    ) -> Result<
+        agent_desktop_core::DeliveryOutcome,
+        agent_desktop_core::AdapterError,
+    >,
+) -> Result<agent_desktop_core::DeliveryOutcome, agent_desktop_core::AdapterError> {
     let mut first_failure = None;
     for attempt in attempts {
         match write(attempt) {
-            Ok(true) => return Ok(true),
-            Ok(false) => {}
+            Ok(agent_desktop_core::DeliveryOutcome::NotDelivered) => {}
+            Ok(outcome) => return Ok(outcome),
             Err(error)
                 if error.disposition == agent_desktop_core::DeliverySemantics::not_delivered() =>
             {
@@ -81,13 +86,33 @@ fn first_delivered<T>(
     }
     match first_failure {
         Some(error) => Err(error),
-        None => Ok(false),
+        None => Ok(agent_desktop_core::DeliveryOutcome::NotDelivered),
+    }
+}
+
+/// A target already selected before the write proves nothing by being
+/// selected after it, so a selection that held beforehand sends nothing and
+/// reports the state as already satisfied.
+#[cfg(any(target_os = "macos", test))]
+fn settle_selection(
+    held_before: bool,
+    write: impl FnOnce() -> Result<bool, agent_desktop_core::AdapterError>,
+    verify: impl FnOnce() -> bool,
+) -> Result<agent_desktop_core::DeliveryOutcome, agent_desktop_core::AdapterError> {
+    use agent_desktop_core::{DeliveryObservation, DeliveryOutcome};
+    if held_before {
+        return Ok(DeliveryOutcome::Satisfied);
+    }
+    if verify_selection(write()?, verify)? {
+        Ok(DeliveryOutcome::Delivered(DeliveryObservation::Verified))
+    } else {
+        Ok(DeliveryOutcome::NotDelivered)
     }
 }
 
 #[cfg(target_os = "macos")]
 mod imp {
-    use agent_desktop_core::{AdapterError, Deadline, DeliveryObservation, DeliveryOutcome};
+    use agent_desktop_core::{AdapterError, Deadline, DeliveryOutcome};
     use core_foundation::{array::CFArray, base::TCFType};
 
     use crate::tree::AXElement;
@@ -120,8 +145,9 @@ mod imp {
         element: &AXElement,
         deadline: Deadline,
     ) -> Result<DeliveryOutcome, AdapterError> {
-        if select_member_directly(element, deadline)? {
-            return Ok(DeliveryOutcome::Delivered(DeliveryObservation::Verified));
+        let direct = select_member_directly(element, deadline)?;
+        if direct != DeliveryOutcome::NotDelivered {
+            return Ok(direct);
         }
         if element_activates_by_selection(element, deadline)
             || advertises_own_selection(element, deadline)
@@ -152,8 +178,9 @@ mod imp {
             let Some(parent) = parent_of(&container, deadline) else {
                 return Ok(DeliveryOutcome::NotDelivered);
             };
-            if select_member_in_container(&parent, element, deadline)? {
-                return Ok(DeliveryOutcome::Delivered(DeliveryObservation::Verified));
+            let outcome = select_member_in_container(&parent, element, deadline)?;
+            if outcome != DeliveryOutcome::NotDelivered {
+                return Ok(outcome);
             }
             container = parent;
         }
@@ -171,12 +198,14 @@ mod imp {
             let Some(parent) = parent_of(&member, deadline) else {
                 return Ok(DeliveryOutcome::NotDelivered);
             };
-            if select_member_in_container(&parent, &member, deadline)? {
-                return Ok(DeliveryOutcome::Delivered(DeliveryObservation::Verified));
+            let outcome = select_member_in_container(&parent, &member, deadline)?;
+            if outcome != DeliveryOutcome::NotDelivered {
+                return Ok(outcome);
             }
             member = parent;
-            if select_member_directly(&member, deadline)? {
-                return Ok(DeliveryOutcome::Delivered(DeliveryObservation::Verified));
+            let direct = select_member_directly(&member, deadline)?;
+            if direct != DeliveryOutcome::NotDelivered {
+                return Ok(direct);
             }
         }
         Ok(DeliveryOutcome::NotDelivered)
@@ -185,18 +214,19 @@ mod imp {
     fn select_member_directly(
         member: &AXElement,
         deadline: Deadline,
-    ) -> Result<bool, AdapterError> {
+    ) -> Result<DeliveryOutcome, AdapterError> {
         if !crate::actions::ax_helpers::is_attr_settable(member, SELECTED, deadline)? {
-            return Ok(false);
+            return Ok(DeliveryOutcome::NotDelivered);
         }
-        let delivered =
-            crate::actions::ax_helpers::set_ax_bool_or_err(member, SELECTED, true, deadline)?;
-        super::verify_selection(delivered, || {
-            super::settled(deadline, || {
-                crate::tree::properties::attributes::copy_bool_attr(member, SELECTED, deadline)
-                    == Some(true)
-            })
-        })
+        let selected = || {
+            crate::tree::properties::attributes::copy_bool_attr(member, SELECTED, deadline)
+                == Some(true)
+        };
+        super::settle_selection(
+            selected(),
+            || crate::actions::ax_helpers::set_ax_bool_or_err(member, SELECTED, true, deadline),
+            || super::settled(deadline, selected),
+        )
     }
 
     /// A collection may take its selection on an ancestor of the member, an
@@ -207,18 +237,22 @@ mod imp {
         container: &AXElement,
         member: &AXElement,
         deadline: Deadline,
-    ) -> Result<bool, AdapterError> {
+    ) -> Result<DeliveryOutcome, AdapterError> {
         let mut first_failure = None;
         for attribute in SELECTION_ATTRIBUTES {
             if !crate::actions::ax_helpers::is_attr_settable(container, attribute, deadline)? {
                 continue;
             }
+            let targets = selection_targets(container, member, deadline);
+            if selection_contains(container, &targets, attribute, deadline) {
+                return Ok(DeliveryOutcome::Satisfied);
+            }
             match super::first_delivered(
                 selection_candidates(container, member, deadline),
                 |candidate| write_selection(container, &candidate, attribute, deadline),
             ) {
-                Ok(true) => return Ok(true),
-                Ok(false) => {}
+                Ok(DeliveryOutcome::NotDelivered) => {}
+                Ok(outcome) => return Ok(outcome),
                 Err(error)
                     if error.disposition
                         == agent_desktop_core::DeliverySemantics::not_delivered() =>
@@ -230,7 +264,7 @@ mod imp {
         }
         match first_failure {
             Some(error) => Err(error),
-            None => Ok(false),
+            None => Ok(DeliveryOutcome::NotDelivered),
         }
     }
 
@@ -258,7 +292,7 @@ mod imp {
         member: &AXElement,
         attribute: &str,
         deadline: Deadline,
-    ) -> Result<bool, AdapterError> {
+    ) -> Result<DeliveryOutcome, AdapterError> {
         let members = selection_array(member);
         let cf_attr = core_foundation::string::CFString::new(attribute);
         let error = crate::tree::properties::ax_ipc::set_attribute_value(
@@ -273,9 +307,11 @@ mod imp {
             "AXUIElementSetAttributeValue",
             error,
         )?;
-        super::verify_selection(delivered, || {
-            holds_selection(container, member, attribute, deadline)
-        })
+        super::settle_selection(
+            false,
+            || Ok(delivered),
+            || holds_selection(container, member, attribute, deadline),
+        )
     }
 
     /// `AXElement` does not implement `TCFType`, so the array is built through

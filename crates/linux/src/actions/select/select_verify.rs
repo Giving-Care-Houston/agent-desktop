@@ -28,6 +28,22 @@ pub(in crate::actions) fn commit_unobserved(
     }
 }
 
+/// A selection written to the container's own selection state, with no action
+/// of the item, never reaches the application's handler for that item. Its
+/// read-back proves the state it wrote and not the application's response,
+/// so a verified read-back is reported as unproven.
+pub(in crate::actions) fn state_write_is_unproven(
+    outcome: agent_desktop_core::DeliveryOutcome,
+) -> agent_desktop_core::DeliveryOutcome {
+    use agent_desktop_core::{DeliveryObservation, DeliveryOutcome};
+    match outcome {
+        DeliveryOutcome::Delivered(DeliveryObservation::Verified) => {
+            DeliveryOutcome::observed(commit_unobserved(true, Some(true)))
+        }
+        other => other,
+    }
+}
+
 pub(in crate::actions) fn says_something(shown: &str) -> bool {
     shown
         .chars()

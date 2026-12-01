@@ -1,4 +1,6 @@
-use agent_desktop_core::{AdapterError, DeliverySemantics, ErrorCode};
+use agent_desktop_core::{
+    AdapterError, DeliveryObservation, DeliveryOutcome, DeliverySemantics, ErrorCode,
+};
 
 use super::role_activates_by_selection;
 
@@ -28,7 +30,7 @@ fn accepted_selection_with_failed_readback_never_authorizes_another_write() {
     let mut attempts = 0;
     let error = super::first_delivered([false, true], |verified| {
         attempts += 1;
-        super::verify_selection(true, || verified)
+        super::settle_selection(false, || Ok(true), || verified)
     })
     .unwrap_err();
     assert_eq!(attempts, 1);
@@ -52,19 +54,37 @@ fn uncertain_selection_failure_stops_while_not_delivered_keeps_trying() {
     assert_eq!(uncertain.disposition, DeliverySemantics::uncertain());
 
     let mut safe_attempts = 0;
-    assert!(
-        super::first_delivered([false, true], |succeeds| {
-            safe_attempts += 1;
-            if succeeds {
-                Ok(true)
-            } else {
-                Err(AdapterError::new(ErrorCode::ActionFailed, "refused")
-                    .with_disposition(DeliverySemantics::not_delivered()))
-            }
-        })
-        .unwrap()
+    let outcome = super::first_delivered([false, true], |succeeds| {
+        safe_attempts += 1;
+        if succeeds {
+            Ok(DeliveryOutcome::Delivered(DeliveryObservation::Verified))
+        } else {
+            Err(AdapterError::new(ErrorCode::ActionFailed, "refused")
+                .with_disposition(DeliverySemantics::not_delivered()))
+        }
+    })
+    .unwrap();
+    assert_eq!(
+        outcome,
+        DeliveryOutcome::Delivered(DeliveryObservation::Verified)
     );
     assert_eq!(safe_attempts, 2);
+}
+
+#[test]
+fn a_selection_that_held_before_the_write_sends_nothing_and_is_satisfied() {
+    let outcome = super::settle_selection(
+        true,
+        || panic!("an already selected target was written"),
+        || panic!("an already selected target was read back"),
+    )
+    .unwrap();
+    assert_eq!(outcome, DeliveryOutcome::Satisfied);
+    let written = super::settle_selection(false, || Ok(true), || true).unwrap();
+    assert_eq!(
+        written,
+        DeliveryOutcome::Delivered(DeliveryObservation::Verified)
+    );
 }
 
 #[test]

@@ -53,6 +53,7 @@ pub(crate) fn resolve_point_from_ref_or_xy_with_context(
             x: bounds.x + bounds.width / 2.0,
             y: bounds.y + bounds.height / 2.0,
         };
+        super::point_display::require_point_on_display(adapter, &point, deadline)?;
         actionability::require_receives_events(&handle, point.clone(), adapter, deadline)?;
         return Ok(ResolvedPoint {
             point,
@@ -63,6 +64,7 @@ pub(crate) fn resolve_point_from_ref_or_xy_with_context(
         });
     }
     if let Some((x, y)) = args.xy {
+        super::point_display::require_point_on_display(adapter, &Point { x, y }, deadline)?;
         return Ok(ResolvedPoint {
             point: Point { x, y },
             focused: false,
