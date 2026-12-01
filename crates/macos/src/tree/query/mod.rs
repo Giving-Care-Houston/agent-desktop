@@ -87,7 +87,7 @@ fn observe_tree_once(
     deadline: Deadline,
 ) -> Result<ObservedTree, AdapterError> {
     let resolved = resolve_root(root, request, deadline)?;
-    let (tree, renderer_ready, stats) =
+    let (tree, renderer_ready, native_content, stats) =
         traversal::LocatorTraversal::new(request, resolved.context, deadline)
             .build(resolved.element, resolved.source)?;
     tracing::debug!(?stats, "tree: native observation completed");
@@ -97,8 +97,11 @@ fn observe_tree_once(
             if crate::tree::renderer_probe::activation_required(
                 resolved.pid,
                 instance,
-                renderer_ready,
-                tree.is_complete() && looked_deep_enough,
+                crate::tree::renderer_evidence::RendererEvidence {
+                    web_surface: renderer_ready,
+                    absence_proven: tree.is_complete() && looked_deep_enough,
+                    native_content,
+                },
                 deadline,
             )? {
                 return Err(renderer_activation_required(resolved.pid, stats));

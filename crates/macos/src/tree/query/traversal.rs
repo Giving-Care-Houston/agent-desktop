@@ -34,11 +34,12 @@ impl LocatorTraversal {
         mut self,
         root: AXElement,
         source: ObservationSource,
-    ) -> Result<(ObservedTree, bool, agent_desktop_core::LocatorStats), AdapterError> {
+    ) -> Result<(ObservedTree, bool, bool, agent_desktop_core::LocatorStats), AdapterError> {
         self.arena.add_handles(1);
         let root = self.visit(root, 0, 0)?;
         let complete = self.arena.structurally_complete;
         let renderer_ready = self.arena.stats.activation.ready;
+        let native_content = self.arena.native_content_observed;
         let stats = self.arena.finish()?;
         let root = root.ok_or_else(|| {
             let code = if stats.reads.health.deadline_exhausted > 0 {
@@ -57,7 +58,7 @@ impl LocatorTraversal {
             }))
         })?;
         let tree = ObservedTree::from_roots(vec![root], source, stats.clone(), complete)?;
-        Ok((tree, renderer_ready, stats))
+        Ok((tree, renderer_ready, native_content, stats))
     }
 
     fn visit(
@@ -104,6 +105,11 @@ impl LocatorTraversal {
                 child_plan,
             },
         )?;
+        if read.evidence.role.known().is_some_and(|role| {
+            crate::tree::renderer_evidence::is_native_content_role(role.as_ref())
+        }) {
+            self.arena.native_content_observed = true;
+        }
         let renderer_surface_observed = read
             .evidence
             .role

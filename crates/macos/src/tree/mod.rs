@@ -14,6 +14,7 @@ pub(crate) mod properties;
 pub(crate) mod query;
 #[cfg(target_os = "macos")]
 pub(crate) mod read_recovery;
+pub(crate) mod renderer_evidence;
 pub(crate) mod renderer_probe;
 pub(crate) mod resolve;
 pub(crate) mod roles;
