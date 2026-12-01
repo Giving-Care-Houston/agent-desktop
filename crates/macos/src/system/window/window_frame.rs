@@ -38,8 +38,31 @@ fn dispatch(
     readback: Option<WindowReadback>,
     deadline: Deadline,
 ) -> Result<OperationReport, AdapterError> {
-    let dispatched = window_ops::execute(win, op.clone(), deadline);
-    OperationReport::from_window_dispatch(win, op, readback, dispatched)
+    match window_ops::execute(win, op.clone(), deadline) {
+        Ok(Some(held)) => size_held_report(win, op, held),
+        Ok(None) => OperationReport::from_window_dispatch(win, op, readback, Ok(())),
+        Err(error) => OperationReport::from_window_dispatch(win, op, readback, Err(error)),
+    }
+}
+
+fn size_held_report(
+    win: &WindowInfo,
+    op: &WindowOp,
+    held: Rect,
+) -> Result<OperationReport, AdapterError> {
+    let mut report = OperationReport::from_window_dispatch(win, op, None, Ok(()))?;
+    let mut details = match report.result.details.take() {
+        Some(serde_json::Value::Object(map)) => map,
+        _ => serde_json::Map::new(),
+    };
+    details.insert("verification_scope".into(), json!("window_size"));
+    details.insert(
+        "observed_size".into(),
+        json!({ "width": held.width, "height": held.height }),
+    );
+    details.insert("size_held".into(), json!(true));
+    report.result.details = Some(serde_json::Value::Object(details));
+    Ok(report)
 }
 
 fn maximize(win: &WindowInfo, deadline: Deadline) -> Result<OperationReport, AdapterError> {
@@ -136,16 +159,28 @@ fn restore(
             Err(unrecorded_error())
         }
         WindowRestorePlan::SetFrame(frame) => {
-            set_frame(win, frame, deadline)?;
-            forget_record(&key, record.as_ref())?;
-            let size = WindowOp::Resize {
-                width: frame.width,
-                height: frame.height,
-            };
-            let readback = WindowReadback::for_window_op(&size, TOLERANCE, "points");
-            OperationReport::from_window_dispatch(win, &WindowOp::Restore, Some(readback), Ok(()))
+            let clamped = set_frame(win, frame, deadline)?;
+            finish_frame_restore(win, frame, clamped, || forget_record(&key, record.as_ref()))
         }
     }
+}
+
+fn finish_frame_restore(
+    win: &WindowInfo,
+    frame: Rect,
+    clamped: Option<Rect>,
+    forget: impl FnOnce() -> Result<(), AdapterError>,
+) -> Result<OperationReport, AdapterError> {
+    if let Some(held) = clamped {
+        return size_held_report(win, &WindowOp::Restore, held);
+    }
+    forget()?;
+    let size = WindowOp::Resize {
+        width: frame.width,
+        height: frame.height,
+    };
+    let readback = WindowReadback::for_window_op(&size, TOLERANCE, "points");
+    OperationReport::from_window_dispatch(win, &WindowOp::Restore, Some(readback), Ok(()))
 }
 
 fn forget_record(key: &str, record: Option<&WindowFrameRecord>) -> Result<(), AdapterError> {
@@ -167,7 +202,11 @@ fn unrecorded_error() -> AdapterError {
     .with_disposition(DeliverySemantics::not_delivered())
 }
 
-fn set_frame(win: &WindowInfo, frame: Rect, deadline: Deadline) -> Result<(), AdapterError> {
+fn set_frame(
+    win: &WindowInfo,
+    frame: Rect,
+    deadline: Deadline,
+) -> Result<Option<Rect>, AdapterError> {
     let place = WindowOp::Move {
         x: frame.x,
         y: frame.y,
@@ -211,3 +250,7 @@ fn process_alive(record: &WindowFrameRecord) -> bool {
         })
         .unwrap_or(false)
 }
+
+#[cfg(test)]
+#[path = "window_frame_tests.rs"]
+mod tests;

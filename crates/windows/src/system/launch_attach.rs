@@ -1,8 +1,9 @@
 use std::path::{Path, PathBuf};
 
 use agent_desktop_core::{
-    AdapterError, Deadline, ErrorCode, LaunchArrival, ProcessId,
-    system::launch_options::LaunchOptions, system::launch_result::LaunchResult,
+    AdapterError, Deadline, DeliverySemantics, ErrorCode, InteractionLease, LaunchArrival,
+    LaunchFacts, ProcessId, system::launch_options::LaunchOptions,
+    system::launch_result::LaunchResult,
 };
 
 use super::super::app_ops::{ProcessRow, process_snapshot};
@@ -13,6 +14,7 @@ pub(super) fn prepare(
     id: &str,
     options: &LaunchOptions,
     deadline: Deadline,
+    lease: &InteractionLease,
 ) -> Result<(PathBuf, Option<LaunchResult>), AdapterError> {
     let matches = matching_processes(image_file_name(id))?;
     if !options.attach_if_running {
@@ -67,20 +69,64 @@ pub(super) fn prepare(
                 resident: None,
             };
             let sighting = super::observe_window(&target, options, deadline)?;
-            return Ok((
-                executable,
-                Some(super::launch_result(super::Reported {
-                    id,
-                    pid: row.pid,
-                    process_instance: token,
-                    window: sighting.seen.map(|seen| seen.window),
-                    arrival: LaunchArrival::Attached,
-                    suggestion: None,
-                })),
-            ));
+            let window = sighting.seen.map(|seen| seen.window);
+            let activation = options
+                .activate
+                .then(|| {
+                    window.as_ref().map(|window| {
+                        crate::system::window::window_activate::focus_window(window, lease)
+                    })
+                })
+                .flatten();
+            let mut result = super::launch_result(super::Reported {
+                id,
+                pid: row.pid,
+                process_instance: token,
+                window,
+                arrival: LaunchArrival::Attached,
+                suggestion: None,
+            });
+            if let Some(answer) = activation {
+                let (facts, note) = activation_outcome(LaunchArrival::Attached.facts(), answer);
+                result.disposition = facts.disposition();
+                result.guidance.suggestion = note;
+            }
+            return Ok((executable, Some(result)));
         }
     }
     Ok((executable, None))
+}
+
+/// What the raise of a running instance's window answered the launch. A window
+/// already in front satisfies the activation without a send, so the launch
+/// does not claim a dispatch it never made. A refusal is reported in the
+/// suggestion because attaching to the running instance itself succeeded.
+pub(super) fn activation_outcome(
+    attached: LaunchFacts,
+    answer: Result<DeliverySemantics, AdapterError>,
+) -> (LaunchFacts, Option<String>) {
+    match answer {
+        Ok(delivery) => (
+            LaunchFacts {
+                activation_dispatched: delivery != DeliverySemantics::not_delivered(),
+                postcondition_observed: delivery == DeliverySemantics::delivered_verified()
+                    || delivery == DeliverySemantics::not_delivered(),
+                ..attached
+            },
+            None,
+        ),
+        Err(error) => (
+            LaunchFacts {
+                activation_dispatched: error.disposition != DeliverySemantics::not_delivered(),
+                postcondition_observed: false,
+                ..attached
+            },
+            Some(format!(
+                "The window could not be brought forward: {}",
+                error.message
+            )),
+        ),
+    }
 }
 
 /// What a launch without arguments does about the running instances of its

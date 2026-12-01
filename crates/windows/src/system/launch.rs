@@ -58,7 +58,7 @@ pub(crate) fn launch_app_impl(
         parent_deadline.capped(Duration::from_millis(options.timeout_ms))
     };
     deadline.ensure_remaining().map_err(before_launch)?;
-    let (executable, attached) = prepare(id, options, deadline).map_err(before_launch)?;
+    let (executable, attached) = prepare(id, options, deadline, &lease).map_err(before_launch)?;
     if let Some(attached) = attached {
         return Ok(attached);
     }

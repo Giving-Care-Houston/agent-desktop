@@ -1,4 +1,4 @@
-use agent_desktop_core::{AdapterError, Deadline, ErrorCode, WindowInfo, WindowOp};
+use agent_desktop_core::{AdapterError, Deadline, ErrorCode, Rect, WindowInfo, WindowOp};
 
 /// A window whose accessibility attribute is read-only (an alert with no
 /// minimize button, a fixed-size panel) cannot do the operation. The refusal
@@ -37,7 +37,11 @@ mod imp {
         fn AXValueCreate(value_type: u32, value_ptr: *const c_void) -> *mut c_void;
     }
 
-    pub fn execute(win: &WindowInfo, op: WindowOp, deadline: Deadline) -> Result<(), AdapterError> {
+    pub fn execute(
+        win: &WindowInfo,
+        op: WindowOp,
+        deadline: Deadline,
+    ) -> Result<Option<Rect>, AdapterError> {
         tracing::debug!(operation = ?op, "system: window operation");
         deadline.ensure_remaining()?;
         let win_el = crate::system::window::window_resolve::window_element_for_info(win, deadline)?;
@@ -46,15 +50,15 @@ mod imp {
                 require_settable(&win_el, kAXSizeAttribute, "resized", deadline)?;
                 set_size(&win_el, width, height, deadline)
             }
-            WindowOp::Move { x, y } => set_position(&win_el, x, y, deadline),
+            WindowOp::Move { x, y } => set_position(&win_el, x, y, deadline).map(|()| None),
             WindowOp::Minimize => {
                 require_settable(&win_el, "AXMinimized", "minimized", deadline)?;
-                set_minimized(&win_el, true, deadline)
+                set_minimized(&win_el, true, deadline).map(|()| None)
             }
             WindowOp::Maximize => maximize_to_main_display(&win_el, deadline),
             WindowOp::Restore => {
                 require_settable(&win_el, "AXMinimized", "restored", deadline)?;
-                set_minimized(&win_el, false, deadline)
+                set_minimized(&win_el, false, deadline).map(|()| None)
             }
         }
     }
@@ -72,7 +76,7 @@ mod imp {
     fn maximize_to_main_display(
         el: &crate::tree::AXElement,
         deadline: Deadline,
-    ) -> Result<(), AdapterError> {
+    ) -> Result<Option<Rect>, AdapterError> {
         require_settable(el, kAXSizeAttribute, "maximized", deadline)?;
         let current = crate::tree::element_bounds::read_bounds_with_deadline(el, deadline)?;
         let work_area = crate::system::display_work_area::for_window(current, deadline)?;
@@ -87,9 +91,12 @@ mod imp {
         width: f64,
         height: f64,
         deadline: Deadline,
-    ) -> Result<(), AdapterError> {
+    ) -> Result<Option<Rect>, AdapterError> {
         validate_size(width, height)?;
         prepare(el, deadline)?;
+        let before = crate::tree::element_bounds::read_bounds_with_deadline(el, deadline)
+            .ok()
+            .flatten();
         let size = CGSize::new(width, height);
         let ax_value =
             unsafe { AXValueCreate(kAXValueTypeCGSize, &size as *const _ as *const c_void) };
@@ -105,15 +112,15 @@ mod imp {
             deadline,
         )?;
         finish(el, err, "resize window", deadline)?;
-        crate::system::window::window_postcondition::wait_for_geometry(
+        crate::system::window::window_postcondition::wait_for_size(
             el,
-            agent_desktop_core::Rect {
+            Rect {
                 x: 0.0,
                 y: 0.0,
                 width,
                 height,
             },
-            false,
+            before,
             deadline,
         )
     }
@@ -351,7 +358,7 @@ mod imp {
         _win: &WindowInfo,
         _op: WindowOp,
         _deadline: Deadline,
-    ) -> Result<(), AdapterError> {
+    ) -> Result<Option<Rect>, AdapterError> {
         Err(AdapterError::not_supported("window_op"))
     }
 }

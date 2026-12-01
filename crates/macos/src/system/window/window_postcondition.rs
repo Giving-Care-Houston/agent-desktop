@@ -14,6 +14,29 @@ pub(crate) fn wait_for_geometry(
     })
 }
 
+pub(crate) fn wait_for_size(
+    element: &crate::tree::AXElement,
+    expected: Rect,
+    before: Option<Rect>,
+    deadline: Deadline,
+) -> Result<Option<Rect>, AdapterError> {
+    use crate::system::window::window_size_watch::{SizeVerdict, SizeWatch};
+    let mut watch = SizeWatch::new(expected, before);
+    let mut clamped = None;
+    wait_until(deadline, || {
+        let bounds = crate::tree::element_bounds::read_bounds_with_deadline(element, deadline)?;
+        Ok(match bounds.map(|actual| watch.observe(actual)) {
+            Some(SizeVerdict::Reached) => true,
+            Some(SizeVerdict::Clamped(actual)) => {
+                clamped = Some(actual);
+                true
+            }
+            _ => false,
+        })
+    })?;
+    Ok(clamped)
+}
+
 pub(crate) fn wait_for_minimized(
     element: &crate::tree::AXElement,
     expected: bool,
