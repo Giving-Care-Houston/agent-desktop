@@ -147,7 +147,7 @@ fn a_twin_entry_is_refused_as_a_twin_before_any_live_search() {
     assert!(!error.message.contains("budget"));
     let suggestion = error.suggestion.as_deref().unwrap_or("");
     assert!(!suggestion.contains("--timeout-ms"));
-    assert!(suggestion.contains("mouse-click --xy"));
+    assert!(!suggestion.contains("mouse-click --xy"));
     assert_eq!(error.details.unwrap()["kind"], "identity_not_unique");
     assert_eq!(adapter.counts(), (0, 0, 0, 0));
 }

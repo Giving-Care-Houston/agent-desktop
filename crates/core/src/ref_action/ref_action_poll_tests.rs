@@ -203,3 +203,17 @@ fn a_read_cut_off_by_the_deadline_keeps_the_last_complete_report() {
         "enabled"
     );
 }
+
+#[test]
+fn a_target_that_stayed_disabled_gets_advice_that_can_enable_it() {
+    let mut state = RefActionPollState::default();
+    state.record_preflight_error(
+        &AdapterError::new(ErrorCode::ActionFailed, "not actionable").with_details(json!({
+            "checks": [{ "check": "enabled", "status": "fail", "reason": "live enabled state is false" }]
+        })),
+    );
+    let error = timeout(&state, Deadline::after(5_000).unwrap());
+    let advice = error.suggestion.unwrap();
+    assert!(advice.contains("stayed disabled"), "{advice}");
+    assert!(!advice.contains("retry once"), "{advice}");
+}

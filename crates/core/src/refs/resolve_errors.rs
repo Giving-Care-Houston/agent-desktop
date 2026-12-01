@@ -35,10 +35,9 @@ pub(crate) fn identity_twins(entry: &RefEntry) -> AdapterError {
         "Saved ref names one of two or more identical elements in the window, so it cannot be \
          re-identified safely",
     )
-    .with_suggestion(format!(
-        "Every snapshot refuses identical twins, hidden copies included, because a view switch can make a hidden twin the visible one. Act on a control that is unique in the window. {}",
-        crate::headed_mode_suggestion("moves the pointer to choose one with mouse-click --xy, where physical input is available")
-    ))
+    .with_suggestion(
+        "This ref was issued for one of several identical controls, hidden copies included (a view switch can make a hidden twin the visible one), so it cannot be told apart from its twins. Take a fresh snapshot and act on a control that has its own name or id, or snapshot a unique container with --root and use a ref from it. To read a twin's state, read the states on its node in the snapshot tree. If no control is unique, report the limitation to the user.",
+    )
     .with_details(json!({
         "kind": "identity_not_unique",
         "retryable": false,

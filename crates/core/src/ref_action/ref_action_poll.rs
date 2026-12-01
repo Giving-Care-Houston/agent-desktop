@@ -210,9 +210,16 @@ fn timeout(state: &RefActionPollState, deadline: Deadline) -> AdapterError {
     {
         object.insert("transient_ambiguity".into(), true.into());
     }
-    AdapterError::timeout("Target did not become actionable within the wait budget")
-        .with_details(details)
-        .with_disposition(crate::DeliverySemantics::not_delivered())
+    let mut error =
+        AdapterError::timeout("Target did not become actionable within the wait budget")
+            .with_details(details)
+            .with_disposition(crate::DeliverySemantics::not_delivered());
+    if state.target_stayed_disabled() {
+        error = error.with_suggestion(
+            "The target stayed disabled and nothing was sent. Waiting longer does not enable it: change the app state that disables it (for example fill a required field), then take a fresh snapshot and retry.",
+        );
+    }
+    error
 }
 
 fn settled_identity(

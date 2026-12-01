@@ -56,6 +56,8 @@ impl AdapterError {
     }
 
     pub fn with_disposition(mut self, disposition: DeliverySemantics) -> Self {
+        self.suggestion =
+            super::timeout_advice::reconcile(self.suggestion.take(), disposition.retry());
         self.disposition = disposition;
         self
     }
@@ -202,8 +204,7 @@ impl AdapterError {
     }
 
     pub fn timeout(message: impl Into<String>) -> Self {
-        Self::new(ErrorCode::Timeout, message)
-            .with_suggestion("The operation did not finish within its deadline; retry once, and if it repeats report the timeout instead of retrying")
+        Self::new(ErrorCode::Timeout, message).with_suggestion(super::timeout_advice::RETRY_ONCE)
     }
 
     pub fn notification_not_found(index: usize) -> Self {
