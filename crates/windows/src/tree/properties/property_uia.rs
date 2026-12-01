@@ -53,6 +53,7 @@ pub fn uia_property(property: TreeProperty) -> UIProperty {
         TreeProperty::RangeValueAvailable => UIProperty::IsRangeValuePatternAvailable,
         TreeProperty::ScrollAvailable => UIProperty::IsScrollPatternAvailable,
         TreeProperty::ScrollItemAvailable => UIProperty::IsScrollItemPatternAvailable,
+        TreeProperty::ItemContainerAvailable => UIProperty::IsItemContainerPatternAvailable,
         TreeProperty::WindowAvailable => UIProperty::IsWindowPatternAvailable,
         TreeProperty::GridAvailable => UIProperty::IsGridPatternAvailable,
         TreeProperty::GridItemAvailable => UIProperty::IsGridItemPatternAvailable,

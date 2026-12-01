@@ -281,7 +281,9 @@ pub(crate) fn live_element(read: &LiveRead) -> Result<LiveElement, AdapterError>
 }
 
 /// Whether the control-state evidence the post-action verifier reads was
-/// actually observed: a toggleable role needs a readable `ToggleState`, and
+/// actually observed: a toggleable role needs a readable `ToggleState`, or a
+/// readable `SelectionItem.IsSelected` when the provider answered that it has
+/// no Toggle pattern (a radio button), and
 /// the expand half needs a readable `ExpandCollapseState` wherever it applies.
 /// It applies to any element that advertises the pattern, and to an
 /// expandable role unless the provider answered that it has no
@@ -292,12 +294,22 @@ pub(crate) fn live_element(read: &LiveRead) -> Result<LiveElement, AdapterError>
 /// ordinary button whenever one optional read fails. A gate that never opened
 /// yields no value, and a defaulted value is not an observation.
 fn states_are_complete(read: &LiveRead, role: &str) -> bool {
+    use super::properties::property_ids::TreeProperty;
     use super::properties::property_outcome::PropertyOutcome;
+    let toggle_denied = matches!(
+        read.properties.get(TreeProperty::ToggleAvailable),
+        PropertyOutcome::Known(_)
+    ) && !read.properties.is_true(TreeProperty::ToggleAvailable);
+    let selection_observed = read
+        .properties
+        .gated_flag(TreeProperty::SelectionItemIsSelected)
+        .is_some();
     let toggle_observed = !roles::is_toggleable_role(role)
         || read
             .properties
-            .gated_number(super::properties::property_ids::TreeProperty::ToggleState)
-            .is_some();
+            .gated_number(TreeProperty::ToggleState)
+            .is_some()
+        || (toggle_denied && selection_observed);
     let available = super::properties::property_ids::TreeProperty::ExpandCollapseAvailable;
     let advertised = read.properties.is_true(available);
     let expand_applies = match read.properties.get(available) {

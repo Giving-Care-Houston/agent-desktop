@@ -45,6 +45,7 @@ pub(super) const ALL_PROPERTIES: &[TreeProperty] = &[
     TreeProperty::RangeValueAvailable,
     TreeProperty::ScrollAvailable,
     TreeProperty::ScrollItemAvailable,
+    TreeProperty::ItemContainerAvailable,
     TreeProperty::WindowAvailable,
     TreeProperty::GridAvailable,
     TreeProperty::GridItemAvailable,
