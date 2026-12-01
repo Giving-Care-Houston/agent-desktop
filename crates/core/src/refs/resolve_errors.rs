@@ -138,6 +138,15 @@ pub fn element_token_stale(entry: &RefEntry, reason: &str, depth: Option<usize>)
     .with_details(details)
 }
 
+/// Whether `error` says the retained element object itself is gone, as opposed
+/// to a live object that no longer matches the saved ref.
+pub fn is_dead_element_token(error: &AdapterError) -> bool {
+    error.code == ErrorCode::StaleRef
+        && error.details.as_ref().is_some_and(|details| {
+            details["kind"] == "retained_object_stale" && details["reason"] == "dead"
+        })
+}
+
 /// The answer for a ref handed to a resolver that re-identifies elements only
 /// through the element token captured with them, when the ref carries none.
 /// Nothing is searched for it.

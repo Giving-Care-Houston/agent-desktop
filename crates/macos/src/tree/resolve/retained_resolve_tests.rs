@@ -206,3 +206,19 @@ fn a_token_whose_element_has_no_open_window_is_stale() {
     assert_eq!(error.code, agent_desktop_core::ErrorCode::StaleRef);
     assert_eq!(error.details.as_ref().expect("details")["reason"], "window");
 }
+
+#[test]
+fn a_read_that_reports_an_invalid_element_marks_the_token_dead() {
+    let error =
+        crate::tree::surface_read::map_error("AXRole", accessibility_sys::kAXErrorInvalidUIElement);
+    let marked = super::destroyed_as_stale(&entry("button"), error);
+    assert!(agent_desktop_core::refs::resolve_errors::is_dead_element_token(&marked));
+}
+
+#[test]
+fn other_read_failures_do_not_mark_the_token_dead() {
+    let error =
+        crate::tree::surface_read::map_error("AXRole", accessibility_sys::kAXErrorCannotComplete);
+    let marked = super::destroyed_as_stale(&entry("button"), error);
+    assert!(!agent_desktop_core::refs::resolve_errors::is_dead_element_token(&marked));
+}

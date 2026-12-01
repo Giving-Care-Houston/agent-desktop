@@ -7,7 +7,9 @@ use crate::{
     refs::ref_identity::element_token,
     refs::ref_live_predicate::LivePredicate,
     refs::ref_scope_resolve::{chain_nodes, land_in_scope, match_in_scope},
-    refs::resolve_errors::{absent, identity_twins, identity_unknown_error, identity_unproven},
+    refs::resolve_errors::{
+        absent, identity_twins, identity_unknown_error, identity_unproven, is_dead_element_token,
+    },
 };
 
 #[path = "saved_ref_landing.rs"]
@@ -21,7 +23,10 @@ pub(crate) const WHOLE_WINDOW_DEPTH: u8 = 50;
 /// Resolves a saved ref under the reviewed identity rule.
 ///
 /// A genuine retained element token resolves through the adapter, which owns
-/// re-identification on that platform. Every other entry resolves only when it
+/// re-identification on that platform. When the adapter reports the retained
+/// object destroyed, the ref resolves by its capture proof as a tokenless entry
+/// does, so an app that rebuilds its rows never leaves a unique ref unreachable.
+/// Every other entry resolves only when it
 /// was unique at capture and exactly one live element still matches its full
 /// recorded predicate over complete evidence of the window it was captured
 /// from; anything less is refused instead of guessed at.
@@ -32,11 +37,29 @@ pub fn resolve_saved_ref(
     lease: Option<&crate::InteractionLease>,
 ) -> Result<NativeHandle, AdapterError> {
     deadline.ensure_remaining()?;
-    if element_token(entry).is_some() {
-        let handle = adapter.resolve_element_strict(entry, deadline)?;
-        crate::actionability::live::verify_grid_cell_handle(adapter, entry, &handle, deadline)?;
-        return Ok(handle);
+    if element_token(entry).is_none() {
+        return resolve_by_proof(adapter, entry, deadline, lease);
     }
+    match adapter.resolve_element_strict(entry, deadline) {
+        Ok(handle) => {
+            crate::actionability::live::verify_grid_cell_handle(adapter, entry, &handle, deadline)?;
+            Ok(handle)
+        }
+        Err(error) if is_dead_element_token(&error) => {
+            let mut tokenless = entry.clone();
+            tokenless.identity.retained_object = None;
+            resolve_by_proof(adapter, &tokenless, deadline, lease)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+fn resolve_by_proof(
+    adapter: &dyn PlatformAdapter,
+    entry: &RefEntry,
+    deadline: Deadline,
+    lease: Option<&crate::InteractionLease>,
+) -> Result<NativeHandle, AdapterError> {
     let (_, observed, found) = observe_saved_ref(adapter, entry, deadline, lease, true)?;
     land_in_scope(adapter, entry, &observed, found, deadline, lease)
 }

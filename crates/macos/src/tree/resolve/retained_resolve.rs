@@ -104,12 +104,22 @@ fn token_read_error(entry: &RefEntry, ax_error: i32) -> AdapterError {
 }
 
 #[cfg(target_os = "macos")]
-fn destroyed_as_stale(entry: &RefEntry, error: AdapterError) -> AdapterError {
-    if error.code == agent_desktop_core::ErrorCode::ElementNotFound {
+pub(in crate::tree) fn destroyed_as_stale(entry: &RefEntry, error: AdapterError) -> AdapterError {
+    if error.code == agent_desktop_core::ErrorCode::ElementNotFound
+        || reports_invalid_element(&error)
+    {
         stale_token_error(entry, RetainedMismatch::Dead)
     } else {
         error
     }
+}
+
+#[cfg(target_os = "macos")]
+fn reports_invalid_element(error: &AdapterError) -> bool {
+    error.code == agent_desktop_core::ErrorCode::StaleRef
+        && error.details.as_ref().is_some_and(|details| {
+            details["ax_error"] == accessibility_sys::kAXErrorInvalidUIElement
+        })
 }
 
 /// Accepts a token's element only when its pid, snapshot role and recorded

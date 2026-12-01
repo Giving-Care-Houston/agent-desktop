@@ -240,3 +240,103 @@ fn ref_hover_ref_drag_and_raw_mouse_commands_refuse_off_display_targets() {
     );
     assert_eq!(adapter.pointer_calls.load(Ordering::SeqCst), 0);
 }
+
+struct DeadTokenPointerAdapter {
+    observe_calls: AtomicUsize,
+    pointer_calls: AtomicUsize,
+}
+
+impl ObservationOps for DeadTokenPointerAdapter {
+    fn resolve_element_strict(
+        &self,
+        entry: &RefEntry,
+        _deadline: Deadline,
+    ) -> Result<crate::NativeHandle, AdapterError> {
+        Err(crate::refs::resolve_errors::element_token_stale(
+            entry, "dead", None,
+        ))
+    }
+
+    fn observe_tree(
+        &self,
+        _root: crate::ObservationRoot<'_>,
+        _request: &crate::ObservationRequest,
+    ) -> Result<crate::ObservedTree, AdapterError> {
+        self.observe_calls.fetch_add(1, Ordering::SeqCst);
+        Err(AdapterError::internal(
+            "dead token must not re-search window",
+        ))
+    }
+}
+
+impl ActionOps for DeadTokenPointerAdapter {}
+
+impl InputOps for DeadTokenPointerAdapter {
+    fn mouse_event(
+        &self,
+        _event: crate::MouseEvent,
+        _lease: &crate::InteractionLease,
+    ) -> Result<crate::OperationReport, AdapterError> {
+        self.pointer_calls.fetch_add(1, Ordering::SeqCst);
+        Err(AdapterError::internal("mouse_event should not run"))
+    }
+
+    fn drag(
+        &self,
+        _params: crate::DragParams,
+        _lease: &crate::InteractionLease,
+    ) -> Result<crate::OperationReport, AdapterError> {
+        self.pointer_calls.fetch_add(1, Ordering::SeqCst);
+        Err(AdapterError::internal("drag should not run"))
+    }
+}
+
+impl SystemOps for DeadTokenPointerAdapter {}
+
+#[test]
+fn drag_and_hover_fail_closed_on_a_destroyed_element_token_without_rebinding() {
+    let _home = HomeGuard::new();
+    let ref_id = save_off_display_ref();
+    let context = crate::context::CommandContext::default().with_headed(true);
+    let adapter = DeadTokenPointerAdapter {
+        observe_calls: AtomicUsize::new(0),
+        pointer_calls: AtomicUsize::new(0),
+    };
+
+    let drag_err = crate::commands::drag::execute(
+        crate::commands::drag::DragArgs {
+            from: crate::commands::drag::DragEndpoint {
+                ref_id: None,
+                xy: Some((100.0, 100.0)),
+            },
+            to: crate::commands::drag::DragEndpoint {
+                ref_id: Some(ref_id.clone()),
+                xy: None,
+            },
+            duration_ms: None,
+            drop_delay_ms: None,
+            timeout_ms: Some(100),
+            wait_for_scope: crate::commands::drag::WaitForScope::To,
+        },
+        &adapter,
+        &context,
+    )
+    .unwrap_err();
+    assert_eq!(drag_err.code(), ErrorCode::StaleRef.as_str());
+
+    let hover_err = crate::commands::hover::execute(
+        crate::commands::hover::HoverArgs {
+            ref_id: Some(ref_id),
+            xy: None,
+            duration_ms: None,
+            timeout_ms: Some(100),
+        },
+        &adapter,
+        &context,
+    )
+    .unwrap_err();
+    assert_eq!(hover_err.code(), ErrorCode::StaleRef.as_str());
+
+    assert_eq!(adapter.observe_calls.load(Ordering::SeqCst), 0);
+    assert_eq!(adapter.pointer_calls.load(Ordering::SeqCst), 0);
+}

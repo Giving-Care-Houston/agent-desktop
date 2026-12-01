@@ -46,6 +46,7 @@ pub(crate) fn operation_deadline(timeout_ms: Option<u64>) -> Result<crate::Deadl
     })
 }
 
+#[cfg(test)]
 pub(crate) fn resolve_ref_with_context(
     ref_id: &str,
     adapter: &dyn PlatformAdapter,

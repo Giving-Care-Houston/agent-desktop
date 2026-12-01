@@ -279,3 +279,16 @@ fn based_anchor_with_a_foreign_base_handle_is_a_stale_ref_not_a_refusal() {
 
     assert_eq!(error.code, ErrorCode::StaleRef);
 }
+
+#[test]
+fn only_a_dead_token_lets_a_locator_anchor_walk_its_path() {
+    let entry = entry(Some(1), Some("w-1"), None, None);
+    let stale = |reason| {
+        Err(agent_desktop_core::refs::resolve_errors::element_token_stale(&entry, reason, None))
+    };
+    assert!(token_is_dead(&stale("dead")));
+    assert!(!token_is_dead(&stale("role")));
+    assert!(!token_is_dead(&stale("window")));
+    assert!(!token_is_dead(&Ok(NativeHandle::new(1u8))));
+    assert!(!token_is_dead(&Err(AdapterError::timeout("read"))));
+}

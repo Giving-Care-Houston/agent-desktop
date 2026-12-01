@@ -1,7 +1,7 @@
 use super::incomplete_error::IncompleteLocator;
 use super::{LocatorResolution, ObservationRequest, ObservationRoot, ObservedNode, ObservedTree};
 use crate::{
-    AdapterError, AppError, ErrorCode, IdentityMatch, adapter::PlatformAdapter,
+    AdapterError, AppError, ErrorCode, IdentityMatch, RefEntryIdentity, adapter::PlatformAdapter,
     locator::LocatorQuery, refs::RefEntry, refs::RefMap,
 };
 use serde_json::json;
@@ -120,9 +120,13 @@ pub(super) fn selected_matches(
             {
                 return Err(changed_during_hydration().into());
             }
+            let landed = super::materialize::ref_entry(node, &hydrated.source, query);
             let mut entry = RefEntry {
-                identity: preliminary.identity.clone(),
-                ..super::materialize::ref_entry(node, &hydrated.source, query)
+                identity: RefEntryIdentity {
+                    retained_object: landed.identity.retained_object.clone(),
+                    ..preliminary.identity.clone()
+                },
+                ..landed
             };
             entry.scope.chain = preliminary.scope.chain.clone();
             record_text_beside_grid_position(&mut entry, node);
@@ -270,6 +274,21 @@ fn anchor_for_hydration(preliminary: &RefEntry, initial: Option<&ObservedNode>) 
 /// alone. Every other entry, and a proven one that also records identity or
 /// geometry, keeps those comparisons too.
 fn anchor_matches(preliminary: &RefEntry, node: &ObservedNode, proven: bool) -> bool {
+    let saved_token = crate::refs::ref_identity::element_token(preliminary);
+    if saved_token.is_some() && saved_token == node.evidence.identifiers.element_token() {
+        return crate::refs::ref_identity::identity_match(
+            preliminary,
+            &node.evidence.name,
+            &node.evidence.value,
+            &node.evidence.description,
+            &node.evidence.identifiers,
+        ) == IdentityMatch::Match;
+    }
+    let mut untokened = preliminary.clone();
+    if saved_token.is_some() {
+        untokened.identity.retained_object = None;
+    }
+    let preliminary = &untokened;
     let geometry = &node.evidence.ref_evidence;
     let actual_bounds_hash = match preliminary.geometry.bounds_space.unwrap_or_default() {
         crate::BoundsSpace::Window => &geometry.window_bounds,

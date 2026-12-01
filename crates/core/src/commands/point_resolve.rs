@@ -1,6 +1,6 @@
 use crate::{
-    AppError, Point, actionability, adapter::PlatformAdapter,
-    commands::helpers::resolve_ref_with_context, context::CommandContext,
+    AdapterError, AppError, Point, actionability, adapter::PlatformAdapter,
+    commands::helpers::load_ref_entry, context::CommandContext,
 };
 
 #[derive(Clone, Copy)]
@@ -37,15 +37,34 @@ pub(crate) fn require_pointer_capability(adapter: &dyn PlatformAdapter) -> Resul
     }
 }
 
+/// Resolves a pointer target ref without falling back across a destroyed
+/// element token, so pointer mutations never rebind to a same-predicate
+/// lookalike elsewhere in the window.
+pub(crate) fn resolve_pinned_ref(
+    adapter: &dyn PlatformAdapter,
+    entry: &crate::RefEntry,
+    deadline: crate::Deadline,
+    lease: Option<&crate::InteractionLease>,
+) -> Result<crate::NativeHandle, AdapterError> {
+    deadline.ensure_remaining()?;
+    if crate::refs::ref_identity::element_token(entry).is_some() {
+        let handle = adapter.resolve_element_strict(entry, deadline)?;
+        crate::actionability::live::verify_grid_cell_handle(adapter, entry, &handle, deadline)?;
+        return Ok(handle);
+    }
+    crate::refs::resolve_saved_ref::resolve_saved_ref(adapter, entry, deadline, lease)
+}
+
 pub(crate) fn resolve_point_from_ref_or_xy_with_context(
     args: PointResolveArgs<'_>,
     adapter: &dyn PlatformAdapter,
     context: &CommandContext,
     deadline: crate::Deadline,
-    _lease: &crate::InteractionLease,
+    lease: &crate::InteractionLease,
 ) -> Result<ResolvedPoint, AppError> {
     if let Some(ref_id) = args.ref_id {
-        let (entry, handle) = resolve_ref_with_context(ref_id, adapter, context)?;
+        let entry = load_ref_entry(ref_id, context)?;
+        let handle = resolve_pinned_ref(adapter, &entry, deadline, Some(lease))?;
         let bounds = adapter
             .get_element_bounds(&handle, deadline)?
             .ok_or_else(|| AppError::invalid_input(format!("Element {ref_id} has no bounds")))?;
