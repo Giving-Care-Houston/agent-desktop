@@ -1,6 +1,9 @@
 //! Click.
 //!
-//! A tab item of a native tab control is clicked through `TCM_SETCURFOCUS`
+//! A list item of a native combo box is clicked through the combo's own selection
+//! messages (`select_combo`), because the accessibility select route sets the
+//! list selection without the selection-change notification the owner needs, so
+//! its readback proves the list and not the owner. A tab item of a native tab control is clicked through `TCM_SETCURFOCUS`
 //! (`select_tab`). A list or tree item is clicked by selecting it: its LegacyIAccessible
 //! default action is "Double Click" or "Expand", not a single press, and
 //! Legacy `Select(SELFLAG_TAKESELECTION)` selects it with no foreground
@@ -19,6 +22,14 @@ use crate::tree::element::UIAElement;
 
 pub(crate) const SELECT_ITEM_LABEL: &str = "LegacyIAccessible.Select";
 
+/// Whether a selection write's readback proves the effect on the owner. A
+/// list item that belongs to a native combo box is written through a route that
+/// bypasses the combo's notification, so the readback of the list alone never
+/// proves it.
+pub(crate) fn readback_proves_effect(owned_by_native_combo: bool, selected: bool) -> bool {
+    selected && !owned_by_native_combo
+}
+
 const VERIFY_TIMEOUT: Duration = Duration::from_millis(600);
 
 const CLICK_SUGGESTION: &str = "Refresh the snapshot and retry, or target an element that advertises Invoke or a Legacy default action.";
@@ -35,6 +46,9 @@ mod imp {
         legacy_select, offered, poll_until, rung, selection_item_select,
     };
     use crate::actions::click_container::clicked_item;
+    use crate::actions::select_combo::{
+        COMBO_SELECT_LABEL, owning_native_combo, select_native_combo,
+    };
     use crate::actions::select_tab::{TAB_SELECT_LABEL, is_tab_item, select_native_tab};
     use crate::tree::properties::property_ids::TreeProperty;
     use crate::tree::properties::read_one;
@@ -55,6 +69,22 @@ mod imp {
         } else {
             clicked_item(element, deadline)
         };
+        let mut combo_owner = if item {
+            owning_native_combo(element)
+        } else {
+            None
+        };
+        let owned_by_native_combo = combo_owner.is_some();
+        let mut combo = || {
+            let (Some(owner), Some(name)) = (
+                combo_owner.take(),
+                read_one(element, TreeProperty::Name).non_blank_text(),
+            ) else {
+                return Ok(DeliveryOutcome::NotDelivered);
+            };
+            Ok(select_native_combo(owner, &name, deadline)?
+                .unwrap_or(DeliveryOutcome::NotDelivered))
+        };
         let mut select = || {
             if !legacy_select(element)? {
                 return Ok(DeliveryOutcome::NotDelivered);
@@ -62,7 +92,10 @@ mod imp {
             let selected = poll_until(deadline, VERIFY_TIMEOUT, || {
                 read_one(element, TreeProperty::SelectionItemIsSelected).flag() == Some(true)
             });
-            Ok(DeliveryOutcome::from_delivery(true, selected))
+            Ok(DeliveryOutcome::from_delivery(
+                true,
+                super::readback_proves_effect(owned_by_native_combo, selected),
+            ))
         };
         let mut tab =
             || Ok(select_native_tab(element, deadline)?.unwrap_or(DeliveryOutcome::NotDelivered));
@@ -93,6 +126,7 @@ mod imp {
         agent_desktop_core::execute_chain(
             &mut offered([
                 rung(TAB_SELECT_LABEL, tab_item, false, &mut tab),
+                rung(COMBO_SELECT_LABEL, owned_by_native_combo, false, &mut combo),
                 rung(SELECT_ITEM_LABEL, item, false, &mut select),
                 rung(LEGACY_LABEL, !item && default_action, false, &mut press),
                 rung(INVOKE_LABEL, invokable, false, &mut invoke),
@@ -130,3 +164,7 @@ mod imp {
 }
 
 pub(crate) use imp::click_steps;
+
+#[cfg(test)]
+#[path = "click_tests.rs"]
+mod tests;

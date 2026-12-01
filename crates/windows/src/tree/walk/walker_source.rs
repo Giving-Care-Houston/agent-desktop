@@ -240,6 +240,17 @@ mod imp {
             .map_err(|error| failure_of(&error))
         }
 
+        fn refreshed(&self, node: &UIAElement) -> Result<UIAElement, UiaFailure> {
+            match &self.cache {
+                Some(request) => node
+                    .0
+                    .build_updated_cache(request)
+                    .map(UIAElement::from)
+                    .map_err(|error| failure_of(&error)),
+                None => Ok(node.clone()),
+            }
+        }
+
         fn identity(&self, node: &UIAElement) -> NodeKey {
             identity(node)
         }

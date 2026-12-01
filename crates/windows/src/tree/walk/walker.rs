@@ -82,6 +82,18 @@ pub trait TreeSource {
     /// ends the list; anything else is a genuine fault.
     fn next_sibling(&self, node: &Self::Node) -> Result<Self::Node, UiaFailure>;
 
+    /// Reads `node` again, so its evidence comes from the same moment as the
+    /// child list read right before.
+    ///
+    /// The evidence of a node arrives with the sibling enumeration that found
+    /// it, and its children are read when the walk reaches it, after every
+    /// earlier sibling's subtree. On a list that re-orders while it is read,
+    /// the two reads address different items. A source whose nodes cannot go
+    /// stale keeps the default.
+    fn refreshed(&self, node: &Self::Node) -> Result<Self::Node, UiaFailure> {
+        Ok(node.clone())
+    }
+
     fn identity(&self, node: &Self::Node) -> NodeKey;
 
     /// Compares two elements when neither carries a runtime id.
@@ -143,7 +155,15 @@ pub fn walk_from_root<S: TreeSource>(
     let mut walk = TreeWalk::new(source, budget);
     let root_subtree = walk.visit(root.clone(), 0, 0);
     let (stats, structurally_complete, failures) = walk.finish()?;
-    let root_subtree = root_subtree.ok_or_else(|| root_missing_error(&stats))?;
+    let root_subtree = match root_subtree {
+        Some(subtree) => subtree,
+        None => {
+            return Err(failures
+                .into_iter()
+                .next()
+                .unwrap_or_else(|| root_missing_error(&stats)));
+        }
+    };
     let tree = ObservedTree::from_roots(
         vec![root_subtree],
         ObservationSource::from_root(root_source, surface),
@@ -248,3 +268,7 @@ mod tests;
 #[cfg(test)]
 #[path = "walker_failure_tests.rs"]
 mod failure_tests;
+
+#[cfg(test)]
+#[path = "walker_refresh_tests.rs"]
+mod refresh_tests;

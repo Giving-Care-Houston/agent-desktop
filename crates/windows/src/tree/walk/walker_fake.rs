@@ -29,6 +29,8 @@ struct EnumerationFaults {
     first_child: HashSet<i32>,
     next_sibling: HashSet<i32>,
     first_child_delay: HashMap<i32, std::time::Duration>,
+    refreshed_to: HashMap<i32, i32>,
+    refresh_failing: HashSet<i32>,
 }
 
 /// An in-memory enumerator that answers on the same trait the live UI
@@ -116,6 +118,18 @@ impl FakeTree {
         self
     }
 
+    /// Makes a re-read of `node` answer as `fresh`, which is what a list that
+    /// re-ordered between two reads looks like from the client side.
+    pub(crate) fn refreshing_to(mut self, node: i32, fresh: i32) -> Self {
+        self.faults.refreshed_to.insert(node, fresh);
+        self
+    }
+
+    pub(crate) fn failing_to_refresh(mut self, node: i32) -> Self {
+        self.faults.refresh_failing.insert(node);
+        self
+    }
+
     fn alias_of(&self, node: i32) -> i32 {
         self.alias.get(&node).copied().unwrap_or(node)
     }
@@ -139,6 +153,13 @@ impl TreeSource for FakeTree {
             return Err(REAL_FAILURE);
         }
         self.next.get(node).copied().ok_or(EXHAUSTION)
+    }
+
+    fn refreshed(&self, node: &i32) -> Result<i32, UiaFailure> {
+        if self.faults.refresh_failing.contains(node) {
+            return Err(REAL_FAILURE);
+        }
+        Ok(self.faults.refreshed_to.get(node).copied().unwrap_or(*node))
     }
 
     fn identity(&self, node: &i32) -> NodeKey {
