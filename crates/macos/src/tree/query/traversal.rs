@@ -13,6 +13,7 @@ pub(crate) struct LocatorTraversal {
     deadline: Deadline,
     arena: TraversalArena,
     usage: crate::tree::observation_usage::ObservationUsage,
+    early_stop: agent_desktop_core::EarlyStopProgress,
 }
 
 impl LocatorTraversal {
@@ -22,11 +23,12 @@ impl LocatorTraversal {
         deadline: Deadline,
     ) -> Self {
         Self {
-            request: *request,
+            request: request.clone(),
             context,
             deadline,
             arena: TraversalArena::new(),
             usage: crate::tree::observation_usage::ObservationUsage::new(request.budget),
+            early_stop: agent_desktop_core::EarlyStopProgress::default(),
         }
     }
 
@@ -87,7 +89,7 @@ impl LocatorTraversal {
         }
         self.note_visit(logical_depth, raw_depth);
         let requirements = self.request.evidence_for_raw_depth(raw_depth);
-        let boundary_elements = boundary_label_elements(self.request, raw_depth);
+        let boundary_elements = boundary_label_elements(&self.request, raw_depth);
         let child_plan = super::child_read_plan::ChildReadPlan::boundary_aware(
             self.usage.child_capacity(),
             boundary_elements,
@@ -132,6 +134,7 @@ impl LocatorTraversal {
             self.arena.mark_incomplete();
             return Ok(None);
         }
+        self.note_match(&read.evidence);
         let child_logical_depth = logical_depth + u8::from(!read.web_wrapper);
         if read.web_wrapper {
             self.arena.stats.traversal.web_wrapper_nodes += 1;
@@ -141,7 +144,10 @@ impl LocatorTraversal {
         let loaded_child_count = read.child_read.elements.len();
         self.arena.add_handles(loaded_child_count);
         let at_requested_boundary = child_logical_depth > self.request.max_logical_depth;
-        let (children, children_count, subtree_complete) = if at_requested_boundary {
+        let (children, children_count, subtree_complete) = if self.early_stop.stopped() {
+            self.arena.drop_handles(loaded_child_count);
+            (Vec::new(), None, false)
+        } else if at_requested_boundary {
             self.arena.drop_handles(loaded_child_count);
             (
                 Vec::new(),
@@ -194,6 +200,11 @@ impl LocatorTraversal {
         let mut children = Vec::new();
         let mut predecessors_complete = read.prefix_certain;
         for (child_index, child) in read.elements.into_iter().enumerate() {
+            if self.early_stop.stopped() {
+                self.arena.drop_handles(total.saturating_sub(child_index));
+                complete = false;
+                break;
+            }
             if self.remaining_budget().is_none() {
                 self.note_deadline_exhausted();
                 self.arena.drop_handles(total.saturating_sub(child_index));
@@ -231,6 +242,11 @@ impl LocatorTraversal {
         .filter(|remaining| !remaining.is_zero())
     }
 
+    fn note_match(&mut self, evidence: &agent_desktop_core::LocatorEvidence) {
+        self.early_stop
+            .note(self.request.early_stop.as_ref(), evidence);
+    }
+
     fn note_deadline_exhausted(&mut self) {
         self.arena.stats.reads.health.deadline_exhausted += 1;
         self.arena.mark_incomplete();
@@ -260,7 +276,7 @@ fn retained_edge_certainty(prefix_certain: &mut bool, retained: bool) -> bool {
 /// only at its own boundary; a skeleton observation clamps depth everywhere,
 /// so every boundary node in the walk needs the same chance to name itself,
 /// not only the root.
-fn boundary_label_elements(request: ObservationRequest, raw_depth: u8) -> usize {
+fn boundary_label_elements(request: &ObservationRequest, raw_depth: u8) -> usize {
     let hydrates_selected_root = raw_depth == 0 && request.hydrates_root_name_from_children();
     if hydrates_selected_root || request.observation_mode.skeleton {
         crate::tree::child_labels::MAX_LABEL_ELEMENTS
@@ -329,11 +345,11 @@ mod tests {
         let request = skeleton_request();
 
         assert_eq!(
-            boundary_label_elements(request, 0),
+            boundary_label_elements(&request, 0),
             crate::tree::child_labels::MAX_LABEL_ELEMENTS
         );
         assert_eq!(
-            boundary_label_elements(request, 2),
+            boundary_label_elements(&request, 2),
             crate::tree::child_labels::MAX_LABEL_ELEMENTS
         );
     }
@@ -345,7 +361,7 @@ mod tests {
             Deadline::after(1_000).unwrap(),
         );
 
-        assert_eq!(boundary_label_elements(request, 0), 0);
-        assert_eq!(boundary_label_elements(request, 2), 0);
+        assert_eq!(boundary_label_elements(&request, 0), 0);
+        assert_eq!(boundary_label_elements(&request, 2), 0);
     }
 }

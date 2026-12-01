@@ -135,13 +135,14 @@ fn resolve_request(args: &FindArgs, deadline: crate::Deadline) -> LocatorResolve
     } else if let Some(index) = args.selection.nth {
         LocatorSelection::Nth(u32::try_from(index).unwrap_or(u32::MAX))
     } else {
-        LocatorSelection::All {
-            limit: args
-                .selection
-                .limit
-                .map_or(Some(DEFAULT_LIMIT as u32), |limit| {
-                    (limit != 0).then(|| u32::try_from(limit).unwrap_or(u32::MAX))
-                }),
+        match args.selection.limit {
+            Some(limit) if limit > 0 => {
+                LocatorSelection::Limit(u32::try_from(limit).unwrap_or(u32::MAX))
+            }
+            Some(_) => LocatorSelection::All { limit: None },
+            None => LocatorSelection::All {
+                limit: Some(DEFAULT_LIMIT as u32),
+            },
         }
     };
     LocatorResolveRequest {

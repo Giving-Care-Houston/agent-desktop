@@ -167,7 +167,7 @@ fn two_different_pids_through_one_adapter_each_get_their_own_activation_pass() {
 
     let first_error = finish_observation(
         ObservationRoot::Window(&first),
-        request,
+        request.clone(),
         &adapter,
         CompletedWalk {
             chromium_root: true,

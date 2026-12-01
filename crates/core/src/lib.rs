@@ -83,13 +83,14 @@ pub use input::text_chunk_progress::text_chunk_progress;
 pub use locator::containment_predicate::ContainmentPredicate;
 pub use locator::identity_predicate::IdentityPredicate;
 pub use locator::live_locator::{
-    EvidenceRequirements, IdentifierEvidence, LocatorCardinality, LocatorEvidence, LocatorField,
-    LocatorIdentifierStats, LocatorLimitStats, LocatorMaterialization, LocatorReadCounts,
-    LocatorReadHealth, LocatorReadStats, LocatorRefEvidence, LocatorResolution,
-    LocatorResolveRequest, LocatorSelection, LocatorSemanticReadStats, LocatorStats,
-    LocatorTraversalStats, ObservationBudget, ObservationMode, ObservationRequest, ObservationRoot,
-    ObservationSource, ObservedSubtree, ObservedTree, classify_query_result, evaluate_locator_tree,
-    incomplete_locator_error, require_unique, resolve_query,
+    EarlyStop, EarlyStopProgress, EvidenceRequirements, IdentifierEvidence, LocatorCardinality,
+    LocatorEvidence, LocatorField, LocatorIdentifierStats, LocatorLimitStats,
+    LocatorMaterialization, LocatorReadCounts, LocatorReadHealth, LocatorReadStats,
+    LocatorRefEvidence, LocatorResolution, LocatorResolveRequest, LocatorSelection,
+    LocatorSemanticReadStats, LocatorStats, LocatorTraversalStats, ObservationBudget,
+    ObservationMode, ObservationRequest, ObservationRoot, ObservationSource, ObservedSubtree,
+    ObservedTree, classify_query_result, evaluate_locator_tree, incomplete_locator_error,
+    require_unique, resolve_query,
 };
 pub use locator::state_predicate::StatePredicate;
 pub use locator::{

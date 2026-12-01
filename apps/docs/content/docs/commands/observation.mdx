@@ -71,8 +71,8 @@ agent-desktop find [--app NAME] [--window-id ID] [--role ROLE] [--name TEXT] [--
     <tr><td><code>--surface KIND</code></td><td><code>window</code></td><td>Search an overlay. Cannot combine with <code>--root</code>.</td></tr>
     <tr><td><code>--timeout-ms MS</code></td><td><code>5000</code></td><td>Traversal deadline.</td></tr>
     <tr><td><code>--count</code></td><td>off</td><td>Return the match count only.</td></tr>
-    <tr><td><code>--first</code>, <code>--last</code>, <code>--nth N</code></td><td>off</td><td>Return one match: the first, the last, or zero-based index <code>N</code>.</td></tr>
-    <tr><td><code>--limit N</code></td><td><code>50</code></td><td>Return at most <code>N</code> matches. <code>0</code> returns all. Use <code>--limit 2</code> before a mutation to check the match is unique.</td></tr>
+    <tr><td><code>--first</code>, <code>--last</code>, <code>--nth N</code></td><td>off</td><td>Return one match: the first, the last, or zero-based index <code>N</code>. On macOS, <code>--first</code> and <code>--nth N</code> stop reading the window once that match is read when the query does not use <code>--text</code> or <code>--native-id</code> and every matched element carries an element token, so a match near the top of a long list returns quickly.</td></tr>
+    <tr><td><code>--limit N</code></td><td><code>50</code></td><td>Return at most <code>N</code> matches. <code>0</code> returns all. Use <code>--limit 2</code> before a mutation to check the match is unique. An explicit <code>--limit N</code> above <code>0</code> stops reading on macOS once <code>N</code> token-bearing matches are read when the query does not use <code>--text</code> or <code>--native-id</code>, so <code>total_matches</code> counts only those read and <code>truncated</code> is <code>true</code>. Queries with <code>--text</code>, with <code>--native-id</code>, or without <code>--limit</code> read the whole window and report the true total.</td></tr>
   </tbody>
 </table>
 

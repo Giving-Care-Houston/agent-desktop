@@ -123,7 +123,9 @@ fn requires_authoritative_result(request: &LocatorResolveRequest) -> bool {
     request.materialization == super::LocatorMaterialization::SelectedMatches
         || !matches!(
             request.selection,
-            super::LocatorSelection::All { .. } | super::LocatorSelection::Count
+            super::LocatorSelection::All { .. }
+                | super::LocatorSelection::Limit(_)
+                | super::LocatorSelection::Count
         )
 }
 

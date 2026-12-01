@@ -126,7 +126,7 @@ pub(crate) fn observe_shell(
             "The shell surface changed before it could be observed",
         ));
     }
-    let mut inner = *request;
+    let mut inner = request.clone();
     inner.surface = SnapshotSurface::Window;
     let root = ObservationRoot::Window(window);
     if kinds::kind_of(request.surface) == Some(kinds::ShellKind::Tray) {

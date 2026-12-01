@@ -215,6 +215,18 @@ Earlier output synthesized a display name, falling back to `value` or
 `name` as always present must tolerate its absence and apply their own fallback
 to `role` or `value`.
 
+A bounded `find` (`--first`, `--nth N`, or an explicit `--limit N` above 0) on
+macOS stops reading the window once every node before the selected matches is
+read, provided the query does not use `--text`, `--native-id`, or containment
+predicates and every matched node carries an element token. Queries with
+`--text`, `--native-id`, containment predicates, a tokenless match, or no
+`--limit` read the whole window and report the true `total_matches`. When the
+read stops early, the matches are the same ones a whole-window read selects;
+with `--limit N`, `total_matches` counts only the matches read and `truncated`
+is `true`. Refs from an early-stopped find are not proven unique over the whole
+window; each carries its element token, which re-identifies the element.
+Windows and Linux read the whole window.
+
 ## Ref re-identification details
 
 Every ref is re-identified from its stored entry or refused, and `details.kind` names which. The core resolver refuses a saved ref with one of these five kinds:

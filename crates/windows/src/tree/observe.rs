@@ -48,7 +48,7 @@ pub(crate) fn observe_tree(
     request: &ObservationRequest,
     adapter: &crate::adapter::WindowsAdapter,
 ) -> Result<ObservedTree, AdapterError> {
-    let request = (*request).validate()?;
+    let request = request.clone().validate()?;
     re_verify_root(root)?;
     let element = surface_root(root, request.surface, request.deadline)?;
     let chromium_root = chromium::is_chromium_root(&element);

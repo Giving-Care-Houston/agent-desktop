@@ -49,7 +49,7 @@ pub(crate) fn observe_tree(
     root: ObservationRoot<'_>,
     request: &ObservationRequest,
 ) -> Result<ObservedTree, AdapterError> {
-    let request = (*request).validate()?;
+    let request = request.clone().validate()?;
     let deadline = request.deadline;
     let process_owner_surface = matches!(
         request.surface,

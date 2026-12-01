@@ -23,7 +23,7 @@ pub(crate) fn observe_tree(
     request: &ObservationRequest,
     lease: Option<&crate::InteractionLease>,
 ) -> Result<ObservedTree, AppError> {
-    let mut request = *request;
+    let mut request = request.clone();
     let mut activated = false;
     let mut retry_delay = INITIAL_ACTIVATION_RETRY;
     loop {

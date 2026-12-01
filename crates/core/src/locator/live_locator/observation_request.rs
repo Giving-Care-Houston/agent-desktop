@@ -4,10 +4,11 @@ use crate::{
 };
 
 use super::{
-    EvidenceRequirements, LocatorResolveRequest, ObservationBudget, evidence_plan::EvidencePlan,
+    EarlyStop, EvidenceRequirements, LocatorResolveRequest, ObservationBudget,
+    evidence_plan::EvidencePlan,
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ObservationRequest {
     pub deadline: Deadline,
     pub max_raw_depth: u8,
@@ -16,6 +17,9 @@ pub struct ObservationRequest {
     evidence_plan: EvidencePlan,
     pub budget: ObservationBudget,
     pub observation_mode: ObservationMode,
+    /// Set when the selection is bounded: an adapter that walks in document
+    /// order may stop once this says enough matches were read.
+    pub early_stop: Option<EarlyStop>,
 }
 
 /// The observation-mode sub-struct: shallow-traversal and renderer-
@@ -83,6 +87,7 @@ impl ObservationRequest {
                 force_renderer_accessibility: options.force_renderer_accessibility,
                 identity_only: false,
             },
+            early_stop: None,
         }
     }
 
@@ -109,6 +114,7 @@ impl ObservationRequest {
             evidence_plan: EvidencePlan::uniform(EvidenceRequirements::locator(query, request)),
             budget: ObservationBudget::default(),
             observation_mode: ObservationMode::default(),
+            early_stop: EarlyStop::for_selection(query, request.selection),
         }
     }
 
@@ -140,10 +146,11 @@ impl ObservationRequest {
             ),
             budget: ObservationBudget::default(),
             observation_mode: ObservationMode::default(),
+            early_stop: None,
         }
     }
 
-    pub fn evidence_for_raw_depth(self, raw_depth: u8) -> EvidenceRequirements {
+    pub fn evidence_for_raw_depth(&self, raw_depth: u8) -> EvidenceRequirements {
         self.evidence_plan.for_raw_depth(raw_depth)
     }
 
@@ -154,11 +161,11 @@ impl ObservationRequest {
         self
     }
 
-    pub fn descendant_evidence(self) -> EvidenceRequirements {
+    pub fn descendant_evidence(&self) -> EvidenceRequirements {
         self.evidence_plan.descendants()
     }
 
-    pub fn hydrates_root_name_from_children(self) -> bool {
+    pub fn hydrates_root_name_from_children(&self) -> bool {
         self.evidence_plan.hydrates_root_name_from_children()
     }
 

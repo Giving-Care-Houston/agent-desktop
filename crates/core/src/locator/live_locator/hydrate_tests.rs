@@ -106,3 +106,31 @@ fn a_reused_grid_cell_token_with_changed_text_is_rejected() {
     shifted.evidence.name = crate::LocatorField::Known("beta".into());
     assert!(!anchor_matches(&entry, &shifted, false));
 }
+
+#[test]
+fn an_unproven_entry_is_anchored_by_the_token_its_landing_reads_back() {
+    use crate::{BoundsSpace, LocatorField, Rect};
+    let mut original = evidence("textfield", None);
+    original.identifiers = original.identifiers.with_element_token("live-token");
+    original.ref_evidence.window_bounds = LocatorField::Known(Rect {
+        x: 1.0,
+        y: 2.0,
+        width: 30.0,
+        height: 10.0,
+    });
+    let original = node(0, original, vec![], &[1]);
+    let tree = tree(vec![original.clone()], vec![0], true);
+    let mut entry =
+        super::super::materialize::ref_entry(&original, &tree.source, &LocatorQuery::default());
+    entry.geometry.bounds_space = Some(BoundsSpace::Window);
+
+    let mut landed = original;
+    landed.evidence.ref_evidence.window_bounds = LocatorField::Absent;
+    assert!(anchor_matches(&entry, &landed, false));
+
+    landed.evidence.identifiers =
+        crate::IdentifierEvidence::absent().with_element_token("other-token");
+    assert!(!anchor_matches(&entry, &landed, false));
+    landed.evidence.identifiers = crate::IdentifierEvidence::absent();
+    assert!(!anchor_matches(&entry, &landed, false));
+}
