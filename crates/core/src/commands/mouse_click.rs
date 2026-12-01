@@ -31,7 +31,7 @@ pub fn execute(
     };
     point.validate()?;
     let deadline = crate::Deadline::standard()?;
-    crate::commands::point_display::require_point_on_display(adapter, &point, deadline)?;
+    crate::commands::point_resolve::require_point_on_display(adapter, &point, deadline)?;
     let _cursor = crate::cursor_overlay::hold_cursor(context, deadline);
     let lease = crate::commands::helpers::acquire_interaction_lease(adapter)?;
     let result = crate::cursor_overlay::dispatch_mouse_event_with_cursor(

@@ -54,11 +54,10 @@ mod imp {
         element: &AXElement,
         deadline: Deadline,
     ) -> Result<DeliveryOutcome, AdapterError> {
-        let instant = deadline;
         if crate::actions::select::container_select::element_activates_by_selection(
             element, deadline,
         ) && crate::tree::properties::selection_owner::selects_only_through_container(
-            element, instant,
+            element, deadline,
         ) {
             return Ok(DeliveryOutcome::NotDelivered);
         }
@@ -66,7 +65,7 @@ mod imp {
             element,
             "AXChildren",
             MAX_CANDIDATES,
-            instant,
+            deadline,
         )
         .ok()
         .flatten()

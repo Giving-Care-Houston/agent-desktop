@@ -16,7 +16,6 @@ const NON_COMMAND_MODULES: &[&str] = &[
     "notification_identity",
     "notification_policy",
     "operation_response",
-    "point_display",
     "point_resolve",
     "pointer_action",
     "post_action_observation",

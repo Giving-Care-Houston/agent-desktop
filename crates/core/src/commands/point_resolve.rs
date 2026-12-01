@@ -1,6 +1,7 @@
 use crate::{
-    AdapterError, AppError, Point, actionability, adapter::PlatformAdapter,
-    commands::helpers::load_ref_entry, context::CommandContext,
+    AdapterError, AppError, Deadline, DeliverySemantics, DisplayInfo, ErrorCode, Point, Rect,
+    actionability, adapter::PlatformAdapter, commands::helpers::load_ref_entry,
+    context::CommandContext,
 };
 
 #[derive(Clone, Copy)]
@@ -59,7 +60,7 @@ pub(crate) fn resolve_point_from_ref_or_xy_with_context(
     args: PointResolveArgs<'_>,
     adapter: &dyn PlatformAdapter,
     context: &CommandContext,
-    deadline: crate::Deadline,
+    deadline: Deadline,
     lease: &crate::InteractionLease,
 ) -> Result<ResolvedPoint, AppError> {
     if let Some(ref_id) = args.ref_id {
@@ -72,7 +73,7 @@ pub(crate) fn resolve_point_from_ref_or_xy_with_context(
             x: bounds.x + bounds.width / 2.0,
             y: bounds.y + bounds.height / 2.0,
         };
-        super::point_display::require_point_on_display(adapter, &point, deadline)?;
+        require_point_on_display(adapter, &point, deadline)?;
         actionability::require_receives_events(&handle, point.clone(), adapter, deadline)?;
         return Ok(ResolvedPoint {
             point,
@@ -83,7 +84,7 @@ pub(crate) fn resolve_point_from_ref_or_xy_with_context(
         });
     }
     if let Some((x, y)) = args.xy {
-        super::point_display::require_point_on_display(adapter, &Point { x, y }, deadline)?;
+        require_point_on_display(adapter, &Point { x, y }, deadline)?;
         return Ok(ResolvedPoint {
             point: Point { x, y },
             focused: false,
@@ -108,6 +109,50 @@ pub(crate) fn focus_for_physical_input(
     crate::actions::headed_focus::focus_entry_window(entry, adapter, context, lease)
 }
 
+pub(crate) fn point_on_any_display(point: &Point, displays: &[DisplayInfo]) -> bool {
+    displays
+        .iter()
+        .any(|display| rect_contains(&display.bounds, point))
+}
+
+fn rect_contains(rect: &Rect, point: &Point) -> bool {
+    point.x >= rect.x
+        && point.x < rect.x + rect.width
+        && point.y >= rect.y
+        && point.y < rect.y + rect.height
+}
+
+/// Refuses a pointer aim outside every display before any input is sent. A
+/// platform that cannot list its displays leaves the aim unchecked, because
+/// only a proven absence from every display refuses.
+pub(crate) fn require_point_on_display(
+    adapter: &dyn PlatformAdapter,
+    point: &Point,
+    deadline: Deadline,
+) -> Result<(), AdapterError> {
+    let Ok(displays) = adapter.list_displays(deadline) else {
+        return Ok(());
+    };
+    if displays.is_empty() || point_on_any_display(point, &displays) {
+        return Ok(());
+    }
+    Err(AdapterError::new(
+        ErrorCode::ActionFailed,
+        format!(
+            "The pointer aim ({}, {}) is outside every display, so no pointer can be there",
+            point.x, point.y
+        ),
+    )
+    .with_suggestion(
+        "Aim inside a display listed by `list-displays`, or scroll the element into view first.",
+    )
+    .with_disposition(DeliverySemantics::not_delivered()))
+}
+
 #[cfg(test)]
 #[path = "point_resolve_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "point_display_tests.rs"]
+mod display_tests;
