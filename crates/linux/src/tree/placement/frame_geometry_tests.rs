@@ -134,3 +134,39 @@ fn a_nonzero_window_offset_keeps_the_global_client_origin() {
         Some((210, 17))
     );
 }
+
+#[test]
+fn drifted_window_origin_reaches_only_inside_the_client_with_a_self_hit() {
+    use crate::tree::hit_test::hit_verdict::{Landing, Verdict, require_self_hit};
+    let qt = toolkit("qt", "6.4");
+    let client = rect(66, 69, 640, 480);
+    let origin = (66, 69);
+    let screens = [rect(154, 123, 74, 32), rect(754, 123, 74, 32)];
+    for (inside, screen) in [true, false].into_iter().zip(screens) {
+        for agree in [false, true] {
+            let window = rect(
+                screen.x - 66,
+                screen.y - if agree { 69 } else { 104 },
+                74,
+                32,
+            );
+            let calibrated = calibrate(&qt, screen, window, Some(origin))
+                .or_else(|| calibrate_by_screen(&qt, screen, window, client));
+            for (self_hit, landing) in [(true, Landing::OnTarget), (false, Landing::Ancestor)] {
+                let verdict = calibrated.map_or(Verdict::Unknown, |c| {
+                    require_self_hit(c.screen_only, landing, Verdict::Reaches)
+                });
+                let expected = agree || inside && self_hit;
+                assert_eq!(
+                    verdict == Verdict::Reaches,
+                    expected,
+                    "inside {inside} agree {agree} self_hit {self_hit}"
+                );
+            }
+        }
+    }
+    let recorded = calibrate_by_screen(&qt, screens[0], rect(88, 19, 74, 32), client)
+        .expect("the recorded kate geometry calibrates by screen");
+    assert_eq!(recorded.window_origin, (66, 104));
+    assert!(recorded.screen_only);
+}

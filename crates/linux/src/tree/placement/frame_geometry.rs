@@ -50,6 +50,9 @@ pub(crate) fn origins_agree(screen: Extents, window: Extents, client_origin: (i3
 pub(crate) struct Calibrated {
     pub(crate) rect: Extents,
     pub(crate) window_origin: (i32, i32),
+    /// The origins disagree and only the toolkit's screen rectangle places the
+    /// target, so delivery needs the point query to land on the target.
+    pub(crate) screen_only: bool,
 }
 
 /// The geometry a hit test may rely on, or `None` when it cannot be proved.
@@ -78,6 +81,40 @@ pub(crate) fn calibrate(
     Some(Calibrated {
         rect,
         window_origin,
+        screen_only: false,
+    })
+}
+
+fn within(inner: Extents, outer: Extents) -> bool {
+    let end = |origin: i32, size: i32| i64::from(origin) + i64::from(size);
+    inner.width > 0
+        && inner.height > 0
+        && inner.x >= outer.x
+        && inner.y >= outer.y
+        && end(inner.x, inner.width) <= end(outer.x, outer.width)
+        && end(inner.y, inner.height) <= end(outer.y, outer.height)
+}
+
+/// The calibration of a global-position toolkit whose window origin drifts
+/// from the X client origin: its screen rectangle stands only while it lies
+/// inside the X client rectangle, and the result is marked `screen_only`.
+/// Any other case is `None`.
+pub(crate) fn calibrate_by_screen(
+    toolkit: &ToolkitId,
+    screen: Extents,
+    window: Extents,
+    client: Extents,
+) -> Option<Calibrated> {
+    if !reports_global_position(toolkit) || is_sentinel(window) || !within(screen, client) {
+        return None;
+    }
+    Some(Calibrated {
+        rect: screen,
+        window_origin: (
+            screen.x.checked_sub(window.x)?,
+            screen.y.checked_sub(window.y)?,
+        ),
+        screen_only: true,
     })
 }
 

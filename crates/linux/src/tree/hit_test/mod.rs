@@ -6,8 +6,12 @@ use super::hit_test::hit_descent::{
 };
 use super::hit_test::hit_guard::{admits, aimable, pixel};
 use super::hit_test::hit_occlusion::occlusion;
-use super::hit_test::hit_verdict::{Landing, Standing, Verdict, decide, needs_landing};
-use super::placement::frame_geometry::{calibrate, to_pointer_frame, window_point};
+use super::hit_test::hit_verdict::{
+    Landing, Standing, Verdict, decide, needs_landing, require_self_hit,
+};
+use super::placement::frame_geometry::{
+    calibrate, calibrate_by_screen, to_pointer_frame, window_point,
+};
 use super::properties::toolkit_trust::{
     reports_global_position, stops_above_target, trusts_descent, trusts_same_window_landing,
 };
@@ -130,6 +134,7 @@ pub(crate) fn hit_test_via<W: HitWorld>(
         .coordinate_origin
         .unwrap_or((own.client.x + shadow.0, own.client.y + shadow.1));
     let Some(calibrated) = calibrate(&facts.toolkit, facts.screen, facts.window, Some(origin))
+        .or_else(|| calibrate_by_screen(&facts.toolkit, facts.screen, facts.window, own.client))
     else {
         return Ok(HitTestResult::Unknown);
     };
@@ -159,7 +164,12 @@ pub(crate) fn hit_test_via<W: HitWorld>(
     } else {
         (Landing::NotRead, None)
     };
-    Ok(match decide(standing, landing, stacking) {
+    let verdict = require_self_hit(
+        calibrated.screen_only,
+        landing,
+        decide(standing, landing, stacking),
+    );
+    Ok(match verdict {
         Verdict::Reaches => HitTestResult::ReachesTarget,
         Verdict::CoveredBy { window, frame } => {
             let name = cover_name(&windowing.clients, window).or_else(|| {
