@@ -371,3 +371,6 @@ mod fields_tests;
 
 #[path = "ref_identity_kind_tests.rs"]
 mod kind_tests;
+
+#[path = "ref_identity_grid_tests.rs"]
+mod grid_tests;

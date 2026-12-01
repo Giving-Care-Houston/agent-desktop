@@ -113,9 +113,10 @@ pub(super) fn selected_matches(
                 .error()
                 .into());
             }
+            let anchor = anchor_for_hydration(&preliminary, observed.nodes.get(index));
             if node.evidence.role.known().map(String::as_str)
                 != Some(preliminary.identity.role.as_str())
-                || !anchor_matches(&preliminary, node, proven)
+                || !anchor_matches(&anchor, node, proven)
             {
                 return Err(changed_during_hydration().into());
             }
@@ -124,6 +125,7 @@ pub(super) fn selected_matches(
                 ..super::materialize::ref_entry(node, &hydrated.source, query)
             };
             entry.scope.chain = preliminary.scope.chain.clone();
+            record_text_beside_grid_position(&mut entry, node);
             let name = node.evidence.name.meaningful_string().unwrap_or_default();
             let value = node.evidence.value.meaningful_string();
             let screen_bounds = super::materialize::screen_bounds(&node.evidence);
@@ -156,6 +158,32 @@ pub(super) fn selected_matches(
     }
     resolution.refmap = Some(refmap);
     Ok(())
+}
+
+/// A grid position says where a cell sits, not which cell it is, so every
+/// hydrated grid cell records the text hydration read beside its address.
+fn record_text_beside_grid_position(entry: &mut RefEntry, node: &ObservedNode) {
+    let positioned = entry
+        .identity
+        .native_id
+        .as_ref()
+        .is_some_and(|identifier| identifier.kind == crate::IdentifierKind::GridCell);
+    if !positioned {
+        return;
+    }
+    if entry.identity.name.is_none() {
+        entry.identity.name = crate::refs::ref_identity::recorded_name(
+            node.evidence.name.meaningful_string(),
+            node.evidence.identifiers.name_is_borrowed(),
+            entry.identity.native_id.as_ref(),
+        );
+    }
+    if entry.identity.value.is_none() {
+        entry.identity.value = node.evidence.value.meaningful_string();
+    }
+    if entry.identity.description.is_none() {
+        entry.identity.description = node.evidence.description.meaningful_string();
+    }
 }
 
 fn record_match(
@@ -211,6 +239,27 @@ pub(super) fn geometry_complete(
                 || (!evidence.window_bounds.is_unknown() && !evidence.bounds.is_unknown())
         }
     }
+}
+
+/// Keeps a role-only grid-cell anchor from treating unread initial text as a
+/// blank cell before hydration reads and records that cell's text.
+fn anchor_for_hydration(preliminary: &RefEntry, initial: Option<&ObservedNode>) -> RefEntry {
+    let mut anchor = preliminary.clone();
+    let grid_text_unread = crate::refs::ref_identity::element_token(preliminary).is_some()
+        && preliminary
+            .identity
+            .native_id
+            .as_ref()
+            .is_some_and(|id| id.kind == crate::IdentifierKind::GridCell)
+        && initial.is_some_and(|node| {
+            node.evidence.name.is_unknown()
+                || node.evidence.value.is_unknown()
+                || node.evidence.description.is_unknown()
+        });
+    if grid_text_unread {
+        anchor.identity.native_id = None;
+    }
+    anchor
 }
 
 /// Whether the landed element is the one the anchored entry names.

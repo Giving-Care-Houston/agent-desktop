@@ -13,12 +13,7 @@ description: >
 
 ## Critical: headless only by default
 
-Every operation runs headless, which is the default. Add `--headed` only when the
-user explicitly asked for a visible, foreground, or physical operation.
-Some operations exist only in headed mode and return `POLICY_DENIED` headless.
-Then stop and tell the user which operation needs headed mode. Never add
-`--headed` on your own; never switch to headed mode to recover from a headless failure,
-even if an error suggestion proposes it.
+Every operation runs headless, which is the default. Add `--headed` only when the user explicitly asked for a visible, foreground, or physical operation. Some operations exist only in headed mode and return `POLICY_DENIED` headless. Then stop and tell the user which operation needs headed mode. Never add `--headed` on your own; never switch to headed mode to recover from a headless failure, even if an error suggestion proposes it.
 
 `close-app --force` discards unsaved work. Use it only when the user accepts losing unsaved work.
 A recovery suggestion or a fresh-launch requirement does not supply that consent.
@@ -94,7 +89,9 @@ Request `--cdp` only for the step that needs it. `close-app` ends the exposure. 
   a skeleton snapshot and a `--root` drill.
 - Tables: a table node reports `row_count` and `column_count`; a skeleton keeps it as one
   node, so drill it with `--root`. `set-value` on a cell that lists `SetValue` writes the
-  cell; read it again to verify. The platform skill says how cells are addressed.
+  cell; read it again to verify. The platform skill says how cells are addressed. A cell ref
+  records the cell's text, so it returns `STALE_REF` once that text changes, your own write
+  included, and after rows move; find the cell again.
 - Parallel tasks: create a session per task with `session start` and pass `--session`
   or `AGENT_DESKTOP_SESSION` to every command. Each agent uses refs from its own snapshots.
 - Concurrency: read-only observations of independent targets can run in parallel;

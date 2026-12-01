@@ -34,13 +34,76 @@ pub(crate) fn untagged_element_token(retained_object: &str) -> Option<&str> {
 /// The name a ref records as identity: none when the name came from another
 /// element and the ref also records a native id, because a label beside the
 /// element can change while the element stays the same; otherwise the name.
+/// A grid position is where a cell sits, not which cell it is, so it never
+/// replaces the name.
 pub(crate) fn recorded_name(
     name: Option<String>,
     borrowed: bool,
     native_id: Option<&crate::ElementIdentifier>,
 ) -> Option<String> {
-    let identified = native_id.is_some_and(|identifier| !identifier.value.trim().is_empty());
+    let identified = native_id.is_some_and(|identifier| {
+        identifier.kind != crate::IdentifierKind::GridCell && !identifier.value.trim().is_empty()
+    });
     if borrowed && identified { None } else { name }
+}
+
+pub(crate) fn records_grid_position(entry: &RefEntry) -> bool {
+    entry
+        .identity
+        .native_id
+        .as_ref()
+        .is_some_and(|identifier| identifier.kind == crate::IdentifierKind::GridCell)
+}
+
+fn token_match(
+    entry: &RefEntry,
+    actual_name: &LocatorField<String>,
+    actual_value: &LocatorField<String>,
+    actual_description: &LocatorField<String>,
+    actual_identifiers: &IdentifierEvidence,
+) -> IdentityMatch {
+    let token = match (
+        entry.identity.retained_object.as_deref(),
+        actual_identifiers.retained_object(),
+    ) {
+        (Some(expected), Some(actual)) => equality_match(expected, actual),
+        _ => IdentityMatch::Unknown,
+    };
+    if token != IdentityMatch::Match || !records_grid_position(entry) {
+        return token;
+    }
+    if has_stable_text_identity(entry) {
+        return stable_text_match(entry, actual_name, actual_value, actual_description);
+    }
+    blank_grid_cell_match(
+        entry.identity.role.as_str(),
+        actual_name,
+        actual_value,
+        actual_description,
+    )
+}
+
+fn blank_grid_cell_match(
+    role: &str,
+    actual_name: &LocatorField<String>,
+    actual_value: &LocatorField<String>,
+    actual_description: &LocatorField<String>,
+) -> IdentityMatch {
+    let fields = [
+        stable_name_field(role, actual_name, actual_value),
+        stable_value_field(role, actual_value),
+        meaningful_field(actual_description),
+    ];
+    if fields
+        .iter()
+        .any(|field| matches!(field, LocatorField::Known(_)))
+    {
+        return IdentityMatch::NoMatch;
+    }
+    if fields.iter().any(LocatorField::is_unknown) {
+        return IdentityMatch::Unknown;
+    }
+    IdentityMatch::Match
 }
 
 pub fn has_meaningful_identity(entry: &RefEntry) -> bool {
@@ -96,13 +159,13 @@ pub fn identity_match(
     actual_identifiers: &IdentifierEvidence,
 ) -> IdentityMatch {
     if element_token(entry).is_some() {
-        return match (
-            entry.identity.retained_object.as_deref(),
-            actual_identifiers.retained_object(),
-        ) {
-            (Some(expected), Some(actual)) => equality_match(expected, actual),
-            _ => IdentityMatch::Unknown,
-        };
+        return token_match(
+            entry,
+            actual_name,
+            actual_value,
+            actual_description,
+            actual_identifiers,
+        );
     }
     if entry.identity.native_id.is_some() {
         return native_id_match(entry, actual_identifiers);

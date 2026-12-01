@@ -33,7 +33,9 @@ pub fn resolve_saved_ref(
 ) -> Result<NativeHandle, AdapterError> {
     deadline.ensure_remaining()?;
     if element_token(entry).is_some() {
-        return adapter.resolve_element_strict(entry, deadline);
+        let handle = adapter.resolve_element_strict(entry, deadline)?;
+        crate::actionability::live::verify_grid_cell_handle(adapter, entry, &handle, deadline)?;
+        return Ok(handle);
     }
     let (_, observed, found) = observe_saved_ref(adapter, entry, deadline, lease, true)?;
     land_in_scope(adapter, entry, &observed, found, deadline, lease)
