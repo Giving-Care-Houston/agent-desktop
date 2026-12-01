@@ -36,7 +36,7 @@ pub(crate) fn identity_twins(entry: &RefEntry) -> AdapterError {
          re-identified safely",
     )
     .with_suggestion(format!(
-        "Every snapshot refuses identical twins. Act on a control that is unique in the window. {}",
+        "Every snapshot refuses identical twins, hidden copies included, because a view switch can make a hidden twin the visible one. Act on a control that is unique in the window. {}",
         crate::headed_mode_suggestion("moves the pointer to choose one with mouse-click --xy, where physical input is available")
     ))
     .with_details(json!({
