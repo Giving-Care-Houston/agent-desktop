@@ -109,7 +109,7 @@ When a `--role` filter matches nothing, `roles_present` lists the roles in the s
 Reads one property of a ref.
 
 ```bash
-agent-desktop get <REF> [--property text|value|title|bounds|role|states]
+agent-desktop get <REF> [--property text|value|title|bounds|role|states] [--timeout-ms MS]
 ```
 
 <table>
@@ -119,6 +119,7 @@ agent-desktop get <REF> [--property text|value|title|bounds|role|states]
   <tbody>
     <tr><td><code>REF</code></td><td>required</td><td>Qualified ref.</td></tr>
     <tr><td><code>--property</code></td><td><code>text</code></td><td><code>text</code> is what a person reads: the value for <code>textfield</code>, <code>combobox</code>, <code>listbox</code>, <code>datefield</code>, and <code>timefield</code>, and the name for every other role, each falling back to the other. <code>value</code> is the raw value. <code>title</code> is the accessible name. <code>bounds</code>, <code>role</code>, and <code>states</code> are as named.</td></tr>
+    <tr><td><code>--timeout-ms</code></td><td><code>5000</code></td><td>Maximum milliseconds for ref resolution and live reads.</td></tr>
   </tbody>
 </table>
 
@@ -140,7 +141,7 @@ Errors specific to `get`: `INVALID_ARGS` for a bare ref or an unknown property, 
 Checks one boolean state of a ref.
 
 ```bash
-agent-desktop is <REF> [--property visible|enabled|checked|focused|expanded|selected]
+agent-desktop is <REF> [--property visible|enabled|checked|focused|expanded|selected] [--timeout-ms MS]
 ```
 
 <table>
@@ -150,6 +151,7 @@ agent-desktop is <REF> [--property visible|enabled|checked|focused|expanded|sele
   <tbody>
     <tr><td><code>REF</code></td><td>required</td><td>Qualified ref.</td></tr>
     <tr><td><code>--property</code></td><td><code>visible</code></td><td>The state to test.</td></tr>
+    <tr><td><code>--timeout-ms</code></td><td><code>5000</code></td><td>Maximum milliseconds for ref resolution and live reads.</td></tr>
   </tbody>
 </table>
 

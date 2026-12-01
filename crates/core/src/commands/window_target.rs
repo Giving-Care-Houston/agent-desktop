@@ -119,6 +119,22 @@ fn resolve_window(
     )
 }
 
+/// The application instance a command acts on. A window id names the instance
+/// that owns that window, so a second running copy of the same application is
+/// never chosen; without one, the application label must match one instance.
+pub(crate) fn resolve_app_scope(
+    app: Option<&str>,
+    window_id: Option<&str>,
+    adapter: &dyn PlatformAdapter,
+    deadline: crate::Deadline,
+) -> Result<crate::AppInfo, AppError> {
+    let Some(window_id) = window_id else {
+        return super::helpers::resolve_app(app, adapter, deadline);
+    };
+    let window = resolve_window(app, Some(window_id), adapter, deadline)?;
+    crate::system::app_lookup::resolve_app_owning(&window, adapter, deadline)
+}
+
 pub(crate) fn revalidate_window_for_mutation(
     adapter: &dyn PlatformAdapter,
     expected: &WindowInfo,

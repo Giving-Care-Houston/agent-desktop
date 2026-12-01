@@ -96,7 +96,7 @@ Platform limits: the accepted `APP` forms differ by OS. See [macOS](/desktop/pla
 Quits an app and all its windows, and succeeds only after the process is seen gone. No command closes a single window: click that window's Close button instead.
 
 ```bash
-agent-desktop close-app <APP> [--force]
+agent-desktop close-app <APP> [--window-id ID] [--force]
 ```
 
 <table>
@@ -105,6 +105,7 @@ agent-desktop close-app <APP> [--force]
   </thead>
   <tbody>
     <tr><td><code>APP</code></td><td>required</td><td>Application name as <code>list-apps</code> prints it.</td></tr>
+    <tr><td><code>--window-id</code></td><td>none</td><td>Window ID from <code>list-windows</code>. With several running copies of <code>APP</code>, closes the copy that owns the window; without it the command returns <code>AMBIGUOUS_TARGET</code>.</td></tr>
     <tr><td><code>--force</code></td><td>off</td><td>Terminate the process instead of quitting gracefully.</td></tr>
   </tbody>
 </table>

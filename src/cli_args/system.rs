@@ -71,6 +71,12 @@ pub(crate) struct CloseAppArgs {
     pub app: String,
     #[arg(
         long,
+        name = "window-id",
+        help = "Window ID from list-windows; closes the one application instance that owns the window when several run"
+    )]
+    pub window_id: Option<String>,
+    #[arg(
+        long,
         help = "Terminate matching app processes instead of quitting gracefully"
     )]
     #[serde(default)]
@@ -246,7 +252,7 @@ pub(crate) struct WaitEventArgs {
     #[arg(
         long,
         name = "window-id",
-        help = "Optional: narrow --event window-opened/window-closed/focus-changed to one window ID"
+        help = "Window ID from list-windows: with --text, wait in that window; with --surface, --menu or --menu-closed, wait in the application instance that owns it; with --event window-opened/window-closed/focus-changed, narrow to that window"
     )]
     pub window_id: Option<String>,
     #[arg(

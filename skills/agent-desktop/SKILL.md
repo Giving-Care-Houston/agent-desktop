@@ -85,6 +85,7 @@ Request `--cdp` only for the step that needs it. `close-app` ends the exposure. 
 - Lifecycle verification: put an action immediately before its event `wait` in the same
   batch so the baseline is captured before the action; a later event wait can miss an
   already-completed transition. A surface a click opens late is a state: `wait --surface <kind> --app <app>`.
+- Several windows or copies of one app make `wait --text|--surface|--menu`, `list-surfaces` and `close-app` return `AMBIGUOUS_TARGET`; repeat with `--window-id <id>` from `list-windows`. `get` and `is` take `--timeout-ms`.
 - Targeting: use `find` when the role or name is known; explore a large window with
   a skeleton snapshot and a `--root` drill.
 - Tables: a table node reports `row_count` and `column_count`; a skeleton keeps it as one
