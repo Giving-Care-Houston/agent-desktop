@@ -27,7 +27,7 @@ use crate::system::x11::control::window_facts::{WindowFacts, read_facts};
 use crate::system::x11::control::{ControlRead, xwayland_clients};
 use crate::system::x11::stacking::stacking_source::StackingSource;
 use crate::system::x11::twin_tie::Twins;
-use crate::system::x11::{DisplayReader, X11Client, X11State};
+use crate::system::x11::{DisplayReader, FrameFacts, X11Client, X11State};
 use crate::system::{
     SharedBus, list_displays,
     process::{proc_stat, process_facts},
@@ -70,6 +70,10 @@ impl ClientWorld for Live<'_> {
 
     fn twins(&self, win: &WindowInfo) -> Option<Twins> {
         self.frame.twins(win)
+    }
+
+    fn frame_facts(&self, win: &WindowInfo) -> Option<FrameFacts> {
+        self.frame.frame_facts(win)
     }
 }
 
