@@ -264,6 +264,7 @@ fn read_toplevels(display: &str, pid: u32) -> ControlRead<Vec<Toplevel>> {
 
 pub(crate) mod activate;
 pub(crate) mod activate_error;
+pub(crate) mod allowed_actions;
 pub(crate) mod client_message;
 pub(crate) mod control_error;
 pub(super) mod control_grab;
