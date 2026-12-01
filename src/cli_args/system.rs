@@ -19,7 +19,7 @@ pub(crate) struct LaunchArgs {
     #[arg(
         long,
         default_value = "30000",
-        help = "Upper bound in ms for the whole launch"
+        help = "Upper bound in ms for the whole launch; 0 uses the 5000 ms standard deadline instead"
     )]
     #[serde(default = "default_launch_timeout")]
     pub timeout: u64,
@@ -77,7 +77,7 @@ pub(crate) struct CloseAppArgs {
     pub window_id: Option<String>,
     #[arg(
         long,
-        help = "Terminate matching app processes instead of quitting gracefully"
+        help = "Terminate the one resolved app process instead of quitting gracefully; its other processes keep running"
     )]
     #[serde(default)]
     pub force: bool,

@@ -44,8 +44,8 @@ may report `unknown` when consent would require a prompt.
   with `--window-id <id>` it closes the surface that window or the app shows. A
   popover can appear a moment after the click that opens it: read it with
   `snapshot --app <app> --surface popover`.
-- `list-surfaces` lists the sheets, dialogs and popovers of every window, not only
-  the focused one. A system service panel, such as AirDrop from a share, is a dialog.
+- `list-surfaces` lists the sheets, alerts and popovers of every window, not only the focused one. A modal dialog and a system service panel, such as AirDrop from a share, are `alert` surfaces; there is no `dialog` kind.
+- Notifications read Notification Center. `list-notifications` refuses with `POLICY_DENIED` while Notification Center is closed because opening it takes focus, and works headless once the panel is open. `dismiss-notification`, `dismiss-all-notifications` and `notification-action` always require `--headed`; use `--headed` only when the user asks.
 - Headless menu-opening and dialog-opening actions can refuse before delivery.
   A label ending in an ellipsis predicts a dialog; it does not prove one exists.
   A click on a button inside a popover refuses with `kind: popover_command`: a
