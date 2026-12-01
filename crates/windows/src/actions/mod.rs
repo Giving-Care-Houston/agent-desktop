@@ -3,6 +3,7 @@ pub(crate) mod click;
 pub(crate) mod click_container;
 pub(crate) mod disclosure;
 pub(crate) mod dispatch;
+pub(crate) mod edit_replace;
 pub(crate) mod envelope_parity;
 pub(crate) mod focus;
 pub(crate) mod input_envelope_parity;

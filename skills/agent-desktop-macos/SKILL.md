@@ -17,13 +17,7 @@ never authorizes `--headed`; only the user's explicit request does.
 
 The sandbox provider on macOS is `macos`: a macOS VM that needs an Apple Silicon Mac, macOS 13 or later on the host and in the guest, and Xcode Command Line Tools. The first setup needs a person in the guest window; clones need none. See `agent-browser.dev/desktop/sandboxes/macos`.
 
-`agent-desktop status` reports `permissions` and `supported_surfaces`.
-Accessibility must be `granted` for observation and actions; Screen Recording
-must be `granted` for screenshots, including session screenshot artifacts.
-Grant access to the app that launches the CLI and to the binary if listed
-separately. Ask the user to change the relevant privacy permissions, then confirm
-with `agent-desktop permissions`. A new CLI call sees a new grant; a batch
-retains its process's cached report.
+`agent-desktop status` reports `permissions` and `supported_surfaces`. Accessibility must be `granted` for observation and actions; Screen Recording must be `granted` for screenshots, including session screenshot artifacts. Grant access to the app that launches the CLI and to the binary if listed separately. Ask the user to change the relevant privacy permissions, then confirm with `agent-desktop permissions`. A new CLI call sees a new grant; a batch retains its process's cached report.
 
 `permissions` does not prompt. Requests use a bounded isolated helper.
 The permission guide opens a visible settings page and guide panel, so ask the
@@ -42,6 +36,7 @@ may report `unknown` when consent would require a prompt.
 - `menu` and `menubar` observations are application-owned and can omit `data.window`.
   An app without an ordinary window may still expose process-owned surfaces.
   Inspect `supported_surfaces` rather than assuming every surface exists.
+- `click` never runs `AXOpen` on a member of a selectable collection: an element that reports `AXSelected`, or one below an element that reports `AXSelectedChildren`, `AXSelectedRows` or `AXSelectedCells`, such as a file icon. It selects the member. Use `double-click` to open it.
 - `press --app` headless: `return` and `escape` run as accessibility actions on the focused element. Any other key needs a focused element in the
   app (`ACTION_FAILED`, `details.check: process_focus`, `not_delivered` otherwise). A modifier shortcut never runs a menu item: `click` the item.
 - `agent-desktop press escape --app <app>` closes an open menu or popover with its

@@ -229,6 +229,7 @@ fn keep_watching(
     ends: &Ends<'_>,
     shared: &FrontShared,
 ) -> (FrontGuardState, FrontGuardMachine) {
+    let mut listed_for = None;
     loop {
         let end = ends.at(watch.settle);
         let settled = end.is_some_and(|end| Instant::now() >= end);
@@ -238,6 +239,12 @@ fn keep_watching(
             match read(adapter) {
                 Ok(view) => {
                     shared.prefetch(adapter, &view);
+                    let windows_of = [view.focused.as_ref(), view.top.as_ref()]
+                        .map(|window| window.map(|window| window.pid));
+                    if listed_for != Some(windows_of) {
+                        listed_for = Some(windows_of);
+                        shared.list_descendants(adapter);
+                    }
                     Sighting::Front(view)
                 }
                 Err(_) => Sighting::Unreadable,

@@ -33,8 +33,28 @@ impl FrontShared {
 
     /// The process the command acts on: the one it named, or the one it
     /// turned out to launch.
+    /// The process whose descendants the command may have spawned: the one it
+    /// named, the one it turned out to launch, or for a launch not yet
+    /// attributed to a process, this process, which starts what it launches.
     pub(crate) fn root(&self) -> Option<u32> {
-        self.target.pid.or_else(|| self.learned.get().copied())
+        self.target
+            .pid
+            .or_else(|| self.learned.get().copied())
+            .or_else(|| self.target.forwarded.then(std::process::id))
+    }
+
+    /// Lists the processes the root spawned since the capture and keeps them
+    /// as the target's. Says whether any is still running.
+    pub(crate) fn list_descendants(&self, adapter: &dyn PlatformAdapter) -> bool {
+        let Some(root) = self.root() else {
+            return false;
+        };
+        let spawned = adapter
+            .spawned_descendants(root, self.captured_ms())
+            .unwrap_or_default();
+        let running = !spawned.is_empty();
+        self.set_descendants(spawned);
+        running
     }
 
     pub(crate) fn captured_ms(&self) -> u64 {
