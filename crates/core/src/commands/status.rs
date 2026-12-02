@@ -63,6 +63,9 @@ pub fn execute_with_report_with_context(
             .map(|surface| surface.as_str())
             .collect::<Vec<_>>(),
     });
+    if let Some(session) = adapter.session_availability() {
+        body["session"] = json!({ "state": session.as_str() });
+    }
     if let Some(artifacts) = artifacts {
         body["artifacts"] = json!(artifacts);
     }

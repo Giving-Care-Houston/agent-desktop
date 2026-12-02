@@ -23,8 +23,9 @@ The sandbox provider on macOS is `macos`: a macOS VM that needs an Apple Silicon
 The permission guide opens a visible settings page and guide panel, so ask the
 user before starting it. It offers the app that started agent-desktop's process
 tree: under tmux, the app that started the tmux server, which can differ from
-the terminal you attach from; under SSH, the `agent-desktop` binary. Automation
-may report `unknown` when consent would require a prompt.
+the terminal you attach from; under SSH, the real `agent-desktop` binary (an npm
+symlink resolves to the file macOS records the grant against). Automation may report
+`unknown` when consent would require a prompt, and while System Events is not running; `permissions --request` starts System Events first, and the prompt gets at most 5 seconds (`PERM_DENIED`, `details.kind` `automation_permission_pending`: answer it, then run `permissions` again). `status` reports `session.state`; on `screen_locked` or `no_console_session` a failed command returns `ACTION_FAILED` with that `details.kind`, so ask the user to unlock the Mac. `press` sends letters and punctuation on the keys that type them in the active layout (`press cmd+a` works on AZERTY) and refuses a `cmd` combo when the layout cannot be read.
 
 ## Platform behavior
 

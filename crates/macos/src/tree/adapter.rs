@@ -277,4 +277,12 @@ impl ObservationOps for MacOSAdapter {
             Err(AdapterError::not_supported("get_element_bounds"))
         }
     }
+
+    fn session_availability(&self) -> Option<agent_desktop_core::SessionAvailability> {
+        Some(crate::system::permissions::session_availability())
+    }
+
+    fn explain_failure(&self, error: AdapterError) -> AdapterError {
+        crate::system::permissions::explain_failure(error)
+    }
 }

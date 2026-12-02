@@ -32,6 +32,7 @@ pub(crate) mod process_id;
 pub(crate) mod process_identity;
 pub mod process_state;
 pub mod screenshot_target;
+pub mod session_availability;
 pub mod spawned_tree;
 pub(crate) mod surface_info;
 pub mod window_filter;

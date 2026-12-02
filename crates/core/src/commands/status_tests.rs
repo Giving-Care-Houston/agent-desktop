@@ -150,3 +150,37 @@ fn status_surfaces_artifacts_mode_for_active_session() {
 
     assert_eq!(value["artifacts"], "full");
 }
+
+struct LockedAdapter;
+
+impl ObservationOps for LockedAdapter {
+    fn session_availability(&self) -> Option<crate::SessionAvailability> {
+        Some(crate::SessionAvailability::ScreenLocked)
+    }
+}
+
+impl ActionOps for LockedAdapter {}
+
+impl InputOps for LockedAdapter {}
+
+impl SystemOps for LockedAdapter {}
+
+#[test]
+fn status_names_the_session_state_only_when_the_platform_reports_one() {
+    let _guard = crate::refs::refs_test_support::HomeGuard::new();
+    let report = PermissionReport {
+        accessibility: PermissionState::Granted,
+        screen_recording: PermissionState::Granted,
+        automation: PermissionState::NotRequired,
+    };
+
+    let locked =
+        execute_with_report_with_context(&LockedAdapter, &report, &CommandContext::default())
+            .unwrap();
+    let silent =
+        execute_with_report_with_context(&DeniedAdapter, &report, &CommandContext::default())
+            .unwrap();
+
+    assert_eq!(locked["session"]["state"], "screen_locked");
+    assert!(silent.get("session").is_none());
+}

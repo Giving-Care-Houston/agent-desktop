@@ -23,6 +23,9 @@ mod cursor_overlay_lifecycle_tests;
 mod disposition_tests;
 
 #[cfg(test)]
+mod explain_failure_tests;
+
+#[cfg(test)]
 mod wait_contract_stub;
 
 #[cfg(test)]
@@ -45,8 +48,16 @@ pub(crate) fn dispatch(
     let read_only = !cmd.is_mutating();
     let stdin = crate::cli_args::stdin::input(&mut cmd).is_some();
     let result = dispatch_command(cmd, adapter, permission_report, context)
+        .map_err(|error| explain_failure(adapter, error))
         .map_err(|error| disposition::settle_unknown_delivery(error, read_only));
     crate::cli_args::stdin::redact_result(result, stdin)
+}
+
+fn explain_failure(adapter: &dyn PlatformAdapter, error: AppError) -> AppError {
+    match error {
+        AppError::Adapter(error) => AppError::Adapter(adapter.explain_failure(error)),
+        other => other,
+    }
 }
 
 fn dispatch_command(
