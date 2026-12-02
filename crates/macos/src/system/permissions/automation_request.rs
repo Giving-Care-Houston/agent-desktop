@@ -1,7 +1,9 @@
 use agent_desktop_core::{AdapterError, Deadline, ErrorCode, SessionAvailability};
 
 use super::automation_probe::AutomationProbe;
-use super::automation_step::{AutomationStep, LAUNCH_BUDGET, PROMPT_BUDGET, next_step};
+use super::automation_step::{
+    AutomationStep, LAUNCH_BUDGET, PROMPT_BUDGET, READ_RESERVE, next_step,
+};
 
 /// What the Automation request reads and does. The real implementation talks
 /// to the OS; the test implementation records the order of calls.
@@ -23,7 +25,6 @@ pub(crate) fn request(
 ) -> Result<(), AdapterError> {
     let mut launched = false;
     loop {
-        deadline.ensure_remaining()?;
         let session = environment.session();
         let probe = environment.probe();
         match next_step(session, probe, launched) {
@@ -38,10 +39,13 @@ pub(crate) fn request(
                 };
             }
             AutomationStep::LaunchTarget => {
-                environment.launch_target(deadline.capped(LAUNCH_BUDGET))?;
+                deadline.ensure_remaining()?;
+                environment
+                    .launch_target(deadline.capped(LAUNCH_BUDGET).reserving(READ_RESERVE))?;
                 launched = true;
             }
             AutomationStep::Prompt => {
+                deadline.ensure_remaining()?;
                 return environment
                     .prompt(deadline.capped(PROMPT_BUDGET))
                     .map_err(|error| prompt_error(error, deadline));

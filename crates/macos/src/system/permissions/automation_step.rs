@@ -6,6 +6,8 @@ use super::automation_probe::AutomationProbe;
 
 pub(crate) const PROMPT_BUDGET: Duration = Duration::from_secs(5);
 pub(crate) const LAUNCH_BUDGET: Duration = Duration::from_secs(5);
+/// Time kept back from a launch so the probe that reads its result still has a deadline.
+pub(crate) const READ_RESERVE: Duration = Duration::from_millis(500);
 
 /// The next move of the Automation request. `launched` records that System
 /// Events was already started once, so the request never launches twice and

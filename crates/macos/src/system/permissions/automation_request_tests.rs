@@ -219,3 +219,35 @@ fn a_prompt_failure_that_is_not_a_timeout_keeps_its_own_error() {
     );
     assert_eq!(error.code, ErrorCode::AppUnresponsive);
 }
+
+struct SlowLaunch;
+
+impl AutomationEnvironment for SlowLaunch {
+    fn session(&mut self) -> SessionAvailability {
+        SessionAvailability::Unlocked
+    }
+
+    fn probe(&mut self) -> AutomationProbe {
+        AutomationProbe::TargetNotRunning
+    }
+
+    fn launch_target(&mut self, _deadline: Deadline) -> Result<(), AdapterError> {
+        std::thread::sleep(Duration::from_millis(80));
+        Ok(())
+    }
+
+    fn prompt(&mut self, _deadline: Deadline) -> Result<(), AdapterError> {
+        Err(AdapterError::internal("no prompt may be shown"))
+    }
+}
+
+#[test]
+fn a_launch_that_uses_the_whole_budget_and_never_starts_the_target_is_target_unavailable_not_a_timeout()
+ {
+    let error = request(&mut SlowLaunch, Deadline::after(50).unwrap()).unwrap_err();
+    assert_eq!(error.code, ErrorCode::AppUnresponsive);
+    assert_eq!(
+        kind(&error).as_deref(),
+        Some("automation_target_unavailable")
+    );
+}
