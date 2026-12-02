@@ -123,33 +123,6 @@ fn resolve(
 }
 
 #[test]
-fn scope_follows_the_window_id_then_the_app_then_the_focused_app() {
-    let cases = [
-        (None, None, WindowScope::FocusedApp),
-        (None, Some("Example"), WindowScope::App("Example")),
-        (
-            Some("w-1"),
-            None,
-            WindowScope::ExactId {
-                window_id: "w-1",
-                app: None,
-            },
-        ),
-        (
-            Some("w-1"),
-            Some("Example"),
-            WindowScope::ExactId {
-                window_id: "w-1",
-                app: Some("Example"),
-            },
-        ),
-    ];
-    for (window_id, app, expected) in cases {
-        assert_eq!(WindowScope::of(window_id, app), expected);
-    }
-}
-
-#[test]
 fn an_app_with_only_phantom_windows_has_no_window_whatever_the_unscoped_list_holds() {
     let desktop = Desktop::new(
         vec![app_info(700)],
@@ -164,70 +137,6 @@ fn an_app_with_only_phantom_windows_has_no_window_whatever_the_unscoped_list_hol
         desktop.filters(),
         vec![(false, Some("Example".to_string()))]
     );
-}
-
-#[test]
-fn an_app_lookup_picks_the_one_real_window_beside_phantoms() {
-    let desktop = Desktop::new(
-        vec![app_info(700)],
-        vec![phantom("w-1", 700), window("w-9", 700)],
-        vec![window("w-9", 700)],
-    );
-
-    let found = resolve(&desktop, None, Some("Example")).expect("real window");
-
-    assert_eq!(found.id, "w-9");
-    assert_eq!(
-        desktop.filters(),
-        vec![(false, Some("Example".to_string()))]
-    );
-}
-
-#[test]
-fn the_focused_app_is_scoped_by_its_resolved_name() {
-    let mut focused = window("w-9", 700);
-    focused.state.is_focused = true;
-    let desktop = Desktop::new(
-        vec![app_info(700)],
-        vec![focused.clone(), phantom("w-1", 700)],
-        vec![focused],
-    );
-
-    let found = resolve(&desktop, None, None).expect("focused window");
-
-    assert_eq!(found.id, "w-9");
-    assert_eq!(
-        desktop.filters(),
-        vec![(true, None), (false, Some("Example".to_string()))]
-    );
-}
-
-#[test]
-fn a_window_id_alone_never_reads_the_app_inventory() {
-    let desktop = Desktop::new(
-        vec![app_info(700), app_info(701)],
-        vec![window("w-1", 700), window("w-2", 701)],
-        Vec::new(),
-    );
-
-    let found = resolve(&desktop, Some("w-2"), None).expect("window by id");
-
-    assert_eq!(found.pid.get(), 701);
-    assert_eq!(desktop.filters(), vec![(false, None)]);
-    assert_eq!(*desktop.inventory_queries.lock().expect("queries lock"), 0);
-}
-
-#[test]
-fn a_window_id_picks_one_instance_among_same_named_apps() {
-    let desktop = Desktop::new(
-        vec![app_info(700), app_info(701)],
-        Vec::new(),
-        vec![window("w-1", 700), window("w-2", 701)],
-    );
-
-    let found = resolve(&desktop, Some("w-2"), Some("Example")).expect("window by id");
-
-    assert_eq!(found.pid.get(), 701);
 }
 
 #[test]

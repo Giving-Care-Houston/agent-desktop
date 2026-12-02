@@ -1,23 +1,6 @@
 use super::*;
 
 #[test]
-fn a_window_with_no_space_is_a_hidden_helper_not_an_off_space_window() {
-    assert!(!is_another_space(1, &[]));
-}
-
-#[test]
-fn a_window_on_the_active_space_is_not_off_space() {
-    assert!(!is_another_space(1, &[1]));
-    assert!(!is_another_space(1, &[3, 1]));
-}
-
-#[test]
-fn a_window_only_on_other_spaces_is_off_space() {
-    assert!(is_another_space(1, &[3]));
-    assert!(is_another_space(1, &[3, 4]));
-}
-
-#[test]
 fn every_active_space_and_window_space_set_matches_the_rule() {
     let mut checked = 0;
     for active in 0..4_u64 {

@@ -201,7 +201,7 @@ pub(crate) fn ax_window_element_for_number(
         app: &app,
         pid,
         number: window_number,
-        duplicates: crate::tree::numbered_windows::DuplicateWindows::Reject,
+        duplicates: crate::tree::application_windows::DuplicateWindows::Reject,
         deadline,
     }
     .find(&listed)?;

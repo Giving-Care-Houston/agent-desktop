@@ -191,7 +191,7 @@ fn a_token_whose_element_has_no_open_window_is_stale() {
                 .is_ok_and(|role| role.as_deref() == Some("AXApplication"))
         })
         .expect("a running process that serves accessibility");
-    let token = super::super::retained::capture(&application)
+    let token = super::super::retained::capture(&application, Deadline::standard().unwrap())
         .unwrap()
         .expect("the application element yields a token");
     let mut saved = entry("application");

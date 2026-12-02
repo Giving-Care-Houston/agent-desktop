@@ -11,43 +11,19 @@ use serde_json::json;
 
 const PROCESS_STATE_PROBE_BUDGET: std::time::Duration = std::time::Duration::from_secs(1);
 
-/// What a command named to find one window. A window id is exact identity and
-/// is looked up first; an app name only narrows it. Without an id the app
-/// decides, and without either the focused application does.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum WindowScope<'a> {
-    ExactId {
-        window_id: &'a str,
-        app: Option<&'a str>,
-    },
-    App(&'a str),
-    FocusedApp,
-}
-
-impl<'a> WindowScope<'a> {
-    pub(crate) fn of(window_id: Option<&'a str>, app: Option<&'a str>) -> Self {
-        match (window_id, app) {
-            (Some(window_id), app) => Self::ExactId { window_id, app },
-            (None, Some(app)) => Self::App(app),
-            (None, None) => Self::FocusedApp,
-        }
-    }
-}
-
 /// The one window a command targets, found the same way for every command that
-/// takes `--window-id` and `--app`, so they agree with `list-windows`.
+/// takes `--window-id` and `--app`, so they agree with `list-windows`. A window
+/// id is exact identity and is looked up first; an app name only narrows it.
+/// Without an id the app decides, and without either the focused app does.
 pub(crate) fn resolve_scoped_window(
     window_id: Option<&str>,
     app: Option<&str>,
     adapter: &dyn PlatformAdapter,
     deadline: Deadline,
 ) -> Result<WindowInfo, AppError> {
-    match WindowScope::of(window_id, app) {
-        WindowScope::ExactId { window_id, app } => {
-            resolve_exact_id(window_id, app, adapter, deadline)
-        }
-        WindowScope::App(name) => resolve_owned(Some(name), adapter, deadline),
-        WindowScope::FocusedApp => resolve_owned(None, adapter, deadline),
+    match window_id {
+        Some(window_id) => resolve_exact_id(window_id, app, adapter, deadline),
+        None => resolve_owned(app, adapter, deadline),
     }
 }
 

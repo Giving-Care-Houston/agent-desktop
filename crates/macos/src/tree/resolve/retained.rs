@@ -31,14 +31,9 @@ struct Symbols {
     resolve: TokenResolve,
 }
 
-/// Saves the element token bounded by the standard operation deadline.
-pub(crate) fn capture(element: &AXElement) -> Result<Option<String>, AdapterError> {
-    capture_within(element, Deadline::standard()?)
-}
-
 /// Saves the element token with its owning process instance. A hosted control
 /// can belong to a different process from the app whose tree contains it.
-pub(crate) fn capture_within(
+pub(crate) fn capture(
     element: &AXElement,
     deadline: Deadline,
 ) -> Result<Option<String>, AdapterError> {

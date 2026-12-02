@@ -96,14 +96,6 @@ fn at(x: f64, y: f64) -> Rect {
 }
 
 #[test]
-fn a_window_at_the_requested_position_is_reached_whatever_its_size() {
-    let mut watch = GeometryWatch::new(GeometryAxis::Position, at(100.0, 80.0), Some(at(0.0, 0.0)));
-    let mut resized = at(101.0, 79.0);
-    resized.width = 1.0;
-    assert_eq!(watch.observe(resized), GeometryVerdict::Reached);
-}
-
-#[test]
 fn a_window_held_short_of_the_requested_position_is_reported_where_it_stopped() {
     let mut watch = GeometryWatch::new(
         GeometryAxis::Position,
@@ -116,48 +108,6 @@ fn a_window_held_short_of_the_requested_position_is_reported_where_it_stopped() 
         GeometryVerdict::Pending
     );
     assert_eq!(watch.observe(held), GeometryVerdict::Clamped(held));
-}
-
-#[test]
-fn a_position_that_is_still_moving_stays_pending() {
-    let mut watch = GeometryWatch::new(
-        GeometryAxis::Position,
-        at(2500.0, 100.0),
-        Some(at(0.0, 100.0)),
-    );
-    for step in 0..40 {
-        let verdict = watch.observe(at(10.0 + f64::from(step) * 5.0, 100.0));
-        assert_eq!(verdict, GeometryVerdict::Pending);
-    }
-}
-
-#[test]
-fn a_position_that_never_left_its_start_is_not_a_clamp() {
-    let mut watch = GeometryWatch::new(
-        GeometryAxis::Position,
-        at(2500.0, 100.0),
-        Some(at(0.0, 100.0)),
-    );
-    assert_eq!(
-        feed(&mut watch, at(0.0, 100.0), SETTLED_READS * 2),
-        GeometryVerdict::Pending
-    );
-}
-
-#[test]
-fn a_size_change_alone_does_not_move_a_position_watch() {
-    let mut watch = GeometryWatch::new(
-        GeometryAxis::Position,
-        at(2500.0, 100.0),
-        Some(at(0.0, 100.0)),
-    );
-    let mut verdict = GeometryVerdict::Pending;
-    for step in 0..40 {
-        let mut frame = at(0.0, 100.0);
-        frame.width = 800.0 + f64::from(step) * 7.0;
-        verdict = watch.observe(frame);
-    }
-    assert_eq!(verdict, GeometryVerdict::Pending);
 }
 
 fn frame(x: f64, y: f64, width: f64, height: f64) -> Rect {

@@ -1,9 +1,9 @@
 use agent_desktop_core::{AdapterError, RefEntry, SnapshotSurface};
 
 use super::resolve_read_context::ResolveReadContext;
+use crate::tree::application_windows::DuplicateWindows;
 use crate::tree::application_windows::NumberedLookup;
 use crate::tree::element_dedupe::push_unique;
-use crate::tree::numbered_windows::DuplicateWindows;
 use crate::tree::properties::element::element_for_pid;
 use crate::tree::{AXElement, shell_surface::extras_menu_bar};
 
