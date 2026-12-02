@@ -14,6 +14,7 @@ mod path_shape;
 mod phase;
 mod pose;
 mod renderer_image;
+mod renderer_lifecycle;
 mod style;
 mod submit;
 mod timing;
@@ -39,6 +40,7 @@ pub use motion_profile::CursorMotionProfile;
 pub use phase::CursorPhase;
 pub use pose::CursorPose;
 pub use renderer_image::{RENDERER_IMAGE_STEM, is_renderer_image_stem};
+pub use renderer_lifecycle::{RendererEvent, RendererState};
 pub use style::CursorOverlayStyle;
 pub(crate) use submit::{
     cancel_drag, confirms_delivery, dispatch_mouse_event_with_cursor, input_was_delivered, submit,

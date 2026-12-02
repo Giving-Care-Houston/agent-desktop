@@ -70,3 +70,46 @@ fn unacknowledged_failure(phase: agent_desktop_core::CursorPhase) -> AdapterErro
     let _ = std::fs::remove_file(path);
     result.unwrap()
 }
+
+#[test]
+fn a_foreign_image_is_refused_rather_than_reported_as_rendered() {
+    for foreign in [
+        "/usr/bin/true",
+        "/opt/agent-desktop-darwin-x86",
+        "/opt/agent-desktop-win32-x64",
+        "/opt/agent-desktop-darwin-arm64.sha256",
+        "/opt/agent-desktop-ffi",
+    ] {
+        let error = require_renderer_image(Path::new(foreign))
+            .expect_err("a foreign image must not claim a renderer");
+        assert_eq!(error.code, ErrorCode::PlatformNotSupported, "{foreign}");
+    }
+}
+
+#[test]
+fn the_release_and_npm_images_may_start_a_renderer() {
+    for own in [
+        "/opt/agent-desktop",
+        "/opt/node_modules/agent-desktop/bin/agent-desktop-darwin-arm64",
+        "/opt/node_modules/agent-desktop/bin/agent-desktop-darwin-x64",
+    ] {
+        assert!(require_renderer_image(Path::new(own)).is_ok(), "{own}");
+    }
+}
+
+#[test]
+fn only_a_drawn_renderer_is_reported_as_started() {
+    use agent_desktop_core::{RendererEvent, RendererState};
+    let spawned = RendererState::NotStarted.on(RendererEvent::SpawnStarted);
+
+    assert!(drawn(spawned).is_err());
+    assert!(drawn(spawned.on(RendererEvent::DeadlineElapsed)).is_err());
+    assert!(
+        drawn(
+            spawned
+                .on(RendererEvent::PeerVerified)
+                .on(RendererEvent::DrawConfirmed)
+        )
+        .is_ok()
+    );
+}

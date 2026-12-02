@@ -1,5 +1,6 @@
 use agent_desktop_core::{
     AdapterError, CURSOR_ARRIVAL_TIMEOUT_MS, CursorOverlayControl, Deadline, ErrorCode,
+    RENDERER_IMAGE_STEM, RendererEvent, RendererState, is_renderer_image_stem,
 };
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
@@ -89,9 +90,7 @@ fn spawn(
         AdapterError::internal("Could not locate the cursor overlay executable")
             .with_platform_detail(error.to_string())
     })?;
-    if executable.file_stem().and_then(|name| name.to_str()) != Some("agent-desktop") {
-        return Ok(());
-    }
+    require_renderer_image(&executable)?;
     let payload = serde_json::to_vec(control).map_err(|error| {
         AdapterError::internal("Could not encode macOS cursor overlay control")
             .with_platform_detail(error.to_string())
@@ -135,12 +134,16 @@ fn spawn(
         );
     }
     drop(stdin);
+    let mut state = RendererState::NotStarted.on(RendererEvent::SpawnStarted);
     while !deadline.is_expired() {
         if UnixStream::connect(socket).is_ok() {
+            state = state
+                .on(RendererEvent::PeerVerified)
+                .on(RendererEvent::DrawConfirmed);
             thread::spawn(move || {
                 let _ = child.wait();
             });
-            return Ok(());
+            return drawn(state);
         }
         thread::sleep(Duration::from_millis(10));
     }
@@ -152,6 +155,29 @@ fn spawn(
     Err(AdapterError::internal(
         "macOS cursor overlay did not become ready",
     ))
+}
+
+fn require_renderer_image(executable: &Path) -> Result<(), AdapterError> {
+    let stem = executable
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default();
+    if is_renderer_image_stem(stem, "darwin") {
+        return Ok(());
+    }
+    Err(
+        AdapterError::not_supported("update_cursor_overlay").with_platform_detail(format!(
+            "the overlay renderer is only started from the {RENDERER_IMAGE_STEM} image or its npm platform name, not '{stem}'"
+        )),
+    )
+}
+
+fn drawn(state: RendererState) -> Result<(), AdapterError> {
+    if state.is_rendered() {
+        Ok(())
+    } else {
+        Err(AdapterError::internal("macOS cursor overlay did not draw"))
+    }
 }
 
 fn terminate_child(child: &mut std::process::Child) -> bool {
