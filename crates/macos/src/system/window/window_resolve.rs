@@ -45,7 +45,8 @@ pub(crate) fn resolve_window_strict(
     deadline: Deadline,
 ) -> Result<WindowInfo, AdapterError> {
     let (window_number, record) = locate_verified_record_until(win, deadline)?;
-    let ax_state = crate::system::window::window_ax_state::read_until(record.pid, deadline)?;
+    let ax_state =
+        crate::system::window::window_ax_state::read_until(record.pid, &[window_number], deadline)?;
     verify_window_record(win, &record)?;
     let mut resolved = window_info_from_record(win, &record)?;
     resolved.state.minimized = ax_state.minimized_by_id.get(&window_number).copied();
@@ -130,10 +131,10 @@ fn resolve_window_element_strict(
     deadline: Deadline,
 ) -> Result<AXElement, AdapterError> {
     crate::tree::locator_deadline::remaining(deadline)?;
-    let (window_number, record) = locate_verified_record_until(win, deadline)?;
+    let (window_number, _) = locate_verified_record_until(win, deadline)?;
     crate::tree::locator_deadline::remaining(deadline)?;
     let pid = crate::system::process::process_identity::to_pid_t(win.pid)?;
-    ax_window_element_for_number(pid, window_number, record.title.as_deref(), deadline)?
+    ax_window_element_for_number(pid, window_number, deadline)?
         .ok_or_else(|| window_not_accessible(&win.id))
 }
 
@@ -192,68 +193,19 @@ fn window_info_from_record(
 pub(crate) fn ax_window_element_for_number(
     pid: i32,
     window_number: i64,
-    fallback_title: Option<&str>,
     deadline: Deadline,
 ) -> Result<Option<AXElement>, AdapterError> {
-    let windows = windows_for_pid(pid, deadline)?;
-    let mut unavailable_bridge = None;
-    for window in &windows {
-        prepare_for_read(window, deadline)?;
-        if crate::tree::resolve::resolve_ax_read::read_string(window, "AXRole", deadline)?
-            .as_deref()
-            != Some("AXWindow")
-        {
-            continue;
-        }
-        match ax_window_id_with_deadline(window, deadline) {
-            Ok(Some(actual)) if actual == window_number => return Ok(Some(window.clone())),
-            Ok(_) => {}
-            Err(error) if crate::system::window::window_bridge::is_unavailable(&error) => {
-                unavailable_bridge = Some(error);
-                break;
-            }
-            Err(error) => return Err(error),
-        }
+    let app = element_for_pid(pid);
+    let listed = windows_for_pid(pid, deadline)?;
+    let mut matched = crate::tree::application_windows::NumberedLookup {
+        app: &app,
+        pid,
+        number: window_number,
+        duplicates: crate::tree::numbered_windows::DuplicateWindows::Reject,
+        deadline,
     }
-    let Some(title) = fallback_title else {
-        return match unavailable_bridge {
-            Some(error) => Err(error),
-            None => Ok(None),
-        };
-    };
-    let mut single_match = None;
-    for window in windows {
-        prepare_for_read(&window, deadline)?;
-        if crate::tree::resolve::resolve_ax_read::read_string(&window, "AXRole", deadline)?
-            .as_deref()
-            != Some("AXWindow")
-        {
-            continue;
-        }
-        if crate::tree::resolve::resolve_ax_read::read_string(&window, "AXTitle", deadline)?
-            .as_deref()
-            != Some(title)
-        {
-            continue;
-        }
-        if single_match.is_some() {
-            return Err(AdapterError::ambiguous_target(format!(
-                "Multiple AX windows matched the verified CoreGraphics title '{title}'"
-            ))
-            .with_details(serde_json::json!({
-                "kind": "verified_window_title_ambiguous",
-                "title": title,
-            })));
-        }
-        single_match = Some(window);
-    }
-    match single_match {
-        Some(window) => Ok(Some(window)),
-        None => match unavailable_bridge {
-            Some(error) => Err(error),
-            None => Ok(None),
-        },
-    }
+    .find(&listed)?;
+    Ok(matched.pop())
 }
 
 fn window_element_by_title(
@@ -303,10 +255,7 @@ fn windows_for_pid(pid: i32, deadline: Deadline) -> Result<Vec<AXElement>, Adapt
     let app = element_for_pid(pid);
     #[cfg(target_os = "macos")]
     {
-        Ok(
-            crate::tree::resolve::resolve_ax_read::read_array(&app, "AXWindows", deadline)?
-                .unwrap_or_default(),
-        )
+        crate::tree::application_windows::read(&app, deadline)
     }
     #[cfg(not(target_os = "macos"))]
     {

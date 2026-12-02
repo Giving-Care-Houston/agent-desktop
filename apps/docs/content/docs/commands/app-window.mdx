@@ -227,6 +227,8 @@ agent-desktop list-windows [--app NAME] [--timeout-ms MS]
 }
 ```
 
+On macOS, a window on another Space or in full screen is listed when the window server places it on a Space other than the active one, so it does not need the Space to be active. A window that no Space holds is a hidden helper and is not listed.
+
 `accessible: false` means semantic commands cannot reach that window; it still accepts screenshots and coordinate input. Errors: `APP_NOT_FOUND` for an unknown `--app`, `APP_UNRESPONSIVE` for a stopped app, and `TIMEOUT` when a busy app left every window unanswered. A timeout is not an empty list.
 
 ## focus-window

@@ -159,3 +159,67 @@ fn a_size_change_alone_does_not_move_a_position_watch() {
     }
     assert_eq!(verdict, GeometryVerdict::Pending);
 }
+
+fn frame(x: f64, y: f64, width: f64, height: f64) -> Rect {
+    Rect {
+        x,
+        y,
+        width,
+        height,
+    }
+}
+
+fn state_key(watch: &GeometryWatch) -> (Option<(i64, i64)>, u32) {
+    let anchor = watch
+        .anchor
+        .map(|(a, b)| ((a * 4.0) as i64, (b * 4.0) as i64));
+    (anchor, watch.unchanged_reads)
+}
+
+#[test]
+fn every_read_sequence_to_depth_forty_keeps_the_verdict_properties() {
+    const DEPTH: usize = 40;
+    let target = frame(2500.0, 100.0, 1150.0, 600.0);
+    let before = frame(0.0, 100.0, 600.0, 400.0);
+    let reads = [
+        target,
+        frame(2501.0, 99.0, 1151.0, 601.0),
+        before,
+        frame(1880.0, 100.0, 1000.0, 600.0),
+        frame(1200.0, 100.0, 800.0, 500.0),
+    ];
+    for axis in [GeometryAxis::Position, GeometryAxis::Size] {
+        let start = GeometryWatch::new(axis, target, Some(before));
+        let mut seen = std::collections::HashSet::new();
+        let mut frontier = vec![start];
+        for _ in 0..DEPTH {
+            let mut next = Vec::new();
+            for watch in frontier {
+                for read in reads {
+                    let mut after = watch.clone();
+                    let verdict = after.observe(read);
+                    assert_eq!(
+                        matches!(verdict, GeometryVerdict::Reached),
+                        axis.close(read, target),
+                        "Reached must mean the requested {axis:?}"
+                    );
+                    if let GeometryVerdict::Clamped(held) = verdict {
+                        assert_eq!(held, read);
+                        assert!(!axis.close(read, target));
+                        assert!(!axis.close(read, before));
+                        assert!(after.unchanged_reads >= SETTLED_READS);
+                    }
+                    if seen.insert(state_key(&after)) {
+                        next.push(after);
+                    }
+                }
+            }
+            frontier = next;
+        }
+        assert!(
+            seen.len() > 40,
+            "explored {} states for {axis:?}",
+            seen.len()
+        );
+    }
+}

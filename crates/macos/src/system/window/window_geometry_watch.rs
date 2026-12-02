@@ -44,6 +44,7 @@ impl GeometryAxis {
 /// at another. A window cannot pass the edge of its display or its own size
 /// limits, so a geometry that changed from `before`, differs from the request
 /// and stops moving is the effect that landed, not a failed write.
+#[derive(Clone)]
 pub(crate) struct GeometryWatch {
     axis: GeometryAxis,
     expected: Rect,

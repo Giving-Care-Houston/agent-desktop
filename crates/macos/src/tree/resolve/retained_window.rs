@@ -25,16 +25,22 @@ pub(super) fn owning_window_is_live(
     let pid = crate::system::process::process_identity::to_pid_t(entry.process.pid)?;
     let application = crate::tree::properties::element::element_for_pid(pid);
     let container = read_or_dead(element, "AXWindow", deadline)?;
-    let windows = super::resolve_ax_read::read_array(&application, "AXWindows", deadline)?
-        .unwrap_or_default();
-    let is_open = |candidate: &AXElement| {
+    let mut windows = crate::tree::application_windows::read(&application, deadline)?;
+    let parent = |node: &AXElement| read_or_dead(node, "AXParent", deadline);
+    let is_open = |windows: &[AXElement], candidate: &AXElement| {
         windows
             .iter()
             .any(|window| crate::tree::properties::capabilities::same_element(window, candidate))
     };
-    reaches_open_window(element, container, is_open, |node| {
-        read_or_dead(node, "AXParent", deadline)
-    })
+    if reaches_open_window(element, container.clone(), |c| is_open(&windows, c), parent)? {
+        return Ok(true);
+    }
+    let current = crate::tree::application_windows::read_current(&application, &windows, deadline)?;
+    if current.is_empty() {
+        return Ok(false);
+    }
+    windows.extend(current);
+    reaches_open_window(element, container, |c| is_open(&windows, c), parent)
 }
 
 /// Walks from the element's window container (or the element itself when it
