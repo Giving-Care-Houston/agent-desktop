@@ -147,16 +147,7 @@ impl<'a, S: TreeSource> TreeWalk<'a, S> {
         } else {
             self.budget.deadline
         };
-        let read = match (!boundary_candidate)
-            .then(|| {
-                self.source
-                    .children_at_once(node, &seen.properties, self.budget.deadline)
-            })
-            .flatten()
-        {
-            Some(elements) => self.capped_read(elements),
-            None => self.read_children(node, raw_depth, read_deadline),
-        };
+        let read = self.read_children(node, raw_depth, read_deadline);
         if !read.elements.is_empty() {
             match self.source.refreshed(node) {
                 Ok(fresh) => {
@@ -259,14 +250,6 @@ impl<'a, S: TreeSource> TreeWalk<'a, S> {
                 complete = false;
             }
         }
-        ChildRead { elements, complete }
-    }
-
-    fn capped_read(&mut self, mut elements: Vec<S::Node>) -> ChildRead<S::Node> {
-        let cap = self.budget.max_siblings;
-        let complete = elements.len() <= cap;
-        self.stats.traversal.limits.child_hits += u64::from(!complete);
-        elements.truncate(cap);
         ChildRead { elements, complete }
     }
 

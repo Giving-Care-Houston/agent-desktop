@@ -12,7 +12,6 @@ mod imp {
     use crate::tree::properties::read_set::ReadSet;
     use crate::tree::properties::{read_cached, read_live, read_one};
     use crate::tree::walk::cache::{build_walk_cache_request, policy_for_root};
-    use crate::tree::walk::child_batch::ChildBatch;
     use crate::tree::walk::viewport_bounds::viewport_bounds;
     use crate::tree::walk::walker::{
         DEFAULT_MAX_RAW_DEPTH, NodeKey, TreeSource, walk_identity_vocabulary, walk_vocabulary,
@@ -119,7 +118,6 @@ mod imp {
         client: UIAutomation,
         walker: UITreeWalker,
         cache: Option<UICacheRequest>,
-        children: Option<ChildBatch>,
         read_set: ReadSet,
         /// Whether the root is Chromium/Electron provenance (the provenance
         /// gate): the transparent-wrapper depth skip must only fire under
@@ -146,20 +144,15 @@ mod imp {
             let walker = client
                 .get_raw_view_walker()
                 .map_err(|error| uia_error(&error, "open the raw view tree walker"))?;
-            let (cache, children) = if policy_for_root(root).batches() {
-                let set = read_set.properties();
-                (
-                    Some(build_walk_cache_request(&client, set)?),
-                    Some(ChildBatch::for_walk(&client, set)?),
-                )
+            let cache = if policy_for_root(root).batches() {
+                Some(build_walk_cache_request(&client, read_set.properties())?)
             } else {
-                (None, None)
+                None
             };
             Ok(Self {
                 client,
                 walker,
                 cache,
-                children,
                 read_set,
                 chromium_provenance,
             })
@@ -214,15 +207,6 @@ mod imp {
                     .map_err(|error| failure_of(&error)),
                 None => Ok(node.clone()),
             }
-        }
-
-        fn children_at_once(
-            &self,
-            node: &UIAElement,
-            properties: &crate::tree::properties::ElementProperties,
-            deadline: Deadline,
-        ) -> Option<Vec<UIAElement>> {
-            self.children.as_ref()?.read(node, properties, deadline)
         }
 
         fn identity(&self, node: &UIAElement) -> NodeKey {

@@ -1,7 +1,5 @@
 pub(crate) mod cache;
 #[cfg(target_os = "windows")]
-pub(crate) mod child_batch;
-#[cfg(target_os = "windows")]
 pub(crate) mod viewport_bounds;
 pub mod walker;
 pub(crate) mod walker_axis;

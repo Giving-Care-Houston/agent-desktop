@@ -94,19 +94,6 @@ pub trait TreeSource {
         Ok(node.clone())
     }
 
-    /// All of `node`'s children in one read, when the source can bound that
-    /// read by `deadline`. `None` leaves the node to `first_child` and
-    /// `next_sibling`, which the walk checks against its sibling cap and
-    /// deadline at every step.
-    fn children_at_once(
-        &self,
-        _node: &Self::Node,
-        _properties: &crate::tree::properties::ElementProperties,
-        _deadline: Deadline,
-    ) -> Option<Vec<Self::Node>> {
-        None
-    }
-
     fn identity(&self, node: &Self::Node) -> NodeKey;
 
     /// Compares two elements when neither carries a runtime id.
@@ -289,7 +276,3 @@ mod refresh_tests;
 #[cfg(test)]
 #[path = "walker_depth_tests.rs"]
 mod depth_tests;
-
-#[cfg(test)]
-#[path = "walker_batch_tests.rs"]
-mod batch_tests;
