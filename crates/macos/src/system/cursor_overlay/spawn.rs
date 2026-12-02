@@ -11,6 +11,7 @@ use std::thread;
 use std::time::Duration;
 
 use super::child::{MARKER, SOCKET_ENV};
+use super::peer::{peer_pid, peer_runs_renderer_image};
 
 const MAX_INSTRUCTION_BYTES: usize = 4 * 1024;
 
@@ -198,23 +199,6 @@ fn acknowledgement_request(control: &CursorOverlayControl) -> CursorOverlayContr
         .with_agent_id(control.agent_id().map(str::to_owned))
 }
 
-fn peer_pid(stream: &UnixStream) -> Option<u32> {
-    const SOL_LOCAL: libc::c_int = 0;
-    const LOCAL_PEERPID: libc::c_int = 0x002;
-    let mut pid: libc::pid_t = 0;
-    let mut length = std::mem::size_of::<libc::pid_t>() as libc::socklen_t;
-    let status = unsafe {
-        libc::getsockopt(
-            std::os::fd::AsRawFd::as_raw_fd(stream),
-            SOL_LOCAL,
-            LOCAL_PEERPID,
-            (&mut pid as *mut libc::pid_t).cast(),
-            &mut length,
-        )
-    };
-    (status == 0 && pid > 0).then_some(pid as u32)
-}
-
 fn drawn(state: RendererState) -> Result<(), AdapterError> {
     if state.is_rendered() {
         Ok(())
@@ -259,6 +243,13 @@ fn send_until(
             );
         }
     };
+    if control.is_enable() && !peer_runs_renderer_image(&stream) {
+        return Err(
+            AdapterError::not_supported("update_cursor_overlay").with_platform_detail(
+                "the process behind the overlay socket does not run this tool's image",
+            ),
+        );
+    }
     exchange(stream, control, deadline)
 }
 

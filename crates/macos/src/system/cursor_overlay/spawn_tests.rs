@@ -129,14 +129,6 @@ fn an_enable_for_an_inactive_session_is_not_reported_as_rendered() {
 }
 
 #[test]
-fn the_peer_of_a_socket_is_named_by_its_process_id() {
-    let (left, right) = UnixStream::pair().unwrap();
-
-    assert_eq!(peer_pid(&left), Some(std::process::id()));
-    assert_eq!(peer_pid(&right), Some(std::process::id()));
-}
-
-#[test]
 fn the_acknowledgement_request_is_a_show_for_the_same_session_and_agent() {
     let style = agent_desktop_core::CursorOverlayConfig::enabled(None, 6)
         .unwrap()
@@ -150,4 +142,77 @@ fn the_acknowledgement_request_is_a_show_for_the_same_session_and_agent() {
     assert!(request.is_show() && request.expects_acknowledgement());
     assert_eq!(request.session_id(), "run-ack");
     assert_eq!(request.agent_id(), Some("a1"));
+}
+
+fn scratch_socket(tag: &str) -> std::path::PathBuf {
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    std::path::PathBuf::from(format!(
+        "/tmp/ce-{}-{unique:x}-{tag}.sock",
+        std::process::id()
+    ))
+}
+
+fn enable_control() -> CursorOverlayControl {
+    let style = agent_desktop_core::CursorOverlayConfig::enabled(None, 6)
+        .unwrap()
+        .style()
+        .clone();
+    CursorOverlayControl::enable("run-reenable".into(), style)
+}
+
+#[test]
+fn a_re_enable_against_a_listener_that_is_not_our_image_is_not_rendered() {
+    let path = scratch_socket("foreign");
+    let listener = UnixListener::bind(&path).unwrap();
+    let served = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let _ = stream.write_all(&[1]);
+    });
+
+    let error = send_until(&path, &enable_control(), Deadline::after(500).unwrap())
+        .expect_err("a peer outside our image must not satisfy an enable");
+
+    assert_eq!(error.code, ErrorCode::PlatformNotSupported);
+    let _ = served.join();
+    let _ = std::fs::remove_file(path);
+}
+
+#[test]
+fn an_enable_exchange_succeeds_only_when_the_renderer_acknowledges() {
+    let acknowledging = scratch_socket("acks");
+    let silent = scratch_socket("silent");
+    let listener = UnixListener::bind(&acknowledging).unwrap();
+    let ack = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut payload = Vec::new();
+        stream.read_to_end(&mut payload).unwrap();
+        stream.write_all(&[1]).unwrap();
+    });
+    let quiet = UnixListener::bind(&silent).unwrap();
+    let mute = thread::spawn(move || {
+        let (mut stream, _) = quiet.accept().unwrap();
+        let mut payload = Vec::new();
+        stream.read_to_end(&mut payload).unwrap();
+        thread::sleep(Duration::from_millis(400));
+    });
+
+    let acknowledged = exchange(
+        UnixStream::connect(&acknowledging).unwrap(),
+        &enable_control(),
+        Deadline::after(1_000).unwrap(),
+    );
+    let unanswered = exchange(
+        UnixStream::connect(&silent).unwrap(),
+        &enable_control(),
+        Deadline::after(150).unwrap(),
+    );
+
+    assert!(matches!(acknowledged, Ok(true)));
+    assert!(unanswered.is_err());
+    let _ = (ack.join(), mute.join());
+    let _ = std::fs::remove_file(acknowledging);
+    let _ = std::fs::remove_file(silent);
 }
