@@ -141,8 +141,16 @@ pub(crate) fn open_sheets(pid: ProcessId, instance: &str) -> Vec<SurfaceInfo> {
     crate::tree::surface_inventory::list_surfaces_for_process(identity, probe)
         .unwrap_or_default()
         .into_iter()
-        .filter(|surface| surface.kind == agent_desktop_core::SnapshotSurface::Sheet.as_str())
+        .filter(is_pending_dialog)
         .collect()
+}
+
+/// Whether a surface entry is an open dialog. A modal read that faulted is
+/// recorded on the window entry as unclassified `sheet`, not as an absence,
+/// so it counts: the application may be waiting on a dialog nobody could read.
+pub(crate) fn is_pending_dialog(surface: &SurfaceInfo) -> bool {
+    let sheet = agent_desktop_core::SnapshotSurface::Sheet.as_str();
+    surface.kind == sheet || surface.unclassified.iter().any(|kind| kind == sheet)
 }
 
 #[cfg(test)]

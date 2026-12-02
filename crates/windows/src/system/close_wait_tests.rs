@@ -119,3 +119,21 @@ fn a_timeout_with_no_sheet_keeps_the_plain_details() {
     assert_eq!(details["force"], true);
     assert!(error.suggestion.is_none() || error.code == ErrorCode::Timeout);
 }
+
+#[test]
+fn a_faulted_dialog_read_counts_as_a_pending_dialog() {
+    let faulted = SurfaceInfo {
+        id: "w-9".to_string(),
+        kind: "window".to_string(),
+        title: Some("Notepad".to_string()),
+        item_count: None,
+        unclassified: vec!["sheet".to_string()],
+    };
+    let plain_window = SurfaceInfo {
+        unclassified: Vec::new(),
+        ..faulted.clone()
+    };
+    assert!(is_pending_dialog(&faulted));
+    assert!(is_pending_dialog(&sheet("w-1", "Notepad")));
+    assert!(!is_pending_dialog(&plain_window));
+}

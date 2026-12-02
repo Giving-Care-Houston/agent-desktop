@@ -58,8 +58,12 @@ pub(super) fn launch_packaged(
     lease: InteractionLease,
 ) -> Result<LaunchResult, AdapterError> {
     deadline.ensure_remaining().map_err(before_launch)?;
+    let arguments = activation_arguments(options).map_err(before_launch)?;
+    if !options.attach_if_running {
+        refuse_if_running(id, &running_pids(id)).map_err(before_launch)?;
+    }
     let begun_ms = unix_now_ms();
-    let pid = activate(id).map_err(before_launch)?;
+    let pid = activate(id, arguments.as_deref()).map_err(before_launch)?;
     let identity = ProcessIdentity::capture(pid)
         .map_err(after_launch)?
         .ok_or_else(|| {
@@ -87,6 +91,71 @@ pub(super) fn launch_packaged(
     Ok(result)
 }
 
+/// The argument string a packaged activation carries, or `INVALID_ARGS` for
+/// an option activation cannot honor: it has no environment and no working
+/// directory to set, and dropping them silently would run a different launch.
+fn activation_arguments(options: &LaunchOptions) -> Result<Option<String>, AdapterError> {
+    if !options.env.is_empty() || options.cwd.is_some() {
+        return Err(AdapterError::new(
+            ErrorCode::InvalidArgs,
+            "A packaged application launch takes no --env or --cwd",
+        ));
+    }
+    if options.args.is_empty() {
+        return Ok(None);
+    }
+    let quoted: Vec<String> = options
+        .args
+        .iter()
+        .map(|arg| super::quote_arg(arg))
+        .collect();
+    Ok(Some(quoted.join(" ")))
+}
+
+fn refuse_if_running(id: &str, running: &[ProcessId]) -> Result<(), AdapterError> {
+    if running.is_empty() {
+        Ok(())
+    } else {
+        Err(agent_desktop_core::launch_already_running(id, running))
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn running_pids(id: &str) -> Vec<ProcessId> {
+    use windows_sys::Win32::Foundation::{APPMODEL_ERROR_NO_PACKAGE, CloseHandle};
+    use windows_sys::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
+    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+
+    let _ = APPMODEL_ERROR_NO_PACKAGE;
+    let Ok(rows) = super::super::process_table::process_snapshot() else {
+        return Vec::new();
+    };
+    rows.into_iter()
+        .filter(|row| {
+            let handle =
+                unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, u32::from(row.pid)) };
+            if handle.is_null() {
+                return false;
+            }
+            let mut length = 0u32;
+            unsafe { GetApplicationUserModelId(handle, &mut length, std::ptr::null_mut()) };
+            let mut buffer = vec![0u16; length as usize];
+            let status =
+                unsafe { GetApplicationUserModelId(handle, &mut length, buffer.as_mut_ptr()) };
+            unsafe { CloseHandle(handle) };
+            status == 0
+                && super::super::process_identity::wide_buffer_to_string(&buffer)
+                    .eq_ignore_ascii_case(id)
+        })
+        .map(|row| row.pid)
+        .collect()
+}
+
+#[cfg(not(target_os = "windows"))]
+fn running_pids(_id: &str) -> Vec<ProcessId> {
+    Vec::new()
+}
+
 fn unix_now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -94,7 +163,7 @@ fn unix_now_ms() -> u64 {
 }
 
 #[cfg(target_os = "windows")]
-fn activate(id: &str) -> Result<ProcessId, AdapterError> {
+fn activate(id: &str, arguments: Option<&str>) -> Result<ProcessId, AdapterError> {
     use windows::Win32::System::Com::{
         CLSCTX_LOCAL_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
     };
@@ -106,6 +175,8 @@ fn activate(id: &str) -> Result<ProcessId, AdapterError> {
     const AO_NOERRORUI: i32 = 0x2;
 
     let wide: Vec<u16> = id.encode_utf16().chain(Some(0)).collect();
+    let argument_wide: Option<Vec<u16>> =
+        arguments.map(|text| text.encode_utf16().chain(Some(0)).collect());
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         let manager: IApplicationActivationManager =
@@ -114,7 +185,9 @@ fn activate(id: &str) -> Result<ProcessId, AdapterError> {
         let pid = manager
             .ActivateApplication(
                 PCWSTR(wide.as_ptr()),
-                PCWSTR::null(),
+                argument_wide
+                    .as_ref()
+                    .map_or(PCWSTR::null(), |wide| PCWSTR(wide.as_ptr())),
                 ACTIVATEOPTIONS(AO_NOERRORUI),
             )
             .map_err(|error| activation_error(id, error.code().0))?;
@@ -123,7 +196,7 @@ fn activate(id: &str) -> Result<ProcessId, AdapterError> {
 }
 
 #[cfg(not(target_os = "windows"))]
-fn activate(_id: &str) -> Result<ProcessId, AdapterError> {
+fn activate(_id: &str, _arguments: Option<&str>) -> Result<ProcessId, AdapterError> {
     Err(AdapterError::not_supported("launch_app"))
 }
 
