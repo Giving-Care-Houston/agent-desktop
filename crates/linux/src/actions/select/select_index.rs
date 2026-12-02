@@ -178,13 +178,47 @@ fn unproven() -> AdapterError {
         "The container's selection indices cannot be mapped to accessible rows safely",
     )
     .with_suggestion(format!(
-        "A headless select cannot establish a safe index mapping, so refreshing or retrying it does not help. {} The result is checked against the row's selected state.",
+        "The container presents a different number of rows than it counts, as a virtualized list does, so a headless select cannot establish a safe index mapping and refreshing or retrying it does not help. {} The result is checked against the row's selected state.",
         agent_desktop_core::headed_mode_suggestion("moves the pointer to click the row on X11")
     ))
     .with_details(serde_json::json!({ "kind": UNPROVEN_INDEX_KIND, "retryable": false }))
     .with_disposition(DeliverySemantics::not_delivered())
 }
 
+/// How far the index of a row in its container is trusted. `Verified` means
+/// the toolkit's accessible children and its `Selection` indices are the same
+/// list. `Counted` means the toolkit gives no such guarantee but the counts of
+/// both lists were read and agree, so no item goes unpresented. `Unproven`
+/// means neither held, as in a virtualized list that presents only some rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum IndexProof {
+    Unproven,
+    Counted,
+    Verified,
+}
+
+impl IndexProof {
+    pub(crate) fn of(
+        accessible: bool,
+        counted: impl FnOnce() -> Result<bool, AdapterError>,
+    ) -> Result<Self, AdapterError> {
+        if accessible {
+            return Ok(Self::Verified);
+        }
+        Ok(if counted()? {
+            Self::Counted
+        } else {
+            Self::Unproven
+        })
+    }
+
+    fn allows_counted_write(self) -> bool {
+        self != Self::Unproven
+    }
+}
+
+/// The index of `item` for a write that also clears the selection: only a
+/// proof the toolkit itself gives is enough.
 pub(crate) fn resolve(lookup: &impl IndexLookup, item: &AtspiElement) -> Result<i32, AdapterError> {
     if !lookup.accessible_indices() {
         return Err(unproven());
@@ -192,17 +226,20 @@ pub(crate) fn resolve(lookup: &impl IndexLookup, item: &AtspiElement) -> Result<
     revalidated(lookup, item)
 }
 
-/// The index of `item` in a list whose popup commits the choice. On GTK 4 the
-/// accessible children of a list view are the item widgets it presents, while
+/// The index of `item` in a list whose items are counted. On GTK 4 the
+/// accessible children of a list are the item widgets it presents, while
 /// `SelectChild` indexes all of its item widgets, so the two index spaces are
 /// the same exactly when no item widget goes unpresented. That holds when the
 /// call about the last presented child is answered and the call about the
-/// index past it is refused: the widget count is then the presented count.
+/// index past it is refused: the widget count is then the presented count. A
+/// virtualized list that presents only some of its rows fails the count and
+/// stays refused.
 pub(crate) fn resolve_counted(
     lookup: &impl IndexLookup,
     item: &AtspiElement,
 ) -> Result<i32, AdapterError> {
-    if !lookup.accessible_indices() && !lookup.counted_indices()? {
+    let proof = IndexProof::of(lookup.accessible_indices(), || lookup.counted_indices())?;
+    if !proof.allows_counted_write() {
         return Err(unproven());
     }
     revalidated(lookup, item)
@@ -231,148 +268,5 @@ fn revalidated(lookup: &impl IndexLookup, item: &AtspiElement) -> Result<i32, Ad
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    struct Rows {
-        index: i32,
-        occupant: &'static str,
-        toolkit: &'static str,
-        counted: bool,
-        writes: std::cell::Cell<usize>,
-    }
-
-    impl IndexLookup for Rows {
-        fn select(&self, index: i32) -> Result<WriteReply, AdapterError> {
-            assert_eq!(index, self.index);
-            self.writes.set(self.writes.get() + 1);
-            Ok(WriteReply::Done)
-        }
-        fn accessible_indices(&self) -> bool {
-            supports_indices(&crate::system::process::toolkit_id::ToolkitId {
-                name: Some(self.toolkit.into()),
-                version: Some("4.14.5".into()),
-            })
-        }
-
-        fn counted_indices(&self) -> Result<bool, AdapterError> {
-            Ok(self.counted)
-        }
-
-        fn index(&self, _: &AtspiElement) -> Result<i32, AdapterError> {
-            assert!(self.accessible_indices() || self.counted);
-            Ok(self.index)
-        }
-        fn child(&self, index: i32) -> Result<(String, String), AdapterError> {
-            assert_eq!(index, self.index);
-            Ok((":1.2".into(), self.occupant.into()))
-        }
-    }
-
-    #[test]
-    fn selection_writes_only_the_revalidated_row_and_refuses_gtk4_indices() {
-        let item = AtspiElement::new(":1.2", "/mouse", 7);
-        let valid = Rows {
-            index: 2,
-            occupant: "/mouse",
-            toolkit: "Qt",
-            counted: false,
-            writes: Default::default(),
-        };
-        assert_eq!(write(&valid, &item).unwrap(), WriteReply::Done);
-        assert_eq!(valid.writes.get(), 1);
-        let replaced = Rows {
-            index: 2,
-            occupant: "/appearance",
-            toolkit: "Qt",
-            counted: false,
-            writes: Default::default(),
-        };
-        let error = write(&replaced, &item).unwrap_err();
-        assert_eq!(error.code, ErrorCode::StaleRef);
-        assert_eq!(error.disposition, DeliverySemantics::not_delivered());
-        assert_eq!(replaced.writes.get(), 0);
-        let gtk = Rows {
-            index: 2,
-            occupant: "/mouse",
-            toolkit: "GTK",
-            counted: false,
-            writes: Default::default(),
-        };
-        let error = write(&gtk, &item).unwrap_err();
-        assert_eq!(error.code, ErrorCode::ActionNotSupported);
-        let details = error.details.unwrap();
-        assert_eq!(details["kind"], "selection_index_unproven");
-        assert_eq!(details["retryable"], false);
-        assert_eq!(gtk.writes.get(), 0);
-    }
-
-    fn gtk_rows(counted: bool, occupant: &'static str) -> Rows {
-        Rows {
-            index: 2,
-            occupant,
-            toolkit: "GTK",
-            counted,
-            writes: Default::default(),
-        }
-    }
-
-    #[test]
-    fn a_gtk4_list_whose_counts_agree_takes_a_counted_write_on_the_revalidated_row() {
-        let item = AtspiElement::new(":1.2", "/mouse", 7);
-        let agreed = gtk_rows(true, "/mouse");
-        assert_eq!(write_counted(&agreed, &item).unwrap(), WriteReply::Done);
-        assert_eq!(agreed.writes.get(), 1);
-        let hidden_rows = gtk_rows(false, "/mouse");
-        let error = write_counted(&hidden_rows, &item).unwrap_err();
-        assert_eq!(error.code, ErrorCode::ActionNotSupported);
-        assert_eq!(error.details.unwrap()["kind"], UNPROVEN_INDEX_KIND);
-        assert_eq!(hidden_rows.writes.get(), 0);
-        let replaced = gtk_rows(true, "/appearance");
-        let error = write_counted(&replaced, &item).unwrap_err();
-        assert_eq!(error.code, ErrorCode::StaleRef);
-        assert_eq!(replaced.writes.get(), 0);
-    }
-
-    #[test]
-    fn a_counted_write_never_widens_the_plain_gtk4_refusal() {
-        let item = AtspiElement::new(":1.2", "/mouse", 7);
-        let agreed = gtk_rows(true, "/mouse");
-        let error = write(&agreed, &item).unwrap_err();
-        assert_eq!(error.details.unwrap()["kind"], UNPROVEN_INDEX_KIND);
-        assert_eq!(agreed.writes.get(), 0);
-    }
-
-    struct Cells {
-        transient: bool,
-    }
-
-    impl IndexLookup for Cells {
-        fn select(&self, _: i32) -> Result<WriteReply, AdapterError> {
-            Ok(WriteReply::Done)
-        }
-        fn accessible_indices(&self) -> bool {
-            true
-        }
-        fn counted_indices(&self) -> Result<bool, AdapterError> {
-            Ok(true)
-        }
-        fn index(&self, _: &AtspiElement) -> Result<i32, AdapterError> {
-            Ok(98_305)
-        }
-        fn child(&self, _: i32) -> Result<(String, String), AdapterError> {
-            Ok((":1.2".into(), "/recreated".into()))
-        }
-        fn names_item(&self, item: &AtspiElement, child: &(String, String)) -> bool {
-            self.transient || (child.0 == item.bus_name() && child.1 == item.path())
-        }
-    }
-
-    #[test]
-    fn a_transient_cell_recreated_at_another_address_is_still_the_child_at_its_index() {
-        let item = AtspiElement::new(":1.2", "/original", 7);
-        assert_eq!(resolve(&Cells { transient: true }, &item).unwrap(), 98_305);
-        let error = resolve(&Cells { transient: false }, &item).unwrap_err();
-        assert_eq!(error.code, ErrorCode::StaleRef);
-    }
-}
+#[path = "select_index_tests.rs"]
+mod tests;
