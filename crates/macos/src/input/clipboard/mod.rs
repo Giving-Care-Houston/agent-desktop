@@ -38,6 +38,10 @@ mod clipboard_helper_entry;
 mod clipboard_helper_dl;
 
 #[cfg(target_os = "macos")]
+#[path = "clipboard_helper_acl.rs"]
+mod clipboard_helper_acl;
+
+#[cfg(target_os = "macos")]
 #[path = "clipboard_helper_identity.rs"]
 mod clipboard_helper_identity;
 

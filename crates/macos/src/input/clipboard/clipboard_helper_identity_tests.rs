@@ -1,4 +1,6 @@
+use super::super::clipboard_helper_acl::{ACL_TYPE_EXTENDED, Acl, acl_free};
 use super::*;
+use std::ffi::c_int;
 use std::os::unix::fs::PermissionsExt;
 
 #[test]
