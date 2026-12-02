@@ -347,3 +347,4 @@ pub use clipboard_helper_entry::entry_from_env as helper_entry_from_env;
 pub(crate) use imp::{clear_direct, get_content_direct, set_content_direct};
 
 pub(crate) mod directory_identity;
+pub(crate) mod directory_trust;

@@ -131,3 +131,53 @@ fn helper_identity_accepts_current_user_acl_on_helper_and_ancestor() {
     std::fs::remove_file(helper).unwrap();
     std::fs::remove_dir(root).unwrap();
 }
+
+#[test]
+fn colocated_helper_resolves_a_symlinked_executable_to_its_real_directory() {
+    let root = fixture_root().canonicalize().unwrap();
+    let cellar = root.join("Cellar");
+    let prefix_bin = root.join("bin");
+    std::fs::create_dir(&cellar).unwrap();
+    std::fs::create_dir(&prefix_bin).unwrap();
+    let real_binary = cellar.join("agent-desktop");
+    std::fs::write(&real_binary, b"cli").unwrap();
+    std::os::unix::fs::symlink(&real_binary, prefix_bin.join("agent-desktop")).unwrap();
+
+    assert_eq!(
+        colocated_helper(&prefix_bin.join("agent-desktop")),
+        Some(cellar.join(protocol::HELPER_BASENAME))
+    );
+    assert_eq!(
+        colocated_helper(&cellar.join("missing")),
+        Some(cellar.join(protocol::HELPER_BASENAME))
+    );
+    std::fs::remove_file(prefix_bin.join("agent-desktop")).unwrap();
+    std::fs::remove_file(real_binary).unwrap();
+    std::fs::remove_dir(prefix_bin).unwrap();
+    std::fs::remove_dir(cellar).unwrap();
+    std::fs::remove_dir(root).unwrap();
+}
+
+#[test]
+fn helper_identity_accepts_an_admin_group_writable_ancestor_and_rejects_a_staff_group_one() {
+    use std::os::unix::fs::MetadataExt;
+    let root = fixture_root();
+    let prefix = root.join("prefix");
+    std::fs::create_dir(&prefix).unwrap();
+    std::fs::set_permissions(&prefix, std::fs::Permissions::from_mode(0o775)).unwrap();
+    let helper = prefix.join(protocol::HELPER_BASENAME);
+    create_helper(&helper);
+    let inherited_group = std::fs::metadata(&prefix).unwrap().gid();
+    if inherited_group != 80 {
+        assert!(
+            HelperIdentity::read(helper.clone()).is_err(),
+            "a group-writable directory of group {inherited_group} must not be trusted"
+        );
+    }
+    if std::os::unix::fs::chown(&prefix, None, Some(80)).is_ok() {
+        HelperIdentity::read(helper.clone()).unwrap();
+    }
+    std::fs::remove_file(helper).unwrap();
+    std::fs::remove_dir(prefix).unwrap();
+    std::fs::remove_dir(root).unwrap();
+}

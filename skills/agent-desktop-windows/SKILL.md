@@ -15,6 +15,7 @@ never authorizes `--headed`; only the user's explicit request does.
 
 ## Setup and permissions
 
+The executable links the Microsoft C runtime statically, so it needs no Visual C++ Redistributable.
 Run `agent-desktop status` in the signed-in user's interactive desktop session. `permissions.accessibility`
 reports whether UI Automation can be created: `granted`, `denied`, or `unknown`. `automation` is
 `not_required`; `screen_recording` is `not_required` when a capture backend is available, otherwise `unknown`.

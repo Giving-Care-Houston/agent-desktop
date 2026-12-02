@@ -4,6 +4,7 @@ use std::os::unix::{ffi::OsStrExt, fs::MetadataExt};
 
 use super::clipboard_helper_protocol as protocol;
 use super::directory_identity::DirectoryIdentity;
+use super::directory_trust::is_trusted_directory;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct HelperIdentity {
@@ -27,17 +28,15 @@ impl HelperIdentity {
         }
         let mut candidates = Vec::new();
         if let Ok(executable) = std::env::current_exe()
-            && let Some(parent) = executable.parent()
+            && let Some(candidate) = colocated_helper(&executable)
         {
-            candidates.push(parent.join(protocol::HELPER_BASENAME));
+            candidates.push(candidate);
         }
         if let Some(image) = super::clipboard_helper_dl::containing_image()
-            && let Some(parent) = image.parent()
+            && let Some(candidate) = colocated_helper(&image)
+            && !candidates.contains(&candidate)
         {
-            let candidate = parent.join(protocol::HELPER_BASENAME);
-            if !candidates.contains(&candidate) {
-                candidates.push(candidate);
-            }
+            candidates.push(candidate);
         }
         for candidate in candidates {
             match Self::read(candidate) {
@@ -115,11 +114,10 @@ impl HelperIdentity {
                 ))
             })?;
             let owner = metadata.uid();
+            let group = metadata.gid();
             let mode = metadata.mode();
-            let sticky = mode & 0o1000 != 0;
             if !metadata.file_type().is_dir()
-                || (owner != 0 && owner != unsafe { libc::geteuid() })
-                || (mode & 0o022 != 0 && !sticky)
+                || !is_trusted_directory(owner, group, mode, unsafe { libc::geteuid() })
                 || acl_has_mutating_allow(directory).map_err(|error| {
                     invalid(format!("Could not verify helper directory ACL: {error}"))
                 })?
@@ -134,6 +132,7 @@ impl HelperIdentity {
                 device: metadata.dev(),
                 inode: metadata.ino(),
                 owner,
+                group,
                 mode,
             });
         }
@@ -254,6 +253,13 @@ fn acl_has_mutating_allow(path: &std::path::Path) -> std::io::Result<bool> {
     };
     unsafe { acl_free(acl) };
     result
+}
+
+fn colocated_helper(binary: &std::path::Path) -> Option<std::path::PathBuf> {
+    let resolved = binary
+        .canonicalize()
+        .unwrap_or_else(|_| binary.to_path_buf());
+    Some(resolved.parent()?.join(protocol::HELPER_BASENAME))
 }
 
 fn invalid(detail: impl Into<String>) -> AdapterError {
