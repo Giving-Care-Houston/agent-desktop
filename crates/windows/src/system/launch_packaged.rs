@@ -186,6 +186,12 @@ unsafe fn activation_vtable(instance: *mut c_void) -> *const ActivationManagerVt
     unsafe { *(instance as *const *const ActivationManagerVtable) }
 }
 
+/// Activates the packaged application and returns the pid it started.
+///
+/// The activation manager has no flag that starts a packaged application
+/// without raising it, so this always takes the foreground. A launch that did
+/// not ask to activate runs under the front guard, which puts the user's
+/// window back.
 #[cfg(target_os = "windows")]
 fn activate(id: &str, arguments: Option<&str>) -> Result<ProcessId, AdapterError> {
     use windows::Win32::System::Com::{

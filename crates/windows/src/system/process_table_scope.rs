@@ -2,14 +2,15 @@
 //!
 //! Every window of a listing reads its application's image name, and the
 //! strict identity re-check reads it again. Without a scope each read walks
-//! the whole table. Inside [`within_listing`] the table is read once, and an
-//! image name is served from it only when the process is provably older than
-//! the table, so a pid that was recycled after the read never answers with the
-//! previous owner's name.
+//! the whole table. Inside [`within_listing`] the table is read once, and a
+//! row is served only when the process now at that pid provably existed before
+//! the table was read. That creation time is read live on every lookup rather
+//! than kept beside the table: a pid recycled after the read, even between two
+//! lookups of one listing, then reads as a process newer than the table and is
+//! answered from a fresh table instead of with the previous owner's name.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::collections::hash_map::Entry;
 
 use agent_desktop_core::ProcessId;
 
@@ -19,7 +20,6 @@ use super::process_table::{image_name_if_current, process_snapshot};
 struct Captured {
     captured_at_ticks: u64,
     images: HashMap<u32, String>,
-    created: HashMap<u32, u64>,
 }
 
 enum Scope {
@@ -63,6 +63,15 @@ pub(crate) fn within_listing<T>(body: impl FnOnce() -> T) -> T {
 /// open or the table cannot prove the name belongs to the process now at
 /// `pid`. The caller then reads the name from a fresh table.
 pub(crate) fn scoped_image_name(pid: ProcessId) -> Option<String> {
+    scoped_image_name_with(pid, creation_ticks_now)
+}
+
+/// The image name the open scope can vouch for, with the process's creation
+/// time supplied by `created_ticks` at this lookup.
+fn scoped_image_name_with(
+    pid: ProcessId,
+    created_ticks: impl FnOnce(ProcessId) -> Option<u64>,
+) -> Option<String> {
     SCOPE.with(|scope| {
         let mut scope = scope.borrow_mut();
         let Scope::Open(captured) = &mut *scope else {
@@ -71,21 +80,20 @@ pub(crate) fn scoped_image_name(pid: ProcessId) -> Option<String> {
         if captured.is_none() {
             *captured = capture();
         }
-        let captured = captured.as_mut()?;
-        let key = u32::from(pid);
-        if let Entry::Vacant(slot) = captured.created.entry(key) {
-            let ticks = ProcessIdentity::capture(pid)
-                .ok()
-                .flatten()
-                .map(ProcessIdentity::created_ticks)?;
-            slot.insert(ticks);
-        }
+        let captured = captured.as_ref()?;
         image_name_if_current(
-            captured.images.get(&key).map(String::as_str),
-            captured.created.get(&key).copied(),
+            captured.images.get(&u32::from(pid)).map(String::as_str),
+            created_ticks(pid),
             captured.captured_at_ticks,
         )
     })
+}
+
+fn creation_ticks_now(pid: ProcessId) -> Option<u64> {
+    ProcessIdentity::capture(pid)
+        .ok()
+        .flatten()
+        .map(ProcessIdentity::created_ticks)
 }
 
 fn capture() -> Option<Captured> {
@@ -97,7 +105,6 @@ fn capture() -> Option<Captured> {
             .into_iter()
             .map(|row| (u32::from(row.pid), row.name))
             .collect(),
-        created: HashMap::new(),
     })
 }
 
