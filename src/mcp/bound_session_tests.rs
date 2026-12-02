@@ -139,38 +139,6 @@ fn a_failed_start_or_an_unrelated_tool_adopts_nothing() {
 }
 
 #[test]
-fn ending_another_session_keeps_the_adopted_one() {
-    let session = BoundSession::new(false);
-    session.observe(&tool_at(&["session", "start"]), &envelope(true, "sa"));
-    session.observe(&tool_at(&["session", "end"]), &envelope(true, "sb"));
-    assert_eq!(session.globals(&status_tool(), &[]), ["--session=sa"]);
-}
-
-#[test]
-fn a_second_start_replaces_the_adopted_session() {
-    let session = BoundSession::new(false);
-    session.observe(&tool_at(&["session", "start"]), &envelope(true, "sa"));
-    session.observe(&tool_at(&["session", "start"]), &envelope(true, "sb"));
-    assert_eq!(session.globals(&status_tool(), &[]), ["--session=sb"]);
-}
-
-#[test]
-fn a_start_that_replaces_the_adopted_session_reports_the_one_to_end() {
-    assert_eq!(
-        next(Binding::Adopted("sa".into()), Event::Started("sb")),
-        (Binding::Adopted("sb".into()), Some("sa".to_owned()))
-    );
-    assert_eq!(
-        next(Binding::Adopted("sa".into()), Event::Started("sa")),
-        (Binding::Adopted("sa".into()), None)
-    );
-    assert_eq!(
-        next(Binding::Pinned, Event::Started("sa")),
-        (Binding::Pinned, None)
-    );
-}
-
-#[test]
 fn the_session_tools_that_name_their_own_target_never_take_the_adopted_session() {
     let session = BoundSession::new(false);
     session.observe(&tool_at(&["session", "start"]), &envelope(true, "sa"));

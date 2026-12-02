@@ -1,7 +1,6 @@
 //! The session this server acts in: pinned at startup, adopted from its own `session start`, or none.
 
 use serde_json::Value;
-use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -88,11 +87,10 @@ impl BoundSession {
     }
 
     /// Ends the adopted session, so its cursor overlay renderer stops with the server instead of outliving it.
-    pub(crate) fn end_on_shutdown(&self, exe: &Path) {
-        let Binding::Adopted(id) = self.lock().clone() else {
-            return;
-        };
-        end_session(exe, &id);
+    pub(crate) fn end_on_shutdown(&self) {
+        if let Binding::Adopted(id) = &*self.lock() {
+            end_session(id);
+        }
     }
 
     fn lock(&self) -> MutexGuard<'_, Binding> {
@@ -100,13 +98,15 @@ impl BoundSession {
     }
 }
 
-pub(crate) fn end_session(exe: &Path, id: &str) {
-    let ended = Command::new(exe)
-        .args(["session", "end", id])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
+pub(crate) fn end_session(id: &str) {
+    let ended = std::env::current_exe().and_then(|exe| {
+        Command::new(exe)
+            .args(["session", "end", id])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+    });
     if !ended.is_ok_and(|status| status.success()) {
         eprintln!("agent-desktop mcp: could not end session {id}");
     }

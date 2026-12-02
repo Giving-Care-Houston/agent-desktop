@@ -96,9 +96,7 @@ pub(crate) fn serve(matches: &ArgMatches) -> ExitCode {
     for call in running {
         let _ = call.join();
     }
-    if let Ok(exe) = std::env::current_exe() {
-        server.session.end_on_shutdown(&exe);
-    }
+    server.session.end_on_shutdown();
     ExitCode::SUCCESS
 }
 
@@ -224,9 +222,8 @@ impl Server {
         };
         let globals = self.session.globals(tool, &self.globals);
         let result = call::call(tool, &arguments, &globals, &self.calls, id);
-        let replaced = self.session.observe(tool, &result["structuredContent"]);
-        if let (Some(id), Ok(exe)) = (replaced, std::env::current_exe()) {
-            bound_session::end_session(&exe, &id);
+        if let Some(id) = self.session.observe(tool, &result["structuredContent"]) {
+            bound_session::end_session(&id);
         }
         Ok(result)
     }

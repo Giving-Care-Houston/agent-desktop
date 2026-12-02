@@ -273,18 +273,7 @@ fn closing_the_server_ends_the_session_it_adopted() {
     let mut dialogue = Dialogue::open(&[], &home, None);
     let id = started_id(&mut dialogue);
     dialogue.close();
-    let output = binary()
-        .args(["session", "list"])
-        .env("AGENT_DESKTOP_HOME", &home)
-        .env_remove("AGENT_DESKTOP_SESSION")
-        .output()
-        .expect("list runs");
-    let listed: Value = serde_json::from_slice(&output.stdout).expect("envelope");
-    let session = listed["data"]["sessions"]
-        .as_array()
-        .and_then(|sessions| sessions.iter().find(|s| s["session_id"] == json!(id)))
-        .expect("session listed");
-    assert!(session["ended_at"].is_number(), "{session}");
+    assert!(session_ended_at(&home, &id));
 }
 
 fn session_ended_at(home: &std::path::Path, id: &str) -> bool {
