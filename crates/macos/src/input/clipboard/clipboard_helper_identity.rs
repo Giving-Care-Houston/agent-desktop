@@ -1,5 +1,6 @@
 use agent_desktop_core::{AdapterError, ErrorCode};
 use std::ffi::{CString, c_int, c_void};
+use std::os::fd::FromRawFd;
 use std::os::unix::{ffi::OsStrExt, fs::MetadataExt};
 
 use super::clipboard_helper_protocol as protocol;
@@ -56,7 +57,61 @@ impl HelperIdentity {
         }
     }
 
-    fn read(path: std::path::PathBuf) -> Result<Self, AdapterError> {
+    /// Opens the helper without following a symlink and proves the open file
+    /// descriptor still matches the verified identity, so a replacement in a
+    /// shared directory cannot redirect the bytes that get staged.
+    pub(crate) fn open_verified(&self) -> Result<std::fs::File, AdapterError> {
+        let path = CString::new(self.path.as_os_str().as_bytes())
+            .map_err(|_| invalid("Helper path contains an interior NUL byte"))?;
+        let fd = unsafe {
+            libc::open(
+                path.as_ptr(),
+                libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            )
+        };
+        if fd < 0 {
+            return Err(invalid_with_kind(
+                format!(
+                    "{}: {}",
+                    self.path.display(),
+                    std::io::Error::last_os_error()
+                ),
+                "clipboard_helper_invalid",
+            ));
+        }
+        let file = unsafe { std::fs::File::from_raw_fd(fd) };
+        let metadata = file.metadata().map_err(|error| {
+            invalid(format!(
+                "Could not inspect helper {}: {error}",
+                self.path.display()
+            ))
+        })?;
+        let mode = metadata.mode();
+        let euid = unsafe { libc::geteuid() };
+        if !metadata.file_type().is_file()
+            || metadata.dev() != self.device
+            || metadata.ino() != self.inode
+            || metadata.uid() != self.owner
+            || (metadata.uid() != euid && metadata.uid() != 0)
+            || mode != self.mode
+            || mode & 0o022 != 0
+            || mode & 0o111 == 0
+            || metadata.nlink() != self.links
+        {
+            return Err(invalid("Helper filesystem identity changed during launch"));
+        }
+        Ok(file)
+    }
+
+    /// True when any directory on the helper path is group-writable, so the
+    /// verified bytes are staged instead of executing the shared entry.
+    pub(crate) fn requires_staging(&self) -> bool {
+        self.ancestors
+            .iter()
+            .any(|directory| directory.mode & GROUP_WRITE != 0)
+    }
+
+    pub(crate) fn read(path: std::path::PathBuf) -> Result<Self, AdapterError> {
         if path.file_name().and_then(|name| name.to_str()) != Some(protocol::HELPER_BASENAME) {
             return Err(invalid("Helper path has the wrong packaged basename"));
         }
@@ -79,6 +134,11 @@ impl HelperIdentity {
                 "clipboard_helper_invalid",
             )
         })?;
+        if path.file_name().and_then(|name| name.to_str()) != Some(protocol::HELPER_BASENAME) {
+            return Err(invalid(
+                "Helper path resolves to the wrong packaged basename",
+            ));
+        }
         let metadata = std::fs::symlink_metadata(&path).map_err(|error| {
             invalid_with_kind(
                 format!("{}: {error}", path.display()),
@@ -86,14 +146,15 @@ impl HelperIdentity {
             )
         })?;
         let mode = metadata.mode();
+        let owner = metadata.uid();
         if !metadata.file_type().is_file()
-            || metadata.uid() != unsafe { libc::geteuid() }
+            || (owner != unsafe { libc::geteuid() } && owner != 0)
             || mode & 0o022 != 0
             || mode & 0o111 == 0
             || metadata.nlink() != 1
         {
             return Err(invalid(
-                "Helper must be an owner-matched, executable, single-link regular file with no group/world writes",
+                "Helper must be owned by the calling user or root, executable, single-link and without group/world writes",
             ));
         }
         if acl_has_mutating_allow(&path)
@@ -139,7 +200,7 @@ impl HelperIdentity {
             path,
             device: metadata.dev(),
             inode: metadata.ino(),
-            owner: metadata.uid(),
+            owner,
             mode,
             links: metadata.nlink(),
             ancestors,

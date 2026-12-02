@@ -46,6 +46,10 @@ mod clipboard_helper_identity;
 mod clipboard_helper_process;
 
 #[cfg(target_os = "macos")]
+#[path = "clipboard_helper_stage.rs"]
+mod clipboard_helper_stage;
+
+#[cfg(target_os = "macos")]
 mod imp {
     use super::clipboard_runtime::{
         AutoreleasePool, Pasteboard as Id, change_count, ensure_read_access, pasteboard,
