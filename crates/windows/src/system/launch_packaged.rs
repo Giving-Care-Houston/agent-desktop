@@ -1,6 +1,9 @@
 //! Launching a packaged (Store or MSIX) application by its application user
 //! model id, which has no executable path to start.
 
+#[cfg(target_os = "windows")]
+use core::ffi::c_void;
+
 use agent_desktop_core::{
     AdapterError, Deadline, ErrorCode, InteractionLease, LaunchArrival, ProcessId,
     system::launch_options::LaunchOptions, system::launch_result::LaunchResult,
@@ -9,6 +12,9 @@ use agent_desktop_core::{
 use super::super::process_identity::ProcessIdentity;
 use super::launch_watch::{Target, observe_window};
 use super::{after_launch, before_launch, spawned_result};
+
+#[cfg(target_os = "windows")]
+use windows::core::{GUID, HRESULT, IUnknown, Interface, PCWSTR};
 
 const APPS_FOLDER_PREFIX: &str = "shell:appsfolder\\";
 const MAX_APP_ID_LENGTH: usize = 256;
@@ -162,16 +168,32 @@ fn unix_now_ms() -> u64 {
         .map_or(0, |elapsed| elapsed.as_millis() as u64)
 }
 
+/// The `IApplicationActivationManager` vtable slots this file calls, in
+/// declaration order: the three `IUnknown` slots, then `ActivateApplication`.
+#[cfg(target_os = "windows")]
+#[repr(C)]
+struct ActivationManagerVtable {
+    query_interface:
+        unsafe extern "system" fn(*mut c_void, *const GUID, *mut *mut c_void) -> HRESULT,
+    _add_ref: unsafe extern "system" fn(*mut c_void) -> u32,
+    release: unsafe extern "system" fn(*mut c_void) -> u32,
+    activate_application:
+        unsafe extern "system" fn(*mut c_void, PCWSTR, PCWSTR, i32, *mut u32) -> HRESULT,
+}
+
+#[cfg(target_os = "windows")]
+unsafe fn activation_vtable(instance: *mut c_void) -> *const ActivationManagerVtable {
+    unsafe { *(instance as *const *const ActivationManagerVtable) }
+}
+
 #[cfg(target_os = "windows")]
 fn activate(id: &str, arguments: Option<&str>) -> Result<ProcessId, AdapterError> {
     use windows::Win32::System::Com::{
         CLSCTX_LOCAL_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
     };
-    use windows::Win32::UI::Shell::{
-        ACTIVATEOPTIONS, ApplicationActivationManager, IApplicationActivationManager,
-    };
-    use windows::core::PCWSTR;
 
+    const ACTIVATION_MANAGER_CLSID: GUID = GUID::from_u128(0x45ba127d_10a8_46ea_8ab7_56ea9078943c);
+    const ACTIVATION_MANAGER_IID: GUID = GUID::from_u128(0x2e941141_7f97_4756_ba1d_9decde894a3d);
     const AO_NOERRORUI: i32 = 0x2;
 
     let wide: Vec<u16> = id.encode_utf16().chain(Some(0)).collect();
@@ -179,17 +201,34 @@ fn activate(id: &str, arguments: Option<&str>) -> Result<ProcessId, AdapterError
         arguments.map(|text| text.encode_utf16().chain(Some(0)).collect());
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-        let manager: IApplicationActivationManager =
-            CoCreateInstance(&ApplicationActivationManager, None, CLSCTX_LOCAL_SERVER)
+        let creation: IUnknown =
+            CoCreateInstance(&ACTIVATION_MANAGER_CLSID, None, CLSCTX_LOCAL_SERVER)
                 .map_err(|error| activation_error(id, error.code().0))?;
-        let pid = manager
-            .ActivateApplication(
-                PCWSTR(wide.as_ptr()),
-                argument_wide
-                    .as_ref()
-                    .map_or(PCWSTR::null(), |wide| PCWSTR(wide.as_ptr())),
-                ACTIVATEOPTIONS(AO_NOERRORUI),
-            )
+        let mut manager: *mut c_void = std::ptr::null_mut();
+        ((*activation_vtable(creation.as_raw())).query_interface)(
+            creation.as_raw(),
+            &ACTIVATION_MANAGER_IID,
+            &mut manager,
+        )
+        .ok()
+        .map_err(|error| activation_error(id, error.code().0))?;
+        if manager.is_null() {
+            const E_POINTER: i32 = 0x8000_4003_u32 as i32;
+            return Err(activation_error(id, E_POINTER));
+        }
+        let mut pid = 0u32;
+        let activated = ((*activation_vtable(manager)).activate_application)(
+            manager,
+            PCWSTR(wide.as_ptr()),
+            argument_wide
+                .as_ref()
+                .map_or(PCWSTR::null(), |wide| PCWSTR(wide.as_ptr())),
+            AO_NOERRORUI,
+            &mut pid,
+        );
+        let _ = ((*activation_vtable(manager)).release)(manager);
+        activated
+            .ok()
             .map_err(|error| activation_error(id, error.code().0))?;
         Ok(ProcessId::from(pid))
     }
