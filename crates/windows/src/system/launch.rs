@@ -11,6 +11,7 @@ use std::time::Duration;
 #[cfg(test)]
 use self::launch_attach::matching_processes;
 use self::launch_attach::prepare;
+use self::launch_packaged::LaunchTarget;
 use self::launch_watch::{Origin, Resident, Seen, Sighting, Target, Watch, observe_window};
 use super::launch_path::{
     child_environment_block, image_file_name, launch_identifier, validate_launch_options,
@@ -50,9 +51,15 @@ pub(crate) fn launch_app_impl(
     lease: InteractionLease,
 ) -> Result<LaunchResult, AdapterError> {
     let parent_deadline = lease.deadline();
-    if let Some(app_id) = launch_packaged::packaged_app_id(id) {
-        let deadline = launch_deadline(parent_deadline, options);
-        return launch_packaged::launch_packaged(&app_id, options, deadline, lease);
+    match launch_packaged::launch_target(id) {
+        LaunchTarget::Packaged(app_id) => {
+            let deadline = launch_deadline(parent_deadline, options);
+            return launch_packaged::launch_packaged(app_id, options, deadline, lease);
+        }
+        LaunchTarget::ShellEntry => {
+            return Err(before_launch(launch_packaged::shell_entry_refusal(id)));
+        }
+        LaunchTarget::Path => {}
     }
     let id = &launch_identifier(id).map_err(before_launch)?;
     validate_launch_options(options).map_err(before_launch)?;

@@ -1,27 +1,35 @@
 use super::*;
 
 #[test]
-fn the_shell_form_and_the_bare_form_name_a_packaged_application() {
+fn a_packaged_application_id_is_activated_in_both_forms() {
     let id = "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App";
-    assert_eq!(packaged_app_id(id).as_deref(), Some(id));
+    assert_eq!(launch_target(id), LaunchTarget::Packaged(id));
     assert_eq!(
-        packaged_app_id(&format!("shell:AppsFolder\\{id}")).as_deref(),
-        Some(id)
+        launch_target(&format!("shell:AppsFolder\\{id}")),
+        LaunchTarget::Packaged(id)
     );
     assert_eq!(
-        packaged_app_id(&format!("SHELL:APPSFOLDER\\{id}")).as_deref(),
-        Some(id)
+        launch_target(&format!("SHELL:APPSFOLDER\\{id}")),
+        LaunchTarget::Packaged(id)
     );
 }
 
 #[test]
-fn the_shell_form_accepts_a_classic_entry_the_bare_form_does_not() {
+fn a_classic_shell_entry_is_refused_before_activation() {
     let classic = "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\notepad.exe";
-    assert_eq!(
-        packaged_app_id(&format!("shell:AppsFolder\\{classic}")).as_deref(),
-        Some(classic)
+    let target = format!("shell:AppsFolder\\{classic}");
+
+    assert_eq!(launch_target(&target), LaunchTarget::ShellEntry);
+
+    let error = shell_entry_refusal(&target);
+    assert_eq!(error.code, ErrorCode::InvalidArgs);
+    assert!(
+        error
+            .suggestion
+            .unwrap_or_default()
+            .contains("Get-StartApps"),
+        "the refusal must name the id form activation accepts"
     );
-    assert_eq!(packaged_app_id(classic), None);
 }
 
 #[test]
@@ -37,24 +45,25 @@ fn paths_and_program_names_are_never_packaged_applications() {
         "name!App",
         "a_b!c!d",
         "a_b!c d",
+        "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\notepad.exe",
         "",
     ] {
-        assert_eq!(packaged_app_id(target), None, "{target:?}");
+        assert_eq!(launch_target(target), LaunchTarget::Path, "{target:?}");
     }
 }
 
 #[test]
-fn an_unsound_shell_form_is_refused() {
+fn an_unsound_shell_form_is_left_to_the_path_launch() {
     for target in [
         "shell:AppsFolder\\",
         "shell:AppsFolder\\..\\x",
         "shell:AppsFolder\\a/b",
         "shell:AppsFolder\\a\u{0}b",
     ] {
-        assert_eq!(packaged_app_id(target), None, "{target:?}");
+        assert_eq!(launch_target(target), LaunchTarget::Path, "{target:?}");
     }
     let long = format!("shell:AppsFolder\\{}", "a".repeat(MAX_APP_ID_LENGTH + 1));
-    assert_eq!(packaged_app_id(&long), None);
+    assert_eq!(launch_target(&long), LaunchTarget::Path);
 }
 
 #[cfg(target_os = "windows")]
@@ -72,6 +81,12 @@ fn options() -> LaunchOptions {
     LaunchOptions::default()
 }
 
+fn no_attach() -> LaunchOptions {
+    let mut launch = options();
+    launch.attach_if_running = false;
+    launch
+}
+
 #[test]
 fn a_running_packaged_app_refuses_a_launch_that_required_a_fresh_instance() {
     let error = refuse_if_running("Pkg_1234567890abc!App", &[ProcessId::new(7)])
@@ -82,6 +97,70 @@ fn a_running_packaged_app_refuses_a_launch_that_required_a_fresh_instance() {
         agent_desktop_core::DeliverySemantics::not_delivered()
     );
     assert!(refuse_if_running("Pkg_1234567890abc!App", &[]).is_ok());
+}
+
+#[test]
+fn a_process_table_read_failure_fails_closed_instead_of_activating() {
+    let mut activated = false;
+    let error = activate_when_permitted(
+        "Pkg_1234567890abc!App",
+        &no_attach(),
+        |_| {
+            Err(AdapterError::internal(
+                "The process table could not be read",
+            ))
+        },
+        |_, _| {
+            activated = true;
+            Ok(ProcessId::new(9))
+        },
+    )
+    .expect_err("a launch that may not attach refuses when the table is unreadable");
+
+    assert_eq!(error.code, ErrorCode::Internal);
+    assert!(
+        !activated,
+        "activation must not run after a failed table read"
+    );
+    assert_eq!(
+        before_launch(error).disposition,
+        agent_desktop_core::DeliverySemantics::not_delivered(),
+        "the refusal is not delivered, the way the classic launch's own table failure is"
+    );
+}
+
+#[test]
+fn a_launch_that_may_attach_never_reads_the_table() {
+    let mut launch = options();
+    launch.attach_if_running = true;
+    let mut read = false;
+    let pid = activate_when_permitted(
+        "Pkg_1234567890abc!App",
+        &launch,
+        |_| {
+            read = true;
+            Err(AdapterError::internal(
+                "The process table could not be read",
+            ))
+        },
+        |_, _| Ok(ProcessId::new(11)),
+    )
+    .expect("a launch that may attach activates");
+
+    assert_eq!(pid, ProcessId::new(11));
+    assert!(!read, "an attach-allowed launch never needs the table");
+}
+
+#[test]
+fn a_failed_table_read_is_an_error_not_an_empty_table() {
+    let error = running_pids_with("Pkg_1234567890abc!App", || {
+        Err(AdapterError::internal(
+            "The process table could not be read",
+        ))
+    })
+    .expect_err("the read failure is reported");
+
+    assert_eq!(error.code, ErrorCode::Internal);
 }
 
 #[test]

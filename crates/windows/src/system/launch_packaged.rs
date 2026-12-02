@@ -10,6 +10,7 @@ use agent_desktop_core::{
 };
 
 use super::super::process_identity::ProcessIdentity;
+use super::super::process_table::{ProcessRow, process_snapshot};
 use super::launch_watch::{Target, observe_window};
 use super::{after_launch, before_launch, spawned_result};
 
@@ -19,29 +20,63 @@ use windows::core::{GUID, HRESULT, IUnknown, Interface, PCWSTR};
 const APPS_FOLDER_PREFIX: &str = "shell:appsfolder\\";
 const MAX_APP_ID_LENGTH: usize = 256;
 
-/// The application user model id a launch target names, or `None` when the
-/// target is a path or a bare program name.
+/// How a launch target starts: as a packaged application through the
+/// activation manager, as a shell `AppsFolder` entry that is not a packaged
+/// application, or as a path the process launch handles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum LaunchTarget<'a> {
+    Packaged(&'a str),
+    ShellEntry,
+    Path,
+}
+
+/// Decides which launch path a target takes.
 ///
-/// Two shapes name a packaged application: the shell form
-/// `shell:AppsFolder\<id>`, and the bare form
-/// `<package family>!<application>` whose family is `<name>_<publisher id>`.
-pub(super) fn packaged_app_id(target: &str) -> Option<String> {
-    let lowered = target.to_ascii_lowercase();
-    let id = if lowered.starts_with(APPS_FOLDER_PREFIX) {
+/// Only `<package family>!<application>` names a packaged application, bare or
+/// behind `shell:AppsFolder\`. The activation manager starts exactly that shape
+/// and answers `E_INVALIDARG` for every other shell entry, so a classic
+/// `shell:AppsFolder\{<guid>}\<exe>` entry is reported as one here instead of
+/// being sent to activation.
+pub(super) fn launch_target(target: &str) -> LaunchTarget<'_> {
+    let shell_form = target.to_ascii_lowercase().starts_with(APPS_FOLDER_PREFIX);
+    let id = if shell_form {
         &target[APPS_FOLDER_PREFIX.len()..]
     } else {
         target
     };
-    let shell_form = id.len() != target.len();
-    let sound = !id.is_empty()
+    if !is_sound_application_id(id) {
+        return LaunchTarget::Path;
+    }
+    if has_application_id_shape(id) {
+        return LaunchTarget::Packaged(id);
+    }
+    if shell_form {
+        return LaunchTarget::ShellEntry;
+    }
+    LaunchTarget::Path
+}
+
+/// The refusal a shell `AppsFolder` entry that names no packaged application
+/// gets. Activation only starts packaged applications, and this tool carries no
+/// shell verb to start a classic entry with, so the launch refuses before
+/// dispatch rather than sending activation an id it rejects.
+pub(super) fn shell_entry_refusal(id: &str) -> AdapterError {
+    AdapterError::new(
+        ErrorCode::InvalidArgs,
+        "This shell:AppsFolder entry is not a packaged application id, and a classic entry cannot be launched from its AppsFolder id",
+    )
+    .with_details(serde_json::json!({ "app_name": id }))
+    .with_suggestion(
+        "Pass the packaged app id from Get-StartApps (`<package family>!<application>`), or the classic entry's executable path or bare image name.",
+    )
+}
+
+fn is_sound_application_id(id: &str) -> bool {
+    !id.is_empty()
         && id.len() <= MAX_APP_ID_LENGTH
         && !id.contains("..")
         && !id.contains('/')
-        && !id.chars().any(char::is_control);
-    if !sound {
-        return None;
-    }
-    (shell_form || has_application_id_shape(id)).then(|| id.to_string())
+        && !id.chars().any(char::is_control)
 }
 
 fn has_application_id_shape(id: &str) -> bool {
@@ -64,12 +99,9 @@ pub(super) fn launch_packaged(
     lease: InteractionLease,
 ) -> Result<LaunchResult, AdapterError> {
     deadline.ensure_remaining().map_err(before_launch)?;
-    let arguments = activation_arguments(options).map_err(before_launch)?;
-    if !options.attach_if_running {
-        refuse_if_running(id, &running_pids(id)).map_err(before_launch)?;
-    }
     let begun_ms = unix_now_ms();
-    let pid = activate(id, arguments.as_deref()).map_err(before_launch)?;
+    let pid =
+        activate_when_permitted(id, options, running_pids, activate).map_err(before_launch)?;
     let identity = ProcessIdentity::capture(pid)
         .map_err(after_launch)?
         .ok_or_else(|| {
@@ -95,6 +127,26 @@ pub(super) fn launch_packaged(
         result.disposition = LaunchArrival::Forwarded.facts().disposition();
     }
     Ok(result)
+}
+
+/// Starts the packaged application after the checks the activation manager
+/// cannot make for itself.
+///
+/// A launch without `--attach` refuses while an instance of the id runs, and a
+/// process table that cannot be read fails that check closed instead of leaving
+/// an empty table behind: the same answer the classic launch gives when its own
+/// table read fails, and never an activation it cannot justify.
+fn activate_when_permitted(
+    id: &str,
+    options: &LaunchOptions,
+    running: impl FnOnce(&str) -> Result<Vec<ProcessId>, AdapterError>,
+    activate: impl FnOnce(&str, Option<&str>) -> Result<ProcessId, AdapterError>,
+) -> Result<ProcessId, AdapterError> {
+    let arguments = activation_arguments(options)?;
+    if !options.attach_if_running {
+        refuse_if_running(id, &running(id)?)?;
+    }
+    activate(id, arguments.as_deref())
 }
 
 /// The argument string a packaged activation carries, or `INVALID_ARGS` for
@@ -126,40 +178,49 @@ fn refuse_if_running(id: &str, running: &[ProcessId]) -> Result<(), AdapterError
     }
 }
 
+/// The pids whose application user model id is `id`, from a complete table
+/// read.
+///
+/// The read is part of the result: a launch that may not attach has to see the
+/// instances it refuses, so a table that cannot be read is an error instead of
+/// an empty answer that activates anyway.
+fn running_pids(id: &str) -> Result<Vec<ProcessId>, AdapterError> {
+    running_pids_with(id, process_snapshot)
+}
+
+fn running_pids_with(
+    id: &str,
+    snapshot: fn() -> Result<Vec<ProcessRow>, AdapterError>,
+) -> Result<Vec<ProcessId>, AdapterError> {
+    Ok(snapshot()?
+        .into_iter()
+        .filter(|row| holds_application_id(row, id))
+        .map(|row| row.pid)
+        .collect())
+}
+
 #[cfg(target_os = "windows")]
-fn running_pids(id: &str) -> Vec<ProcessId> {
-    use windows_sys::Win32::Foundation::{APPMODEL_ERROR_NO_PACKAGE, CloseHandle};
+fn holds_application_id(row: &ProcessRow, id: &str) -> bool {
+    use windows_sys::Win32::Foundation::CloseHandle;
     use windows_sys::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
     use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
 
-    let _ = APPMODEL_ERROR_NO_PACKAGE;
-    let Ok(rows) = super::super::process_table::process_snapshot() else {
-        return Vec::new();
-    };
-    rows.into_iter()
-        .filter(|row| {
-            let handle =
-                unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, u32::from(row.pid)) };
-            if handle.is_null() {
-                return false;
-            }
-            let mut length = 0u32;
-            unsafe { GetApplicationUserModelId(handle, &mut length, std::ptr::null_mut()) };
-            let mut buffer = vec![0u16; length as usize];
-            let status =
-                unsafe { GetApplicationUserModelId(handle, &mut length, buffer.as_mut_ptr()) };
-            unsafe { CloseHandle(handle) };
-            status == 0
-                && super::super::process_identity::wide_buffer_to_string(&buffer)
-                    .eq_ignore_ascii_case(id)
-        })
-        .map(|row| row.pid)
-        .collect()
+    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, u32::from(row.pid)) };
+    if handle.is_null() {
+        return false;
+    }
+    let mut length = 0u32;
+    unsafe { GetApplicationUserModelId(handle, &mut length, std::ptr::null_mut()) };
+    let mut buffer = vec![0u16; length as usize];
+    let status = unsafe { GetApplicationUserModelId(handle, &mut length, buffer.as_mut_ptr()) };
+    unsafe { CloseHandle(handle) };
+    status == 0
+        && super::super::process_identity::wide_buffer_to_string(&buffer).eq_ignore_ascii_case(id)
 }
 
 #[cfg(not(target_os = "windows"))]
-fn running_pids(_id: &str) -> Vec<ProcessId> {
-    Vec::new()
+fn holds_application_id(_row: &ProcessRow, _id: &str) -> bool {
+    false
 }
 
 fn unix_now_ms() -> u64 {
