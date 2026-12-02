@@ -66,6 +66,68 @@ fn a_locked_session_replaces_every_failure_it_explains_and_keeps_the_original_as
 }
 
 #[test]
+fn a_rewritten_session_error_keeps_the_delivery_evidence_of_the_operation() {
+    let dispositions = [
+        DeliverySemantics::not_delivered(),
+        DeliverySemantics::uncertain(),
+        DeliverySemantics::delivered_unverified(),
+        DeliverySemantics::delivered_verified(),
+        DeliverySemantics::unknown(),
+    ];
+    for state in [
+        SessionAvailability::ScreenLocked,
+        SessionAvailability::NoConsoleSession,
+    ] {
+        for disposition in dispositions {
+            let explained = explain(display_error().with_disposition(disposition), || state);
+            assert_eq!(explained.details.unwrap()["kind"], state.as_str());
+            assert_eq!(
+                explained.disposition, disposition,
+                "console {state:?} disposition {disposition:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn only_a_never_sent_session_error_tells_the_caller_to_run_the_command_again() {
+    for state in [
+        SessionAvailability::ScreenLocked,
+        SessionAvailability::NoConsoleSession,
+    ] {
+        let sent_nothing = explain(
+            display_error().with_disposition(DeliverySemantics::not_delivered()),
+            || state,
+        );
+        assert!(
+            sent_nothing
+                .suggestion
+                .unwrap()
+                .contains("run the command again"),
+            "console {state:?}"
+        );
+        for disposition in [
+            DeliverySemantics::uncertain(),
+            DeliverySemantics::delivered_unverified(),
+            DeliverySemantics::delivered_verified(),
+            DeliverySemantics::unknown(),
+        ] {
+            let suggestion = explain(display_error().with_disposition(disposition), || state)
+                .suggestion
+                .unwrap();
+            assert!(
+                !suggestion.contains("run the command again"),
+                "console {state:?} disposition {disposition:?}"
+            );
+            assert!(
+                suggestion.contains("fresh snapshot"),
+                "console {state:?} disposition {disposition:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn an_unlocked_session_leaves_every_error_untouched() {
     for error in [display_error(), inaccessible_window()] {
         let before = (error.code.clone(), error.message.clone());

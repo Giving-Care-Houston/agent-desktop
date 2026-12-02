@@ -27,23 +27,34 @@ pub(crate) fn classify(on_console: Option<bool>, locked: Option<bool>) -> Sessio
 }
 
 pub(crate) fn unavailable_error(state: SessionAvailability) -> AdapterError {
-    let (message, suggestion) = match state {
+    session_error(state, DeliverySemantics::not_delivered())
+}
+
+/// Builds the session refusal for an operation that says how far it got: only
+/// a failure that never reached the application may invite a plain retry.
+fn session_error(state: SessionAvailability, disposition: DeliverySemantics) -> AdapterError {
+    let (message, remedy) = match state {
         SessionAvailability::NoConsoleSession => (
             "This process has no active console session, so the display and other apps cannot be observed or driven",
             "Run agent-desktop from the logged-in user's console session, not from a detached or switched-away session.",
         ),
         _ => (
             "The screen is locked, so the display and other apps cannot be observed or driven",
-            "Unlock the Mac, then run the command again. agent-desktop cannot unlock it.",
+            "Unlock the Mac; agent-desktop cannot unlock it.",
         ),
+    };
+    let next_step = if disposition == DeliverySemantics::not_delivered() {
+        "Then run the command again."
+    } else {
+        "Then read the current state with a fresh snapshot before deciding whether to repeat the command."
     };
     AdapterError::new(ErrorCode::ActionFailed, message)
         .with_details(serde_json::json!({
             "kind": state.as_str(),
             "session": state.as_str(),
         }))
-        .with_disposition(DeliverySemantics::not_delivered())
-        .with_suggestion(suggestion)
+        .with_disposition(disposition)
+        .with_suggestion(format!("{remedy} {next_step}"))
 }
 
 /// A failure a locked or console-less session explains: the display
@@ -58,6 +69,9 @@ fn session_symptom(error: &AdapterError) -> bool {
             == Some("window_without_accessibility_element")
 }
 
+/// Rewrites a failure the session state accounts for. The rewrite keeps the
+/// original disposition, because naming the cause says nothing about whether
+/// the operation already reached the application.
 pub(crate) fn explain(
     error: AdapterError,
     read_session: impl FnOnce() -> SessionAvailability,
@@ -69,7 +83,7 @@ pub(crate) fn explain(
         SessionAvailability::Unlocked => error,
         state => {
             let detail = format!("{}: {}", error.code.as_str(), error.message);
-            unavailable_error(state).with_platform_detail(detail)
+            session_error(state, error.disposition).with_platform_detail(detail)
         }
     }
 }
