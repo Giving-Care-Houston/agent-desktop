@@ -95,6 +95,17 @@ test('the transition table is total and done is absorbing', () => {
   }
 });
 
+test('the states follow the lifecycle: spawned, running, signal forwarded, exited', () => {
+  const signal = { type: 'signal', signal: 'SIGTERM' };
+  const spawn = { type: 'spawn' };
+  assert.equal(transition(STATE.STARTING, spawn).state, STATE.RUNNING);
+  assert.equal(transition(STATE.STARTING, signal).state, STATE.STARTING_SIGNALED);
+  assert.equal(transition(STATE.STARTING_SIGNALED, spawn).state, STATE.STOPPING);
+  assert.equal(transition(STATE.RUNNING, signal).state, STATE.STOPPING);
+  assert.equal(transition(STATE.STOPPING, signal).state, STATE.STOPPING);
+  assert.equal(transition(STATE.STOPPING, { type: 'exit', code: 0, signal: null }).state, STATE.DONE);
+});
+
 test('the launcher forwards exactly SIGINT and SIGTERM', () => {
   assert.deepEqual(FORWARDED_SIGNALS, ['SIGINT', 'SIGTERM']);
 });
