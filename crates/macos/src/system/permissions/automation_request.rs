@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use agent_desktop_core::{
-    AdapterError, Deadline, ErrorCode, PermissionState, SessionAvailability,
+    AdapterError, Deadline, DeliverySemantics, ErrorCode, PermissionState, SessionAvailability,
     system::launch_options::LaunchOptions,
 };
 
@@ -150,6 +150,7 @@ fn target_unavailable() -> AdapterError {
         "target": "System Events",
         "prompted": false,
     }))
+    .with_disposition(DeliverySemantics::not_delivered())
     .with_suggestion(
         "Start System Events (open -g -b com.apple.systemevents) and run permissions --request again.",
     )

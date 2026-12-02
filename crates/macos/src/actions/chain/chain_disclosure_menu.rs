@@ -1,12 +1,13 @@
 #![cfg(target_os = "macos")]
 
+use crate::actions::DeliveryTracker;
 use crate::actions::chain::chain_disclosure_steps::imp::{
-    after_delivery, disclosed_state, prepare, stop_if_delivered, verify_disclosure,
+    after_delivery, disclosed_state, prepare, verify_disclosure,
 };
 use crate::tree::AXElement;
-use agent_desktop_core::{AdapterError, Deadline, DeliveryOutcome};
-
-const OPEN_ACTIONS: [&str; 2] = ["AXShowMenu", "AXPress"];
+use agent_desktop_core::{
+    AdapterError, Deadline, DeliveryObservation, DeliveryOutcome, DeliverySemantics,
+};
 
 pub(super) fn open_combo_box(
     element: &AXElement,
@@ -64,19 +65,71 @@ pub(super) fn open_menu(
     Ok(None)
 }
 
+/// A menu button can answer `AXShowMenu` with success and show no menu, so the
+/// documented `AXShowMenu` then `AXPress` fallback runs whenever the disclosure
+/// did not open. The outcome keeps every dispatch on record: a later unverified
+/// or failed attempt never reports that nothing was delivered.
 fn open_by_show_menu_or_press(
     element: &AXElement,
     expanded: bool,
     deadline: Deadline,
 ) -> Result<DeliveryOutcome, AdapterError> {
-    for action in OPEN_ACTIONS {
+    let mut show_menu = action_and_verify(element, "AXShowMenu", expanded, deadline);
+    let mut press = action_and_verify(element, "AXPress", expanded, deadline);
+    first_open_outcome(&mut [&mut show_menu, &mut press])
+}
+
+fn action_and_verify<'a>(
+    element: &'a AXElement,
+    action: &'a str,
+    expanded: bool,
+    deadline: Deadline,
+) -> impl FnMut() -> Result<DeliveryOutcome, AdapterError> + 'a {
+    move || {
         prepare(element, deadline)?;
-        if crate::actions::ax_helpers::try_ax_action_or_err(element, action, deadline)? {
-            let outcome = verify_disclosure(element, expanded, deadline).map_err(after_delivery)?;
-            if let Some(delivered) = stop_if_delivered(outcome) {
-                return Ok(delivered);
+        if !crate::actions::ax_helpers::try_ax_action_or_err(element, action, deadline)? {
+            return Ok(DeliveryOutcome::NotDelivered);
+        }
+        verify_disclosure(element, expanded, deadline).map_err(after_delivery)
+    }
+}
+
+fn first_open_outcome(
+    routes: &mut [&mut dyn FnMut() -> Result<DeliveryOutcome, AdapterError>],
+) -> Result<DeliveryOutcome, AdapterError> {
+    let mut tracker = DeliveryTracker::default();
+    let mut dispatch_failure: Option<AdapterError> = None;
+    let mut refusal: Option<AdapterError> = None;
+    for route in routes.iter_mut() {
+        match (**route)().map_err(|error| tracker.annotate(error)) {
+            Ok(DeliveryOutcome::NotDelivered) => {}
+            Ok(
+                settled @ (DeliveryOutcome::Satisfied
+                | DeliveryOutcome::Delivered(DeliveryObservation::Verified)),
+            ) => return Ok(settled),
+            Ok(DeliveryOutcome::Delivered(_)) => tracker.mark_delivered(),
+            Err(error) => {
+                if error.disposition == DeliverySemantics::not_delivered() {
+                    refusal.get_or_insert(error);
+                } else {
+                    tracker.mark_delivered();
+                    dispatch_failure = Some(error);
+                }
             }
         }
     }
-    Ok(DeliveryOutcome::NotDelivered)
+    if let Some(error) = dispatch_failure {
+        return Err(error);
+    }
+    if tracker.delivered_units() > 0 {
+        return Ok(DeliveryOutcome::Delivered(DeliveryObservation::Unverified));
+    }
+    match refusal {
+        Some(error) => Err(error),
+        None => Ok(DeliveryOutcome::NotDelivered),
+    }
 }
+
+#[cfg(test)]
+#[path = "chain_disclosure_menu_tests.rs"]
+mod tests;

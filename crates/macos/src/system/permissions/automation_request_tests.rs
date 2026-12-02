@@ -1,6 +1,8 @@
 use std::time::Duration;
 
-use agent_desktop_core::{AdapterError, Deadline, ErrorCode, SessionAvailability};
+use agent_desktop_core::{
+    AdapterError, Deadline, DeliverySemantics, ErrorCode, SessionAvailability,
+};
 
 use super::*;
 
@@ -258,6 +260,16 @@ fn a_launch_that_fails_or_times_out_is_the_target_unavailable_not_its_own_error(
         );
         assert_eq!(outcome.platform_detail.as_deref(), Some(original.as_str()));
     }
+}
+
+#[test]
+fn a_target_that_never_starts_reports_nothing_delivered() {
+    assert_eq!(
+        target_unavailable().disposition,
+        DeliverySemantics::not_delivered()
+    );
+    let launch = launch_error(AdapterError::timeout("launch completion did not arrive"));
+    assert_eq!(launch.disposition, DeliverySemantics::not_delivered());
 }
 
 struct SlowLaunch;
