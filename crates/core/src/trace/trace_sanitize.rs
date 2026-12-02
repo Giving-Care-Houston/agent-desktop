@@ -22,6 +22,11 @@ pub fn sanitize_trace_value(value: Value) -> Value {
     }
 }
 
+/// The one classifier that decides whether a trace key names a sensitive value.
+/// A key matches by whole word after it is split on case and separators, so
+/// `monkey`, `hotkey` and `key_code` stay readable. Two neighboring words also
+/// match as one, so `api_key`, `X-Api-Key` and `privateKey` match `apikey` and
+/// `privatekey` without a substring rule that would redact ordinary labels.
 fn is_sensitive_trace_key(key: &str) -> bool {
     const SENSITIVE_KEYS: &[&str] = &[
         "text",
@@ -35,7 +40,19 @@ fn is_sensitive_trace_key(key: &str) -> bool {
         "selector",
         "secret",
         "token",
+        "tokens",
         "password",
+        "passwd",
+        "authorization",
+        "cookie",
+        "cookies",
+        "credential",
+        "credentials",
+        "jwt",
+        "bearer",
+        "apikey",
+        "accesskey",
+        "privatekey",
         "title",
         "url",
         "help",
@@ -46,9 +63,13 @@ fn is_sensitive_trace_key(key: &str) -> bool {
         "body",
     ];
     const SENSITIVE_WHOLE_KEYS: &[&str] = &["actions", "key"];
+    let tokens = trace_key_tokens(key);
+    let joined_neighbors = tokens.windows(2).map(|pair| pair.concat());
     SENSITIVE_WHOLE_KEYS.contains(&key.to_ascii_lowercase().as_str())
-        || trace_key_tokens(key)
+        || tokens
             .iter()
+            .cloned()
+            .chain(joined_neighbors)
             .any(|part| SENSITIVE_KEYS.contains(&part.as_str()))
 }
 
