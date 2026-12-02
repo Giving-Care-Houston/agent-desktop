@@ -297,7 +297,12 @@ fn end_outside_the_server(home: &std::path::Path, id: &str) {
         .env_remove("AGENT_DESKTOP_SESSION")
         .output()
         .expect("end runs");
-    assert!(ended.status.success());
+    assert!(
+        ended.status.success(),
+        "session end failed: stdout={} stderr={}",
+        String::from_utf8_lossy(&ended.stdout),
+        String::from_utf8_lossy(&ended.stderr)
+    );
 }
 
 #[test]

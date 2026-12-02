@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use agent_desktop_core::Deadline;
 use x11rb::errors::ConnectError;
@@ -80,9 +81,89 @@ fn open_stream(
     }
 }
 
+const RESET_RETRY_ATTEMPTS: u32 = 4;
+const RESET_RETRY_PAUSE: Duration = Duration::from_millis(20);
+
+/// Whether the caller already gave up on this read, which shuts its registered
+/// sockets down and makes every further attempt pointless.
+fn is_cancelled() -> bool {
+    CURRENT.with_borrow(|current| {
+        current.as_ref().is_some_and(|state| {
+            state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .0
+        })
+    })
+}
+
+/// A handshake the display server reset: a server that has just dropped its
+/// last client reinitialises, closing the connections that arrive meanwhile.
+/// The next attempt reaches the reinitialised server.
+fn is_server_reset(error: &ConnectError) -> bool {
+    matches!(
+        error,
+        ConnectError::IoError(io)
+            if matches!(
+                io.kind(),
+                std::io::ErrorKind::ConnectionReset
+                    | std::io::ErrorKind::UnexpectedEof
+                    | std::io::ErrorKind::BrokenPipe
+            )
+    )
+}
+
+/// Waits `total` in short steps, stopping early when the caller cancels.
+fn pause_unless_cancelled(total: Duration) -> bool {
+    const STEP: Duration = Duration::from_millis(1);
+    let started = Instant::now();
+    loop {
+        if is_cancelled() {
+            return false;
+        }
+        let elapsed = started.elapsed();
+        if elapsed >= total {
+            return true;
+        }
+        thread::sleep(STEP.min(total - elapsed));
+    }
+}
+
+fn attempt_with_reset_retry<T>(
+    mut attempt: impl FnMut() -> Result<T, ConnectError>,
+    attempts: u32,
+    pause: Duration,
+) -> Result<T, ConnectError> {
+    let mut remaining = attempts.max(1);
+    loop {
+        let error = match attempt() {
+            Ok(value) => return Ok(value),
+            Err(error) => error,
+        };
+        remaining -= 1;
+        if remaining == 0
+            || !is_server_reset(&error)
+            || is_cancelled()
+            || !pause_unless_cancelled(pause)
+        {
+            return Err(error);
+        }
+    }
+}
+
 /// Registers the transport before the setup handshake, which can itself
-/// block when a listening display server never sends its setup reply.
+/// block when a listening display server never sends its setup reply. A
+/// handshake a resetting display server dropped is retried, because that
+/// server answers again once it is done reinitialising.
 pub(crate) fn connect(display: &str) -> Result<(RustConnection, usize), ConnectError> {
+    attempt_with_reset_retry(
+        || connect_once(display),
+        RESET_RETRY_ATTEMPTS,
+        RESET_RETRY_PAUSE,
+    )
+}
+
+fn connect_once(display: &str) -> Result<(RustConnection, usize), ConnectError> {
     let parsed = parse_display(Some(display))?;
     let screen = usize::from(parsed.screen);
     let mut last = None;
