@@ -155,21 +155,6 @@ pub(crate) fn portable_directory_owner_matches(
     ))
 }
 
-/// Whether the home directory belongs to this user. On Windows the profile
-/// directory comes from the operating system and is often owned by SYSTEM or
-/// Administrators, so its owner is not compared here; the state root below it
-/// is checked by the installed private-file operations.
-#[cfg(unix)]
-pub(crate) fn home_dir_owned_by_current_user(meta: &std::fs::Metadata) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    meta.uid() == unsafe { libc::getuid() }
-}
-
-#[cfg(not(unix))]
-pub(crate) fn home_dir_owned_by_current_user(_meta: &std::fs::Metadata) -> bool {
-    true
-}
-
 #[cfg(test)]
 #[path = "state_root_owner_tests.rs"]
 mod owner_tests;

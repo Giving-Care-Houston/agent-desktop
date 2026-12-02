@@ -68,7 +68,7 @@ pub fn gc(options: GcOptions) -> Result<GcReport, AppError> {
 /// The manifest read at listing time goes stale the moment `session end` runs,
 /// so a removal decision is only valid on a manifest read under the session's
 /// `refstore.lock`.
-pub(super) fn selects(manifest: &SessionManifest, options: &GcOptions) -> bool {
+fn selects(manifest: &SessionManifest, options: &GcOptions) -> bool {
     if options.ended_only && manifest.ended_at.is_none() {
         return false;
     }

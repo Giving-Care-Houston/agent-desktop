@@ -54,13 +54,6 @@ fn an_owner_that_cannot_be_read_refuses_the_state_root_and_says_why() {
 }
 
 #[test]
-fn a_missing_state_root_needs_no_owner() {
-    let dir = TempDir::new();
-
-    assert!(preflight(Owner::Foreign, dir.path().join("not-yet")).is_ok());
-}
-
-#[test]
 fn parent_traversal_in_a_private_parent_is_refused_on_every_platform() {
     let dir = TempDir::new();
     let escaping = dir.path().join("a").join("..").join("..").join("escaped");

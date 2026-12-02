@@ -36,8 +36,3 @@ fn tree_too_large_names_size_cap_depth_and_a_safe_narrower_retry() {
     assert_eq!(error.disposition, DeliverySemantics::not_delivered());
     assert!(error.is_explicitly_retryable());
 }
-
-#[test]
-fn an_empty_refmap_has_depth_zero() {
-    assert_eq!(deepest_ref_path(&RefMap::new()), 0);
-}

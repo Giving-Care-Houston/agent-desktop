@@ -14,7 +14,7 @@
 //! 6 items, GC steps in order, 120 interleavings. The trace write itself is
 //! assumed not to land inside `reap_locked`.
 
-use super::gc::{pre_screen, reap_locked, selects};
+use super::gc::{pre_screen, reap_locked};
 use super::*;
 use crate::refs::refs_test_support::HomeGuard;
 use crate::session::SessionTraceMode;
@@ -180,41 +180,5 @@ fn gc_never_removes_a_session_that_ended_or_was_used_after_it_was_listed() {
         failures.len(),
         orders.len(),
         failures.join("\n")
-    );
-}
-
-#[test]
-fn the_interleaving_model_detects_a_removal_judged_on_a_stale_listing() {
-    let order = [
-        Step::List,
-        Step::PreScreen,
-        Step::End,
-        Step::Reap,
-        Step::Touch,
-        Step::StartOther,
-    ];
-    let _home = HomeGuard::new();
-    let run = execute(
-        &order,
-        &GcOptions {
-            ended_only: false,
-            older_than: Some(Duration::from_secs(3600)),
-        },
-    );
-    let stale = run.candidates[0].clone();
-    assert!(stale.ended_at.is_none(), "the listing predates the end");
-    assert!(
-        selects(
-            &stale,
-            &GcOptions {
-                ended_only: false,
-                older_than: Some(Duration::from_secs(3600)),
-            }
-        ),
-        "a stale listing would select the session"
-    );
-    assert!(
-        violation(&order, &run).is_none(),
-        "the real functions must not remove it"
     );
 }

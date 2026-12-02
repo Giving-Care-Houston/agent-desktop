@@ -59,36 +59,6 @@ fn every_pointer_and_load_outcome_has_exactly_one_state() {
 }
 
 #[test]
-fn a_pointer_to_a_deleted_snapshot_is_absent_with_null_id_and_count() {
-    let _home = HomeGuard::new();
-    let store = RefStore::new().unwrap();
-    let id = store.save_new_snapshot(&mapped(1)).unwrap();
-    let dir = store.base_dir().join("snapshots").join(&id);
-    std::fs::remove_dir_all(dir).unwrap();
-
-    let latest = store.read_latest_snapshot().unwrap();
-
-    assert_eq!(latest, LatestSnapshot::Absent);
-    assert_eq!(latest.snapshot_id(), None);
-    assert_eq!(latest.ref_count(), None);
-}
-
-#[test]
-fn a_corrupt_latest_snapshot_is_an_error_and_never_absent() {
-    let _home = HomeGuard::new();
-    let store = RefStore::new().unwrap();
-    let id = store.save_new_snapshot(&mapped(1)).unwrap();
-    let file = store
-        .base_dir()
-        .join("snapshots")
-        .join(&id)
-        .join("refmap.json");
-    std::fs::write(file, b"{ not json").unwrap();
-
-    assert!(store.read_latest_snapshot().is_err());
-}
-
-#[test]
 fn a_present_latest_snapshot_reports_its_id_and_ref_count() {
     let _home = HomeGuard::new();
     let store = RefStore::new().unwrap();

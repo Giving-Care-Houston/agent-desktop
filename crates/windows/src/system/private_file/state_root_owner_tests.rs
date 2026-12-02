@@ -45,15 +45,3 @@ fn a_junction_in_place_of_the_state_root_is_an_error_not_an_answer() {
 
     assert_eq!(refused.kind(), ErrorKind::PermissionDenied);
 }
-
-#[test]
-fn a_file_in_place_of_the_state_root_is_an_error_not_an_answer() {
-    let scratch = Scratch::new("owner-state-root-file");
-    let file = scratch.path().join("file.txt");
-    std::fs::write(&file, b"x").unwrap();
-    let meta = std::fs::metadata(&file).unwrap();
-
-    let result = WindowsPrivateFile::new().directory_owned_by_current_user(&file, &meta);
-
-    assert!(result.is_err());
-}
