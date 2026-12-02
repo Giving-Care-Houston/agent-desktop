@@ -222,9 +222,12 @@ impl Server {
             Some(Value::Object(arguments)) => arguments.clone(),
             Some(_) => return Err(RpcError::new(-32602, "Tool arguments must be an object")),
         };
-        let globals = self.session.globals(&self.globals);
+        let globals = self.session.globals(tool, &self.globals);
         let result = call::call(tool, &arguments, &globals, &self.calls, id);
-        self.session.observe(tool, &result["structuredContent"]);
+        let replaced = self.session.observe(tool, &result["structuredContent"]);
+        if let (Some(id), Ok(exe)) = (replaced, std::env::current_exe()) {
+            bound_session::end_session(&exe, &id);
+        }
         Ok(result)
     }
 }

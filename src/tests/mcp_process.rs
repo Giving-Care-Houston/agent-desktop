@@ -286,3 +286,65 @@ fn closing_the_server_ends_the_session_it_adopted() {
         .expect("session listed");
     assert!(session["ended_at"].is_number(), "{session}");
 }
+
+fn session_ended_at(home: &std::path::Path, id: &str) -> bool {
+    let output = binary()
+        .args(["session", "list"])
+        .env("AGENT_DESKTOP_HOME", home)
+        .env_remove("AGENT_DESKTOP_SESSION")
+        .output()
+        .expect("list runs");
+    let listed: Value = serde_json::from_slice(&output.stdout).expect("envelope");
+    listed["data"]["sessions"]
+        .as_array()
+        .and_then(|sessions| sessions.iter().find(|s| s["session_id"] == json!(id)))
+        .is_some_and(|session| session["ended_at"].is_number())
+}
+
+fn end_outside_the_server(home: &std::path::Path, id: &str) {
+    let ended = binary()
+        .args(["session", "end", id])
+        .env("AGENT_DESKTOP_HOME", home)
+        .env_remove("AGENT_DESKTOP_SESSION")
+        .output()
+        .expect("end runs");
+    assert!(ended.status.success());
+}
+
+#[test]
+fn a_refusal_for_a_session_ended_outside_the_server_releases_it() {
+    let home = isolated_home("wedge-release");
+    let mut dialogue = Dialogue::open(&[], &home, None);
+    let first = started_id(&mut dialogue);
+    end_outside_the_server(&home, &first);
+    let refused = dialogue.tool("desktop_status", json!({}));
+    assert_eq!(refused["error"]["details"]["kind"], "session_ended");
+    let status = dialogue.tool("desktop_status", json!({}));
+    assert_eq!(status["ok"], true, "{status}");
+    assert_eq!(status["data"]["session_id"], Value::Null);
+    dialogue.close();
+}
+
+#[test]
+fn a_new_start_succeeds_right_after_the_adopted_session_ended_outside_the_server() {
+    let home = isolated_home("wedge-start");
+    let mut dialogue = Dialogue::open(&[], &home, None);
+    let first = started_id(&mut dialogue);
+    end_outside_the_server(&home, &first);
+    let second = started_id(&mut dialogue);
+    assert_eq!(dialogue.session_id(), json!(second));
+    dialogue.close();
+}
+
+#[test]
+fn a_second_start_ends_the_session_it_replaces() {
+    let home = isolated_home("replace");
+    let mut dialogue = Dialogue::open(&[], &home, None);
+    let first = started_id(&mut dialogue);
+    let second = started_id(&mut dialogue);
+    assert!(session_ended_at(&home, &first));
+    assert!(!session_ended_at(&home, &second));
+    assert_eq!(dialogue.session_id(), json!(second));
+    dialogue.close();
+    assert!(session_ended_at(&home, &second));
+}

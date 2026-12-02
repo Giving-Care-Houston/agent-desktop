@@ -23,14 +23,18 @@ pub(crate) enum Event<'a> {
     Ended(&'a str),
 }
 
-/// The only transition. A pinned server ignores every event. A start adopts its id, replacing any earlier
-/// one. An end releases the adopted id when it is that id; ending any other session changes nothing.
-pub(crate) fn next(binding: Binding, event: Event<'_>) -> Binding {
+/// The only transition, with the session it asks the server to end. A pinned server ignores every event. A
+/// start adopts its id; the session it replaces is returned so the server does not leave it running. An end,
+/// or a refusal naming an ended session, releases the adopted id when it is that id.
+pub(crate) fn next(binding: Binding, event: Event<'_>) -> (Binding, Option<String>) {
     match (binding, event) {
-        (Binding::Pinned, _) => Binding::Pinned,
-        (_, Event::Started(id)) => Binding::Adopted(id.to_owned()),
-        (Binding::Adopted(bound), Event::Ended(id)) if bound == id => Binding::Unbound,
-        (binding, Event::Ended(_)) => binding,
+        (Binding::Pinned, _) => (Binding::Pinned, None),
+        (Binding::Adopted(old), Event::Started(id)) if old != id => {
+            (Binding::Adopted(id.to_owned()), Some(old))
+        }
+        (_, Event::Started(id)) => (Binding::Adopted(id.to_owned()), None),
+        (Binding::Adopted(bound), Event::Ended(id)) if bound == id => (Binding::Unbound, None),
+        (binding, Event::Ended(_)) => (binding, None),
     }
 }
 
@@ -46,32 +50,41 @@ impl BoundSession {
         }))
     }
 
-    /// The global flags a call runs with: the server's own, then `--session` when it holds an adopted id.
-    pub(crate) fn globals(&self, base: &[String]) -> Vec<String> {
+    /// The global flags a call runs with: the server's own, then `--session` when it holds an adopted id. The
+    /// `session start`, `list` and `gc` tools name their targets themselves and never take it, so a dead
+    /// binding cannot block them.
+    pub(crate) fn globals(&self, tool: &Tool, base: &[String]) -> Vec<String> {
         let mut globals = base.to_vec();
-        if let Binding::Adopted(id) = &*self.lock() {
+        let names_own_target = tool.path.first().is_some_and(|head| head == "session")
+            && tool.path != ["session", "end"];
+        if let (false, Binding::Adopted(id)) = (names_own_target, &*self.lock()) {
             globals.push(format!("--session={id}"));
         }
         globals
     }
 
-    /// Feeds the transition from a finished call's envelope. A failed call or any other tool changes nothing.
-    pub(crate) fn observe(&self, tool: &Tool, envelope: &Value) {
-        if envelope["ok"] != Value::Bool(true) {
-            return;
-        }
-        let Some(id) = envelope["data"]["session_id"].as_str() else {
-            return;
-        };
-        let event = if tool.path == ["session", "start"] {
-            Event::Started(id)
-        } else if tool.path == ["session", "end"] {
+    /// Feeds the transition from a finished call's envelope and returns the session a new start replaced, which the
+    /// caller ends with `end_session`. A failed call changes nothing, except a refusal that names an ended session, which releases it.
+    pub(crate) fn observe(&self, tool: &Tool, envelope: &Value) -> Option<String> {
+        let event = if envelope["ok"] == Value::Bool(true) {
+            let id = envelope["data"]["session_id"].as_str()?;
+            if tool.path == ["session", "start"] {
+                Event::Started(id)
+            } else if tool.path == ["session", "end"] {
+                Event::Ended(id)
+            } else {
+                return None;
+            }
+        } else if envelope["error"]["details"]["kind"] == "session_ended" {
+            let id = envelope["error"]["details"]["session_id"].as_str()?;
             Event::Ended(id)
         } else {
-            return;
+            return None;
         };
         let mut binding = self.lock();
-        *binding = next(std::mem::replace(&mut *binding, Binding::Unbound), event);
+        let (updated, replaced) = next(std::mem::replace(&mut *binding, Binding::Unbound), event);
+        *binding = updated;
+        replaced
     }
 
     /// Ends the adopted session, so its cursor overlay renderer stops with the server instead of outliving it.
@@ -79,19 +92,23 @@ impl BoundSession {
         let Binding::Adopted(id) = self.lock().clone() else {
             return;
         };
-        let ended = Command::new(exe)
-            .args(["session", "end", &id])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-        if !ended.is_ok_and(|status| status.success()) {
-            eprintln!("agent-desktop mcp: could not end session {id} at shutdown");
-        }
+        end_session(exe, &id);
     }
 
     fn lock(&self) -> MutexGuard<'_, Binding> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+pub(crate) fn end_session(exe: &Path, id: &str) {
+    let ended = Command::new(exe)
+        .args(["session", "end", id])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    if !ended.is_ok_and(|status| status.success()) {
+        eprintln!("agent-desktop mcp: could not end session {id}");
     }
 }
 
