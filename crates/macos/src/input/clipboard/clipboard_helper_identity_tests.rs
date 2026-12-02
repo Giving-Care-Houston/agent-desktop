@@ -174,9 +174,9 @@ fn helper_identity_accepts_an_admin_group_writable_ancestor_and_rejects_a_staff_
             "a group-writable directory of group {inherited_group} must not be trusted"
         );
     }
-    if std::os::unix::fs::chown(&prefix, None, Some(80)).is_ok() {
-        HelperIdentity::read(helper.clone()).unwrap();
-    }
+    std::os::unix::fs::chown(&prefix, None, Some(80))
+        .expect("this test needs the account to be in group admin (macOS dev accounts and GitHub macOS runners are)");
+    HelperIdentity::read(helper.clone()).unwrap();
     std::fs::remove_file(helper).unwrap();
     std::fs::remove_dir(prefix).unwrap();
     std::fs::remove_dir(root).unwrap();

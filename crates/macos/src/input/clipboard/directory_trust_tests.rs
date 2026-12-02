@@ -29,10 +29,9 @@ fn every_owner_group_and_mode_matches_the_trust_rule() {
                 if group_write && !sticky && group != ADMIN_GROUP {
                     assert!(!verdict, "group {group} write is not trusted: {mode:o}");
                 }
-                if owner != OTHER_USER
-                    && !(world && !sticky)
-                    && !(group_write && !sticky && group != ADMIN_GROUP)
-                {
+                let untrusted_world = world && !sticky;
+                let untrusted_group = group_write && !sticky && group != ADMIN_GROUP;
+                if owner != OTHER_USER && !untrusted_world && !untrusted_group {
                     assert!(
                         verdict,
                         "owner {owner} group {group} mode {mode:o} must be trusted"
