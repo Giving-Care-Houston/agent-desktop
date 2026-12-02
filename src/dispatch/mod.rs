@@ -48,9 +48,18 @@ pub(crate) fn dispatch(
     let read_only = !cmd.is_mutating();
     let stdin = crate::cli_args::stdin::input(&mut cmd).is_some();
     let result = dispatch_command(cmd, adapter, permission_report, context)
-        .map_err(|error| explain_failure(adapter, error))
-        .map_err(|error| disposition::settle_unknown_delivery(error, read_only));
+        .map_err(|error| settle_then_explain(adapter, error, read_only));
     crate::cli_args::stdin::redact_result(result, stdin)
+}
+
+fn settle_then_explain(
+    adapter: &dyn PlatformAdapter,
+    error: AppError,
+    read_only: bool,
+) -> AppError {
+    let settled = disposition::settle_unknown_delivery(error, read_only);
+    let explained = explain_failure(adapter, settled);
+    disposition::settle_unknown_delivery(explained, read_only)
 }
 
 fn explain_failure(adapter: &dyn PlatformAdapter, error: AppError) -> AppError {
