@@ -95,9 +95,6 @@ mod imp {
     ) -> Result<Option<Rect>, AdapterError> {
         validate_size(width, height)?;
         prepare(el, deadline)?;
-        let before = crate::tree::element_bounds::read_bounds_with_deadline(el, deadline)
-            .ok()
-            .flatten();
         let size = CGSize::new(width, height);
         let ax_value =
             unsafe { AXValueCreate(kAXValueTypeCGSize, &size as *const _ as *const c_void) };
@@ -122,7 +119,6 @@ mod imp {
                 width,
                 height,
             },
-            before,
             deadline,
         )
     }
@@ -135,9 +131,6 @@ mod imp {
     ) -> Result<Option<Rect>, AdapterError> {
         validate_position(x, y)?;
         prepare(el, deadline)?;
-        let before = crate::tree::element_bounds::read_bounds_with_deadline(el, deadline)
-            .ok()
-            .flatten();
         let point = CGPoint::new(x, y);
         let ax_value =
             unsafe { AXValueCreate(kAXValueTypeCGPoint, &point as *const _ as *const c_void) };
@@ -164,7 +157,6 @@ mod imp {
                 width: 0.0,
                 height: 0.0,
             },
-            before,
             deadline,
         )
     }

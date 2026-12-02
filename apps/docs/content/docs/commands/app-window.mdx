@@ -351,7 +351,7 @@ agent-desktop move-window --x=X --y=Y [--app NAME] [--window-id ID]
 
 The result has the same shape as [`resize-window`](#resize-window), with step label `window_move`, request fields `x` and `y`, and `details.verification_scope: "window_position"`. Errors and platform limits are the same as `resize-window`.
 
-On macOS, a window cannot pass the edge of its display or the menu bar. When the system stops the window short of the requested position and it stays there, the move returns `delivered_unverified` with `details.position_held: true` and the position it reached in `details.observed_position`. `resize-window` reports a held size the same way, with `details.size_held` and `details.observed_size`.
+On macOS, a window cannot pass the edge of its display or the menu bar. When the system stops the window short of the requested position and it stays there, the move returns `delivered_unverified` with `details.position_held: true` and the position it reached in `details.observed_position`. A window already at that edge, asked to go past it, reports the position it never left the same way. `resize-window` reports a held size the same way, with `details.size_held` and `details.observed_size`, including a window already at its size limit. The hold is reported once a live reading stays put, so a request the system refuses at the window's current geometry returns this report instead of `TIMEOUT`.
 
 ## minimize
 

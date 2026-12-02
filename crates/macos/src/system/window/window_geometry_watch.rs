@@ -42,23 +42,23 @@ impl GeometryAxis {
 
 /// Tells a window that reached the requested geometry from one the system held
 /// at another. A window cannot pass the edge of its display or its own size
-/// limits, so a geometry that changed from `before`, differs from the request
-/// and stops moving is the effect that landed, not a failed write.
+/// limits, so a geometry that differs from the request and holds still for
+/// `SETTLED_READS` is the effect that landed, not a write still in flight. The
+/// first reads after the write can still show the frame the window started at,
+/// so one read is never enough, and a clamp back to that frame is still a clamp.
 #[derive(Clone)]
 pub(crate) struct GeometryWatch {
     axis: GeometryAxis,
     expected: Rect,
-    before: Option<Rect>,
     anchor: Option<(f64, f64)>,
     unchanged_reads: u32,
 }
 
 impl GeometryWatch {
-    pub(crate) fn new(axis: GeometryAxis, expected: Rect, before: Option<Rect>) -> Self {
+    pub(crate) fn new(axis: GeometryAxis, expected: Rect) -> Self {
         Self {
             axis,
             expected,
-            before,
             anchor: None,
             unchanged_reads: 0,
         }
@@ -79,10 +79,7 @@ impl GeometryWatch {
             self.anchor = Some(pair);
             self.unchanged_reads = 0;
         }
-        let moved = self
-            .before
-            .is_some_and(|before| !self.axis.close(actual, before));
-        if moved && self.unchanged_reads >= SETTLED_READS {
+        if self.unchanged_reads >= SETTLED_READS {
             GeometryVerdict::Clamped(actual)
         } else {
             GeometryVerdict::Pending

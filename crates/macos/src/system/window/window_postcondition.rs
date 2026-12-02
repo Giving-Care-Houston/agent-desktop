@@ -8,10 +8,9 @@ pub(crate) fn wait_for_geometry(
     element: &crate::tree::AXElement,
     axis: GeometryAxis,
     expected: Rect,
-    before: Option<Rect>,
     deadline: Deadline,
 ) -> Result<Option<Rect>, AdapterError> {
-    let mut watch = GeometryWatch::new(axis, expected, before);
+    let mut watch = GeometryWatch::new(axis, expected);
     let mut clamped = None;
     wait_until(deadline, || {
         let bounds = crate::tree::element_bounds::read_bounds_with_deadline(element, deadline)?;
