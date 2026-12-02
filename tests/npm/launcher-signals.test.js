@@ -31,12 +31,13 @@ const RECORDING_NATIVE = [
   'const fs = require("node:fs");',
   'const log = process.env.LOG_PATH;',
   'const stopAfter = Number(process.env.STOP_AFTER || 1);',
+  'const delay = Number(process.env.DELAY_MS || 0);',
   'let seen = 0;',
-  'for (const name of ["SIGINT", "SIGTERM"]) {',
+  'for (const name of ["SIGHUP", "SIGINT", "SIGQUIT", "SIGTERM"]) {',
   '  process.on(name, () => {',
   '    fs.appendFileSync(log, name + "\\n");',
   '    seen += 1;',
-  '    if (seen >= stopAfter) process.exit(Number(process.env.EXIT_CODE || 0));',
+  '    if (seen >= stopAfter) setTimeout(() => process.exit(Number(process.env.EXIT_CODE || 0)), delay);',
   '  });',
   '}',
   'fs.writeFileSync(process.env.READY_PATH + ".tmp", String(process.pid));',
@@ -79,7 +80,7 @@ function cleanup(setup, started) {
   rmSync(setup.root, { recursive: true, force: true });
 }
 
-for (const signal of ['SIGTERM', 'SIGINT']) {
+for (const signal of ['SIGHUP', 'SIGINT', 'SIGQUIT', 'SIGTERM']) {
   test(`${signal} to the launcher reaches the native child, mirrors its exit code and leaves no orphan`, {
     skip: process.platform === 'win32',
     timeout: PROCESS_TIMEOUT_MS,
@@ -100,6 +101,26 @@ for (const signal of ['SIGTERM', 'SIGINT']) {
     }
   });
 }
+
+test('SIGHUP to the launcher reaches the child and leaves no orphan behind', {
+  skip: process.platform === 'win32',
+  timeout: PROCESS_TIMEOUT_MS,
+}, async () => {
+  const setup = install(RECORDING_NATIVE);
+  let started;
+  try {
+    started = await startLauncher(setup, { EXIT_CODE: '7', DELAY_MS: '400' });
+    const exited = once(started.launcher, 'exit');
+    started.launcher.kill('SIGHUP');
+    const [code, killedBy] = await exited;
+    assert.equal(readFileSync(started.log, 'utf8'), 'SIGHUP\n');
+    assert.equal(code, 7);
+    assert.equal(killedBy, null);
+    assert.ok(isGone(started.nativePid), 'the launcher outlived the child instead of orphaning it');
+  } finally {
+    cleanup(setup, started);
+  }
+});
 
 test('a second signal is forwarded too and the launcher stays until the child exits', {
   skip: process.platform === 'win32',

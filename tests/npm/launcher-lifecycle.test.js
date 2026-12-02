@@ -106,6 +106,6 @@ test('the states follow the lifecycle: spawned, running, signal forwarded, exite
   assert.equal(transition(STATE.STOPPING, { type: 'exit', code: 0, signal: null }).state, STATE.DONE);
 });
 
-test('the launcher forwards exactly SIGINT and SIGTERM', () => {
-  assert.deepEqual(FORWARDED_SIGNALS, ['SIGINT', 'SIGTERM']);
+test('the launcher forwards every catchable terminating POSIX signal', () => {
+  assert.deepEqual(FORWARDED_SIGNALS, ['SIGHUP', 'SIGINT', 'SIGQUIT', 'SIGTERM']);
 });

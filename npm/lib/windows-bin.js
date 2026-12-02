@@ -7,20 +7,39 @@ const SKIPPED_READ_CODES = new Set(['ENOENT', 'EISDIR']);
 /**
  * One contract for every shim npm writes beside a global or local install.
  * Each shim finds the native binary from its own location at run time: `%~dp0`
- * in .cmd, `$PSScriptRoot` in .ps1 and the directory of `$0` in the sh shim
- * that Git Bash, MSYS2 and Cygwin run. No shim holds an absolute install path,
- * so a moved install, a Volta staging directory or a non-ASCII profile path
- * cannot break it, and every shim stays plain ASCII for cmd.exe's OEM code
- * page and Windows PowerShell 5.1's ANSI reader.
+ * in .cmd, `$basedir` in .ps1 and in the sh shim that Git Bash, MSYS2 and
+ * Cygwin run. No shim holds an absolute install path, so a moved install, a
+ * Volta staging directory or a non-ASCII profile path cannot break it, and
+ * every shim stays plain ASCII for cmd.exe's OEM code page and Windows
+ * PowerShell 5.1's ANSI reader.
+ *
+ * Each shim also keeps the call shape npm's `read-cmd-shim` recognises, because
+ * `bin-links` reads every existing shim before relinking and turns a shim it
+ * cannot parse into `ENOTASHIM`, which the installer reports as `EEXIST` and
+ * never repairs: `"%~dp0\<target>" %*`, `"$basedir/<target>" $args` and
+ * `"$basedir/<target>" "$@"`. `%~dp0` already ends in a separator, so the
+ * literal `\` read-cmd-shim requires yields a doubled separator that Windows
+ * collapses, the same shape npm's own cmd-shim writes.
  */
 const SHIMS = [
   {
     name: 'agent-desktop.cmd',
-    render: (target) => `@echo off\r\n"%~dp0${target.replace(/\//g, '\\')}" %*\r\nexit /b %errorlevel%\r\n`,
+    render: (target) => [
+      '@echo off',
+      `"%~dp0\\${target.replace(/\//g, '\\')}" %*`,
+      'exit /b %errorlevel%',
+      '',
+    ].join('\r\n'),
   },
   {
     name: 'agent-desktop.ps1',
-    render: (target) => `& (Join-Path $PSScriptRoot '${target.replace(/\//g, '\\')}') @args\r\nexit $LASTEXITCODE\r\n`,
+    render: (target) => [
+      '#!/usr/bin/env pwsh',
+      '$basedir=$PSScriptRoot',
+      `& "$basedir/${target}" $args`,
+      'exit $LASTEXITCODE',
+      '',
+    ].join('\r\n'),
   },
   {
     name: 'agent-desktop',

@@ -43,7 +43,10 @@ function noteLauncherOnce() {
  * Safety: the launcher finishes only after the child exits or fails to spawn,
  * so it never leaves an orphan; it finishes at most once; it mirrors the
  * child's exit code or signal; it forwards every signal it gets while the
- * child may be alive and none after done.
+ * child may be alive and none after done. `FORWARDED_SIGNALS` is every
+ * terminating signal Node can catch on POSIX; the launcher registers none of
+ * them on Windows, where Node has no such signal events and the platform
+ * terminates the child through job objects instead.
  */
 const STATE = {
   STARTING: 'starting',
@@ -52,7 +55,7 @@ const STATE = {
   STOPPING: 'stopping',
   DONE: 'done',
 };
-const FORWARDED_SIGNALS = ['SIGINT', 'SIGTERM'];
+const FORWARDED_SIGNALS = ['SIGHUP', 'SIGINT', 'SIGQUIT', 'SIGTERM'];
 const SPAWNED_STATE = {
   [STATE.STARTING]: STATE.RUNNING,
   [STATE.STARTING_SIGNALED]: STATE.STOPPING,
