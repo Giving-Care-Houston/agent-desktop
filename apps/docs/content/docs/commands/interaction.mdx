@@ -284,7 +284,7 @@ On a tab, `VALUE` is the tab's name. The match is on display text, so a position
 
 If the control already shows the value, nothing is delivered. A combo box whose accessible name is its current value gets a new identity when the value changes, so the old ref returns `STALE_REF` afterward: find the control again before the next action.
 
-Platform limits: on macOS, `select` through a menu needs `--headed`, and a menu that another control opened must be dismissed first. On Linux, a Qt combo refuses headless with `details.kind: pointer_required`, and a GTK4 list refuses with `selection_index_unproven` unless it presents exactly the selectable rows it counts, in which case the write reports `delivered_unverified`. See the platform pages.
+Platform limits: on macOS, `select` through a menu needs `--headed`, and a menu that another control opened must be dismissed first. On Linux, a Qt combo refuses headless with `details.kind: pointer_required`, and a GTK4 list refuses with `selection_index_unproven`. See the platform pages.
 
 ## toggle
 

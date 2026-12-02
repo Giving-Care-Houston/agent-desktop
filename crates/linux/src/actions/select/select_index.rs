@@ -1,6 +1,4 @@
 use agent_desktop_core::{AdapterError, DeliverySemantics, ErrorCode};
-use futures_util::stream::{self, StreamExt};
-use zbus::Connection;
 
 use crate::actions::context::Target;
 use crate::actions::write::mutation::{Fault, WriteKind, WriteReply, fault_of};
@@ -8,11 +6,10 @@ use crate::actions::write::write_call::{Call, invoke};
 use crate::system::{ACCESSIBLE_INTERFACE, within};
 use crate::tree::properties::toolkit_trust::{ToolkitKind, is_gecko, kind};
 use crate::tree::vocabulary::role_numbers::TABLE_CELL;
-use crate::tree::vocabulary::state_bits::{SELECTABLE, StateBits, TRANSIENT};
-use crate::tree::{AtspiElement, ChildAddress, list_children};
+use crate::tree::vocabulary::state_bits::TRANSIENT;
+use crate::tree::{AtspiElement, list_children};
 
 const TABLE_INTERFACE: &str = "org.a11y.atspi.Table";
-const ITEMS_IN_FLIGHT: usize = 32;
 pub(in crate::actions) const UNPROVEN_INDEX_KIND: &str = "selection_index_unproven";
 
 fn supports_indices(toolkit: &crate::system::process::toolkit_id::ToolkitId) -> bool {
@@ -26,8 +23,8 @@ fn supports_indices(toolkit: &crate::system::process::toolkit_id::ToolkitId) -> 
 pub(crate) trait IndexLookup {
     fn accessible_indices(&self) -> bool;
 
-    /// Whether the container counts exactly the children it presents as its
-    /// items, which is what makes its selection indices its child indices.
+    /// Whether the container answers for exactly the children it presents,
+    /// which is the count an open popup's list gives.
     fn counted_indices(&self) -> Result<bool, AdapterError>;
     fn index(&self, item: &AtspiElement) -> Result<i32, AdapterError>;
     fn child(&self, index: i32) -> Result<(String, String), AdapterError>;
@@ -76,35 +73,6 @@ impl Target<'_> {
             }
         })
     }
-
-    /// The container's answers about the children it presents and the indices
-    /// its `Selection` accepts.
-    fn counted_list(&self) -> Result<CountedList, AdapterError> {
-        let connection = self.bus.get(self.deadline)?;
-        let element = self.element;
-        let children = within(self.deadline, async {
-            list_children(connection.inner(), element).await
-        })?;
-        let presented = children.len();
-        let mut counted = CountedList {
-            presented,
-            answered_last: false,
-            refused_past: false,
-            foreign: None,
-        };
-        let Some(count) = i32::try_from(presented).ok().filter(|count| *count > 0) else {
-            return Ok(counted);
-        };
-        counted.answered_last = self.native_child_exists(count - 1)?;
-        counted.refused_past = !self.native_child_exists(count)?;
-        if !counted.answered_last || !counted.refused_past {
-            return Ok(counted);
-        }
-        counted.foreign = within(self.deadline, async {
-            Ok(first_foreign_child(connection.inner(), element, &children).await)
-        })?;
-        Ok(counted)
-    }
 }
 
 impl IndexLookup for Target<'_> {
@@ -142,7 +110,18 @@ impl IndexLookup for Target<'_> {
     }
 
     fn counted_indices(&self) -> Result<bool, AdapterError> {
-        Ok(self.counted_list()?.proves_same_list())
+        let connection = self.bus.get(self.deadline)?;
+        let element = self.element;
+        let presented = within(self.deadline, async {
+            list_children(connection.inner(), element).await
+        })?
+        .len();
+        match i32::try_from(presented) {
+            Ok(count) if count > 0 => {
+                Ok(self.native_child_exists(count - 1)? && !self.native_child_exists(count)?)
+            }
+            _ => Ok(false),
+        }
     }
 
     fn index(&self, item: &AtspiElement) -> Result<i32, AdapterError> {
@@ -196,127 +175,17 @@ pub(crate) fn write(
     lookup.select(resolve(lookup, item)?)
 }
 
-/// Whether the state words the container's child reported declare that it can
-/// be selected, which is the AT-SPI state a toolkit sets on the objects its
-/// `Selection` counts.
-fn selectable(words: &[u32]) -> bool {
-    StateBits::new(words).has(SELECTABLE)
-}
-
-/// Whether the presented child declares, in the AT-SPI state a toolkit sets on
-/// the objects its `Selection` counts, that the container can select it.
-async fn selection_item(
-    connection: &Connection,
-    container: &AtspiElement,
-    child: &ChildAddress,
-) -> bool {
-    let node = AtspiElement::new(child.0.clone(), child.1.clone(), container.pid());
-    let reply = connection
-        .call_method(
-            Some(node.bus_name()),
-            node.path(),
-            Some(ACCESSIBLE_INTERFACE),
-            "GetState",
-            &(),
-        )
-        .await;
-    reply.is_ok_and(|reply| {
-        reply
-            .body()
-            .deserialize::<Vec<u32>>()
-            .is_ok_and(|words| selectable(words.as_slice()))
-    })
-}
-
-/// The position of the first presented child that does not declare that it can
-/// be selected, read until one is found. A child that cannot be selected is not
-/// one of the items the container's `Selection` counts, so the presented child
-/// list and the selection index space are not the same list.
-async fn first_foreign_child(
-    connection: &Connection,
-    container: &AtspiElement,
-    children: &[ChildAddress],
-) -> Option<usize> {
-    let mut reads = stream::iter(
-        children
-            .iter()
-            .enumerate()
-            .map(|(index, child)| async move {
-                (index, selection_item(connection, container, child).await)
-            }),
-    )
-    .buffered(ITEMS_IN_FLIGHT);
-    while let Some((index, item)) = reads.next().await {
-        if !item {
-            return Some(index);
-        }
-    }
-    None
-}
-
 fn unproven() -> AdapterError {
     AdapterError::new(
         ErrorCode::ActionNotSupported,
         "The container's selection indices cannot be mapped to accessible rows safely",
     )
     .with_suggestion(format!(
-        "The container does not present one selectable row for every row it counts, as a virtualized list or one with headers and hidden rows does, so a headless select cannot establish a safe index mapping and refreshing or retrying it does not help. {} The result is checked against the row's selected state.",
+        "A headless select cannot establish a safe index mapping, so refreshing or retrying it does not help. {} The result is checked against the row's selected state.",
         agent_desktop_core::headed_mode_suggestion("moves the pointer to click the row on X11")
     ))
     .with_details(serde_json::json!({ "kind": UNPROVEN_INDEX_KIND, "retryable": false }))
     .with_disposition(DeliverySemantics::not_delivered())
-}
-
-/// What the container answered about the children it presents and the indices
-/// its `Selection` accepts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct CountedList {
-    presented: usize,
-    answered_last: bool,
-    refused_past: bool,
-    foreign: Option<usize>,
-}
-
-impl CountedList {
-    /// Whether the container's `Selection` counts exactly the items it
-    /// presents. The two answers about the last index and the one past it bound
-    /// the count only: a container that presents a header and hides a row
-    /// answers for the same number of indices as the children it presents, yet
-    /// every index past the header names another item. So the entries counted
-    /// are proven to be items too, by asking each presented child whether it can
-    /// be selected.
-    pub(crate) fn proves_same_list(self) -> bool {
-        self.presented > 0 && self.answered_last && self.refused_past && self.foreign.is_none()
-    }
-}
-
-/// How far the index of a row in its container is trusted. `Verified` means
-/// the toolkit's accessible children and its `Selection` indices are the same
-/// list. `Counted` means the toolkit gives no such guarantee, but the container
-/// was read to count exactly the children it presents and to present only
-/// selectable items, so index `i` names the same item in both lists. `Unproven`
-/// means neither held, as in a virtualized list that presents only some rows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum IndexProof {
-    Unproven,
-    Counted,
-    Verified,
-}
-
-impl IndexProof {
-    pub(crate) fn of(
-        accessible: bool,
-        counted: impl FnOnce() -> Result<bool, AdapterError>,
-    ) -> Result<Self, AdapterError> {
-        if accessible {
-            return Ok(Self::Verified);
-        }
-        Ok(if counted()? {
-            Self::Counted
-        } else {
-            Self::Unproven
-        })
-    }
 }
 
 /// The index of `item` for a write that also clears the selection: only a
@@ -328,20 +197,22 @@ pub(crate) fn resolve(lookup: &impl IndexLookup, item: &AtspiElement) -> Result<
     revalidated(lookup, item)
 }
 
-/// The index of `item` in a list whose items are counted. On GTK 4 the
-/// accessible children of a list are the widgets it presents, while
-/// `SelectChild` indexes every item widget it holds, so the two index spaces
-/// are the same exactly when the container counts what it presents and every
-/// presented child is one of its items. A count alone proves neither: a header
-/// the container presents and a row it hides leave the two counts equal while
-/// moving every index after the header. A list that fails either read is
-/// refused, and the refusal is what a headed request turns into a click.
+/// The index of `item` in the list of an open popup, whose commit is checked
+/// against the value the control shows afterwards. On GTK 4 the accessible
+/// children of a list view are the item widgets it presents, while
+/// `SelectChild` indexes all of its item widgets, so the two index spaces are
+/// the same exactly when no item widget goes unpresented. That holds when the
+/// call about the last presented child is answered and the call about the
+/// index past it is refused: the widget count is then the presented count.
+/// The proof belongs to popup lists only. A general container can present a
+/// header and hide a row, leaving both counts equal while every index past
+/// the header names another item (probe L41-12), so a select on one needs the
+/// toolkit's own index promise.
 pub(crate) fn resolve_counted(
     lookup: &impl IndexLookup,
     item: &AtspiElement,
 ) -> Result<i32, AdapterError> {
-    let proof = IndexProof::of(lookup.accessible_indices(), || lookup.counted_indices())?;
-    if proof == IndexProof::Unproven {
+    if !lookup.accessible_indices() && !lookup.counted_indices()? {
         return Err(unproven());
     }
     revalidated(lookup, item)

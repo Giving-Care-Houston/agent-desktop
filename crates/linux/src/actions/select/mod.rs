@@ -221,7 +221,7 @@ fn select_through(
             effects: &[],
             mechanism: StepMechanism::SemanticApi,
             run: Box::new(move || {
-                let reply = super::select::select_index::write_counted(holder, verified_node);
+                let reply = super::select::select_index::write(holder, verified_node);
                 deliver(reply)
                     .map(select_verify::state_write_is_unproven)
                     .and_then(unchanged_is_ignored)
