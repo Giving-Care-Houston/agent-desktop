@@ -6,9 +6,10 @@ use agent_desktop_core::{
     system::launch_result::LaunchResult,
 };
 
-use super::super::process_table::{ProcessRow, process_snapshot};
 use super::super::launch_path::{image_file_name, resolve_executable};
 use super::super::process_identity;
+use super::super::process_table::{ProcessRow, process_snapshot};
+use super::launch_roots::{same_image_roots, started_ms_of};
 
 pub(super) fn prepare(
     id: &str,
@@ -16,7 +17,7 @@ pub(super) fn prepare(
     deadline: Deadline,
     lease: &InteractionLease,
 ) -> Result<(PathBuf, Option<LaunchResult>), AdapterError> {
-    let matches = matching_processes(image_file_name(id))?;
+    let matches = same_image_roots(matching_processes(image_file_name(id))?, started_ms_of);
     if !options.attach_if_running {
         if !matches.is_empty() {
             let pids: Vec<ProcessId> = matches.iter().map(|row| row.pid).collect();
@@ -29,6 +30,11 @@ pub(super) fn prepare(
     if !options.args.is_empty() {
         return Ok((executable, None));
     }
+    let windowed = if matches.is_empty() {
+        None
+    } else {
+        super::launch_watch::windowed_pids(deadline)
+    };
     let mut exact_matches = Vec::new();
     for row in matches {
         let Some(process) = ProcessPin::open(row.pid) else {
@@ -48,19 +54,27 @@ pub(super) fn prepare(
             exact_matches.push((row, identity, process));
         }
     }
-    match attach_plan(exact_matches.len()) {
+    let owns_window: Vec<bool> = exact_matches
+        .iter()
+        .map(|(row, _, _)| {
+            windowed
+                .as_ref()
+                .is_none_or(|pids| pids.contains(&row.pid.get()))
+        })
+        .collect();
+    match attach_plan(&owns_window) {
         AttachPlan::Ambiguous => {
             let rows = exact_matches
                 .iter()
-                .map(|(row, _, _)| row.clone())
+                .zip(&owns_window)
+                .filter(|(_, owns)| **owns)
+                .map(|((row, _, _), _)| row.clone())
                 .collect::<Vec<_>>();
             return Err(super::ambiguous_apps(&rows));
         }
         AttachPlan::Spawn => {}
-        AttachPlan::Attach => {
-            let Some((row, identity, _process)) = exact_matches.pop() else {
-                return Ok((executable, None));
-            };
+        AttachPlan::Attach(index) => {
+            let (row, identity, _process) = exact_matches.swap_remove(index);
             let token = identity.token();
             let target = super::launch_watch::Target {
                 pid: row.pid,
@@ -132,20 +146,30 @@ pub(super) fn activation_outcome(
 /// What a launch without arguments does about the running instances of its
 /// program. A launch that carries arguments never gets here: attaching would
 /// drop them, so it always spawns and the program forwards them the way the
-/// system does, however many instances run. Several instances make only a bare
+/// system does, however many instances run. Only an instance that shows a
+/// window can be attached to: a program that runs without one, such as an
+/// application kept in the tray, is spawned again so that it can bring its
+/// window forward itself. Several instances with a window make only a bare
 /// attach ambiguous, because only a bare attach has to choose one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum AttachPlan {
     Spawn,
-    Attach,
+    Attach(usize),
     Ambiguous,
 }
 
-pub(super) fn attach_plan(instances: usize) -> AttachPlan {
-    match instances {
-        0 => AttachPlan::Spawn,
-        1 => AttachPlan::Attach,
-        _ => AttachPlan::Ambiguous,
+/// `owns_window` holds one entry per running instance: whether it owns an
+/// agent-facing window.
+pub(super) fn attach_plan(owns_window: &[bool]) -> AttachPlan {
+    let mut windowed = owns_window
+        .iter()
+        .enumerate()
+        .filter(|(_, owns)| **owns)
+        .map(|(index, _)| index);
+    match (windowed.next(), windowed.next()) {
+        (None, _) => AttachPlan::Spawn,
+        (Some(index), None) => AttachPlan::Attach(index),
+        (Some(_), Some(_)) => AttachPlan::Ambiguous,
     }
 }
 

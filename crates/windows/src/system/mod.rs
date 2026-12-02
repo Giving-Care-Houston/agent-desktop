@@ -5,6 +5,7 @@ pub(crate) mod close;
 #[cfg(target_os = "windows")]
 pub(crate) mod close_dispatch;
 pub(crate) mod close_outcome;
+pub(crate) mod close_wait;
 pub(crate) mod cursor_overlay;
 pub(crate) mod display;
 pub(crate) mod escape_popup;
@@ -12,6 +13,7 @@ pub(crate) mod escape_popup;
 pub(crate) mod interaction_lease;
 pub(crate) mod key_dispatch;
 pub(crate) mod launch;
+mod launch_app_paths;
 mod launch_path;
 pub(crate) mod lifecycle_envelope_parity;
 #[cfg(all(test, target_os = "windows"))]

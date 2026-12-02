@@ -12,13 +12,13 @@ use std::time::Duration;
 use self::launch_attach::matching_processes;
 use self::launch_attach::prepare;
 use self::launch_watch::{Origin, Resident, Seen, Sighting, Target, Watch, observe_window};
-use super::process_table::ProcessRow;
 use super::launch_path::{
     child_environment_block, image_file_name, launch_identifier, validate_launch_options,
 };
 #[cfg(target_os = "windows")]
 use super::launch_path::{to_wide, to_wide_str};
 use super::process_identity;
+use super::process_table::ProcessRow;
 #[cfg(target_os = "windows")]
 use super::runtime::hresult::win32_last_error;
 
@@ -50,13 +50,13 @@ pub(crate) fn launch_app_impl(
     lease: InteractionLease,
 ) -> Result<LaunchResult, AdapterError> {
     let parent_deadline = lease.deadline();
+    if let Some(app_id) = launch_packaged::packaged_app_id(id) {
+        let deadline = launch_deadline(parent_deadline, options);
+        return launch_packaged::launch_packaged(&app_id, options, deadline, lease);
+    }
     let id = &launch_identifier(id).map_err(before_launch)?;
     validate_launch_options(options).map_err(before_launch)?;
-    let deadline = if options.timeout_ms == 0 {
-        parent_deadline
-    } else {
-        parent_deadline.capped(Duration::from_millis(options.timeout_ms))
-    };
+    let deadline = launch_deadline(parent_deadline, options);
     deadline.ensure_remaining().map_err(before_launch)?;
     let (executable, attached) = prepare(id, options, deadline, &lease).map_err(before_launch)?;
     if let Some(attached) = attached {
@@ -76,6 +76,14 @@ pub(crate) fn launch_app_impl(
     let sighting = observe_window(&target, options, deadline)?;
     drop(lease);
     Ok(spawned_result(id, pid, token, sighting))
+}
+
+fn launch_deadline(parent: Deadline, options: &LaunchOptions) -> Deadline {
+    if options.timeout_ms == 0 {
+        parent
+    } else {
+        parent.capped(Duration::from_millis(options.timeout_ms))
+    }
 }
 
 const FINISHED_WITHOUT_WINDOW: &str = "The launched process exited and no window of it or of a process it started appeared. It may have handed its work to another process. Run 'list-windows' to find it.";
@@ -372,3 +380,9 @@ pub(crate) mod launch_attach;
 
 #[path = "launch_watch.rs"]
 mod launch_watch;
+
+#[path = "launch_packaged.rs"]
+mod launch_packaged;
+
+#[path = "launch_roots.rs"]
+mod launch_roots;

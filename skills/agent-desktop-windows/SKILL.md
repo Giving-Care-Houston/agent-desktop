@@ -22,8 +22,7 @@ There is no permission dialog that bypasses a session or integrity boundary. Ser
 desktops, and another user's session are not supported targets. Use `agent-desktop permissions` to recheck
 after the user fixes access.
 
-Quote refs in PowerShell: `'@s8f3k2p9:e1'`. A bare `@token` invokes splatting.
-Use `$env:NAME = 'value'` for environment variables.
+Quote refs in PowerShell: `'@s8f3k2p9:e1'`; a bare `@token` invokes splatting. Use `$env:NAME = 'value'` for environment variables.
 Windows PowerShell 5.1 drops the double quotes in a JSON argument: pass `($json -replace '"','\"')` to `batch`, which has no stdin or file route.
 PowerShell appends a line ending to piped text, so `--stdin` keeps it; use `cmd /c "agent-desktop set-value '<ref>' --stdin < file.txt"` for exact text.
 
@@ -54,8 +53,8 @@ PowerShell appends a line ending to piped text, so `--stdin` keeps it; use `cmd 
 - A virtualized list builds only the rows near the screen. `agent-desktop select @list "<name>"` reaches a far row by name when the list exposes the item container pattern. A ref to a row that scrolled out of the built set answers `STALE_REF`; select it by name again.
 - `set-value` and `clear` on a native Edit or RichEdit control replace the text as an edit (select all, then `EM_REPLACESEL`), so the app sees a change and asks to save on close. The step is `Win32.EM_REPLACESEL`. No focus moves.
 - A field whose text is longer than 2048 characters cannot be read: `get` returns `ACTION_FAILED` with `details.kind: "value_exceeds_read_limit"` and the length. Do not retry it. `clear`, `set-value`, `focus` and `click` on its ref still work.
-- `agent-desktop launch` takes an absolute executable path or a bare program name in the
-  Windows or System32 directory, not an arbitrary display name or a PATH search.
+- `agent-desktop launch` takes an absolute path, a bare name in System32 or the Windows directory, a name under the `App Paths` registry key (`chrome`), or a packaged app's id from `Get-StartApps` (`<family>!<app>`, or `shell:AppsFolder\<id>`); not a display name or PATH search.
+  Helpers of one program count as one instance. An instance with no window (a tray app) cannot be attached to, so the launch starts the program again.
   Without `--activate` the process starts with a show-window hint that asks for no
   activation. A window that takes the foreground or the top of the window order is
   sent back below the window that had it, and the result reports `focus_returned: true`,
@@ -95,6 +94,7 @@ Read the disposition before applying a fix. Match both the code and message.
 | `PERM_DENIED`: UIPI, integrity, or elevated target | The target has higher integrity. Ask the user to provide a matching-integrity caller; do not assume observation grants input access. |
 | `POLICY_DENIED`: foreground, physical input, or closed Action Center | The route needs headed mode. Stop and tell the user which operation needs it; do not add `--headed`. |
 | `STALE_REF`: `Stored ref does not match any live element` (`resolve_no_candidate`) | The adapter could not land the ref. Take a fresh snapshot in the same session; do not infer delivery from the missing target. |
+| `TIMEOUT` from `close-app`, `details.cause: dialog_pending` | A dialog (a save prompt) in `details.sheets` holds the app; it has not exited. Answer it; `--force` discards unsaved work. |
 | `ACTION_FAILED`: post-action verification or requested value mismatch | Delivery occurred but readback differs, possibly because the app reformatted the value. Inspect live state and `details.post_state`; do not repeat the write. |
 | `PERM_DENIED`: `private file DACL grants an untrusted principal` | The state folder grants access beyond trusted principals. Keep only the user, SYSTEM, and Administrators on the folder, or point `AGENT_DESKTOP_HOME` at a new folder under the user profile and let the tool create it. |
 | `PERM_DENIED`: `private file parent is owned by a foreign principal` | The state folder's owner is not eligible for this process. Point `AGENT_DESKTOP_HOME` at a new folder under the user profile and let the tool create it; do not take over another principal's folder. |
