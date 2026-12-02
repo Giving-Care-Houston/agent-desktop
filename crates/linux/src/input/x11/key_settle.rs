@@ -4,9 +4,10 @@
 //! removes its key listener, and a focused GTK, Chromium or Electron
 //! application that is still inside that listener crashes. A process that
 //! never announced a listener is not that client, so only a process that
-//! announced and sent a key settles. It settles once at its end, until the
-//! last key is old enough to have been handled, and never between keys.
-//! Safety properties: no key event waits, one end of process waits at most
+//! announced and sent a key settles, and it settles once, when its last
+//! announced client leaves. A client that leaves while another is still
+//! announced removes no listener, so it waits for nothing and clears nothing.
+//! Safety properties: no key event waits, the last client waits at most
 //! `SETTLE`, and a process that announced no listener or sent no key waits for
 //! nothing.
 
@@ -18,7 +19,7 @@ pub(crate) const SETTLE: Duration = Duration::from_millis(200);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) struct KeyClock {
-    pub(crate) announced: bool,
+    pub(crate) announced_clients: usize,
     pub(crate) last_key: Option<Instant>,
 }
 
@@ -26,22 +27,22 @@ pub(crate) struct KeyClock {
 pub(crate) enum KeyEvent {
     Announced,
     KeySent(Instant),
-    ProcessEnd(Instant),
+    Released(Instant),
 }
 
 static CLOCK: Mutex<KeyClock> = Mutex::new(KeyClock {
-    announced: false,
+    announced_clients: 0,
     last_key: None,
 });
 
 /// The one transition function: the wait to pay for `event` in `state`, and
-/// the state that follows. Only `ProcessEnd` can wait.
+/// the state that follows. Only the last announced client leaving can wait.
 pub(crate) fn next(state: KeyClock, event: KeyEvent) -> (Duration, KeyClock) {
     match event {
         KeyEvent::Announced => (
             Duration::ZERO,
             KeyClock {
-                announced: true,
+                announced_clients: state.announced_clients.saturating_add(1),
                 ..state
             },
         ),
@@ -52,14 +53,23 @@ pub(crate) fn next(state: KeyClock, event: KeyEvent) -> (Duration, KeyClock) {
                 ..state
             },
         ),
-        KeyEvent::ProcessEnd(now) => {
-            let wait = match state {
-                KeyClock {
-                    announced: true,
-                    last_key: Some(at),
-                } => (at + SETTLE).saturating_duration_since(now).min(SETTLE),
-                _ => Duration::ZERO,
-            };
+        KeyEvent::Released(now) => {
+            if state.announced_clients == 0 {
+                return (Duration::ZERO, state);
+            }
+            let remaining = state.announced_clients - 1;
+            if remaining > 0 {
+                return (
+                    Duration::ZERO,
+                    KeyClock {
+                        announced_clients: remaining,
+                        ..state
+                    },
+                );
+            }
+            let wait = state.last_key.map_or(Duration::ZERO, |at| {
+                (at + SETTLE).saturating_duration_since(now).min(SETTLE)
+            });
             (wait, KeyClock::default())
         }
     }
@@ -72,22 +82,46 @@ fn apply(event: KeyEvent) -> Duration {
     wait
 }
 
-/// Records that this process announced itself as an accessibility listener.
-pub(crate) fn mark_announced() {
-    apply(KeyEvent::Announced);
-}
-
 /// Records that a key event was just sent through the X server.
 pub(crate) fn mark_key_sent() {
     apply(KeyEvent::KeySent(Instant::now()));
 }
 
-/// Waits until the last key sent by this process is old enough to have been
-/// handled. Work done after the key counts towards the wait.
-pub(crate) fn settle_at_process_end() {
-    let wait = apply(KeyEvent::ProcessEnd(Instant::now()));
-    if !wait.is_zero() {
-        thread::sleep(wait);
+/// One announced accessibility client of this process. The process settles for
+/// its last X11 key when the last of them leaves, so an owner must outlive the
+/// connection that announced it.
+pub(crate) struct AnnouncedClient {
+    released: bool,
+}
+
+/// Records one announced accessibility client and returns its owner.
+pub(crate) fn announce() -> AnnouncedClient {
+    apply(KeyEvent::Announced);
+    AnnouncedClient { released: false }
+}
+
+impl AnnouncedClient {
+    fn release(&mut self) -> Duration {
+        if self.released {
+            return Duration::ZERO;
+        }
+        self.released = true;
+        apply(KeyEvent::Released(Instant::now()))
+    }
+
+    /// Releases this client and waits out the settle it owes, which it returns.
+    pub(crate) fn release_and_settle(&mut self) -> Duration {
+        let wait = self.release();
+        if !wait.is_zero() {
+            thread::sleep(wait);
+        }
+        wait
+    }
+}
+
+impl Drop for AnnouncedClient {
+    fn drop(&mut self) {
+        self.release_and_settle();
     }
 }
 

@@ -2,20 +2,19 @@ use std::io::ErrorKind;
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
-use agent_desktop_core::{AdapterError, DEFAULT_OPERATION_TIMEOUT_MS, Deadline, ErrorCode};
+use agent_desktop_core::{AdapterError, Deadline, ErrorCode};
 use zbus::Connection as AsyncConnection;
 use zbus::blocking::Connection;
-use zbus::connection::Builder;
 
+use crate::input::x11::key_settle::{self, AnnouncedClient};
 use crate::system::bus::bus_deadline::within;
 use crate::system::bus::bus_fault::BusFault;
 use crate::system::bus::bus_stage::Stage;
 use crate::system::bus::client_lifecycle::{ClientAction, ClientEvent, ClientState, next};
+use crate::system::bus::opening::{connect, connect_probe};
 use crate::system::context::cached_connection::{self, CachedConnection};
 use crate::system::context::service_owner::ServiceOwner;
 
-const BUS_SERVICE: &str = "org.a11y.Bus";
-const BUS_PATH: &str = "/org/a11y/bus";
 pub(crate) const REGISTRY_SERVICE: &str = "org.a11y.atspi.Registry";
 pub(crate) const REGISTRY_ROOT_PATH: &str = "/org/a11y/atspi/accessible/root";
 const REGISTRY_PATH: &str = "/org/a11y/atspi/registry";
@@ -46,70 +45,8 @@ pub(crate) fn classify_at(stage: Stage, error: &zbus::Error) -> AdapterError {
     }
 }
 
-fn discover_address(deadline: Deadline, reconnect: bool) -> Result<String, AdapterError> {
-    within(deadline, async {
-        let session = Builder::session()
-            .map_err(|error| classify_at(Stage::SessionBus, &error))?
-            .build()
-            .await
-            .map_err(|error| classify_at(Stage::SessionBus, &error))?;
-        let proxy = zbus::Proxy::new(&session, BUS_SERVICE, BUS_PATH, BUS_SERVICE)
-            .await
-            .map_err(|error| classify_at(Stage::SessionBus, &error))?;
-        let flags = if reconnect {
-            zbus::proxy::MethodFlags::NoAutoStart.into()
-        } else {
-            Default::default()
-        };
-        proxy
-            .call_with_flags("GetAddress", flags, &())
-            .await
-            .map_err(|error| classify_at(Stage::SessionBus, &error))?
-            .ok_or_else(|| AdapterError::internal("The accessibility bus returned no address"))
-    })
-}
-
-fn connect(deadline: Deadline, reconnect: bool) -> Result<Connection, AdapterError> {
-    let connection = open(deadline, reconnect)?;
-    announce_if(
-        ClientState::Closed,
-        ClientEvent::Read,
-        &connection,
-        deadline,
-    )?;
-    Ok(connection.into())
-}
-
-/// A connection that never announces this process as an event listener, for
-/// callers that only need to know the registry answers. Chromium-family
-/// applications deliver accessibility events to announced listeners and can
-/// crash when one leaves mid-event, so a probe must not look like one.
-fn connect_probe(deadline: Deadline) -> Result<Connection, AdapterError> {
-    let connection = open(deadline, false)?;
-    announce_if(
-        ClientState::Closed,
-        ClientEvent::Probe,
-        &connection,
-        deadline,
-    )?;
-    Ok(connection.into())
-}
-
-fn open(deadline: Deadline, reconnect: bool) -> Result<AsyncConnection, AdapterError> {
-    deadline.ensure_remaining()?;
-    let address = discover_address(deadline, reconnect)?;
-    deadline.ensure_remaining()?;
-    within(deadline, async {
-        Builder::address(address.as_str())
-            .map_err(|error| classify(&error))?
-            .method_timeout(Duration::from_millis(DEFAULT_OPERATION_TIMEOUT_MS))
-            .build()
-            .await
-            .map_err(|error| classify(&error))
-    })
-}
-
-fn announce_if(
+pub(super) fn announce_if(
+    bus: &SharedBus,
     state: ClientState,
     event: ClientEvent,
     connection: &AsyncConnection,
@@ -117,7 +54,7 @@ fn announce_if(
 ) -> Result<(), AdapterError> {
     if next(state, event).0.announces() {
         within(deadline, announce_listener(connection))?;
-        crate::input::x11::key_settle::mark_announced();
+        bus.record_announcement();
     }
     Ok(())
 }
@@ -182,9 +119,12 @@ pub(crate) fn is_connection_failure(error: &zbus::Error) -> bool {
 }
 
 /// The process-wide accessibility connection, opened on first use. A success
-/// is kept; a failure is returned and the next call tries again.
+/// is kept; a failure is returned and the next call tries again. The
+/// announcement is released before the connection closes, so the settle for
+/// this process's last key is paid while it is still on the bus.
 #[derive(Default)]
 pub(crate) struct SharedBus {
+    announced: Mutex<Option<AnnouncedClient>>,
     slot: Mutex<Option<CachedConnection>>,
     owner: Mutex<Option<ServiceOwner>>,
 }
@@ -201,7 +141,7 @@ impl SharedBus {
 
     pub(crate) fn get(&self, deadline: Deadline) -> Result<Connection, AdapterError> {
         cached_connection::get(&self.slot, deadline, |reconnect| {
-            connect(deadline, reconnect)
+            connect(self, deadline, reconnect)
                 .map(|connection| connection.inner().clone())
                 .map_err(|error| {
                     if reconnect && error.code == ErrorCode::PlatformNotSupported {
@@ -226,6 +166,35 @@ impl SharedBus {
         }
     }
 
+    fn record_announcement(&self) {
+        let mut held = self
+            .announced
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if held.is_none() {
+            *held = Some(key_settle::announce());
+        }
+    }
+
+    /// Releases this connection's announcement, waiting out the settle for the
+    /// last key when this was the last announced client of the process.
+    pub(crate) fn release_announcement(&self) -> Duration {
+        let held = self
+            .announced
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        held.map_or(Duration::ZERO, |mut client| client.release_and_settle())
+    }
+
+    #[cfg(test)]
+    fn holds_announcement(&self) -> bool {
+        self.announced
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_some()
+    }
+
     /// A connection for a read that only checks the registry answers. A live
     /// announced connection is reused; otherwise a transient connection is
     /// opened without announcing and is not cached.
@@ -234,7 +203,7 @@ impl SharedBus {
         let (action, _) = next(self.client_state(), ClientEvent::Probe);
         match (action, cached_connection::peek(&self.slot)) {
             (ClientAction::None, Some(connection)) => Ok(connection.into()),
-            _ => connect_probe(deadline),
+            _ => connect_probe(self, deadline),
         }
     }
 
@@ -275,6 +244,7 @@ impl SharedBus {
             .clone();
         if registered.as_ref() != Some(owner) {
             announce_if(
+                self,
                 ClientState::Listening,
                 ClientEvent::RegistryReplaced,
                 connection.inner(),
@@ -324,6 +294,7 @@ pub(super) mod bus_deadline {
 }
 pub(super) mod bus_fault;
 pub(crate) mod client_lifecycle;
+pub(super) mod opening;
 pub(super) mod bus_process {
     use agent_desktop_core::AdapterError;
     use zbus::Connection;

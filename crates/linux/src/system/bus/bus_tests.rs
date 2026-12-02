@@ -1,5 +1,6 @@
 use super::*;
 use zbus::Message;
+use zbus::connection::Builder;
 
 pub(crate) fn connected(client: zbus::Connection) -> SharedBus {
     let bus = SharedBus::default();
@@ -41,6 +42,7 @@ fn failed_event_registration_propagates_and_a_later_attempt_succeeds() {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     let attempts = Arc::new(AtomicUsize::new(0));
+    let bus = SharedBus::default();
     let mut servers = Vec::new();
     for attempt in 0..2 {
         let (client, server) = std::os::unix::net::UnixStream::pair().expect("socket pair");
@@ -64,6 +66,7 @@ fn failed_event_registration_propagates_and_a_later_attempt_succeeds() {
         });
         servers.push(server.expect("server connection"));
         let ready = announce_if(
+            &bus,
             ClientState::Closed,
             ClientEvent::Read,
             &client.expect("client connection"),
@@ -213,10 +216,25 @@ fn a_probe_connection_never_sends_register_event() {
     ));
     let _server = server.unwrap();
     let client = client.unwrap();
+    let bus = SharedBus::default();
     let deadline = || Deadline::after(5_000).unwrap();
-    announce_if(ClientState::Closed, ClientEvent::Probe, &client, deadline()).unwrap();
+    announce_if(
+        &bus,
+        ClientState::Closed,
+        ClientEvent::Probe,
+        &client,
+        deadline(),
+    )
+    .unwrap();
     assert_eq!(registrations.load(Ordering::SeqCst), 0);
-    announce_if(ClientState::Closed, ClientEvent::Read, &client, deadline()).unwrap();
+    announce_if(
+        &bus,
+        ClientState::Closed,
+        ClientEvent::Read,
+        &client,
+        deadline(),
+    )
+    .unwrap();
     assert_eq!(registrations.load(Ordering::SeqCst), 1);
 }
 
@@ -243,4 +261,76 @@ fn a_probe_with_no_time_left_never_reaches_the_bus() {
     let expired = Deadline::after(0).unwrap();
     let error = SharedBus::default().probe(expired).unwrap_err();
     assert_eq!(error.code, ErrorCode::Timeout);
+}
+
+fn announced_bus() -> SharedBus {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    let registrations = Arc::new(AtomicUsize::new(0));
+    let (client, server) = std::os::unix::net::UnixStream::pair().expect("socket pair");
+    let (client, server) = zbus::block_on(futures_lite::future::zip(
+        Builder::async_io_unix_stream(client).p2p().build(),
+        Builder::async_io_unix_stream(server)
+            .server(zbus::Guid::generate())
+            .expect("server guid")
+            .p2p()
+            .serve_at(REGISTRY_PATH, Listener(registrations.clone()))
+            .expect("registry interface")
+            .build(),
+    ));
+    let _server = server.expect("server connection");
+    let bus = SharedBus::default();
+    announce_if(
+        &bus,
+        ClientState::Closed,
+        ClientEvent::Read,
+        &client.expect("client connection"),
+        Deadline::after(5_000).expect("registration deadline"),
+    )
+    .expect("a registered listener");
+    assert_eq!(registrations.load(Ordering::SeqCst), 1);
+    bus
+}
+
+#[test]
+fn one_bus_leaving_keeps_the_settle_the_next_bus_still_owes() {
+    const CHILD: &str = "AD_BUS_SETTLE_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let output = std::process::Command::new(std::env::current_exe().expect("test binary"))
+            .args([
+                "--exact",
+                "system::bus::tests::one_bus_leaving_keeps_the_settle_the_next_bus_still_owes",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .output()
+            .expect("isolated test starts");
+        assert!(output.status.success(), "{output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stdout).contains("1 passed; 0 failed"),
+            "{output:?}"
+        );
+        return;
+    }
+
+    let first = announced_bus();
+    let second = announced_bus();
+
+    assert_eq!(
+        first.release_announcement(),
+        Duration::ZERO,
+        "a client that leaves while another is still announced must not wait"
+    );
+    assert!(!first.holds_announcement());
+    assert!(second.holds_announcement());
+
+    crate::input::x11::key_settle::mark_key_sent();
+    let waited = second.release_announcement();
+    assert!(
+        waited > Duration::from_millis(150),
+        "the last announced client must settle for the key this process sent: {waited:?}"
+    );
 }
