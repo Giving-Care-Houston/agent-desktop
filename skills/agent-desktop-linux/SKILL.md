@@ -68,6 +68,7 @@ use a private session and runtime directory for isolated work.
   On Wayland it sends a newline as `Return` and a tab as `Tab`, which can submit a form or move focus instead of inserting literal text.
 - Wayland per-window screenshots are unsupported; display capture uses a portal that can ask for consent.
   Ask the user before a visible consent flow, and do not retry a pending request in a loop.
+  GNOME draws monitors of different scales at the largest scale, so a `--screen` capture of a lower-scale monitor reports that larger scale in `scale_factor`. An image whose size fits no layout is `PLATFORM_NOT_SUPPORTED` with `details.reason: "display_mapping"`.
 - X11 capture depends on compositing: a covered noncomposited window may have no readable pixels, and a
   composited desktop may not support whole-screen capture. Neither failure authorizes focusing the target.
 - Shell notifications need the supported GNOME service; tray reads need a StatusNotifierWatcher. A missing service is an error.
