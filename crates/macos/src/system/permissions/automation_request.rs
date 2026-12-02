@@ -126,7 +126,8 @@ pub(crate) fn request(
             AutomationStep::LaunchTarget => {
                 deadline.ensure_remaining()?;
                 environment
-                    .launch_target(deadline.capped(LAUNCH_BUDGET).reserving(READ_RESERVE))?;
+                    .launch_target(deadline.capped(LAUNCH_BUDGET).reserving(READ_RESERVE))
+                    .map_err(launch_error)?;
                 launched = true;
             }
             AutomationStep::Prompt => {
@@ -152,6 +153,11 @@ fn target_unavailable() -> AdapterError {
     .with_suggestion(
         "Start System Events (open -g -b com.apple.systemevents) and run permissions --request again.",
     )
+}
+
+fn launch_error(error: AdapterError) -> AdapterError {
+    let detail = format!("{}: {}", error.code.as_str(), error.message);
+    target_unavailable().with_platform_detail(detail)
 }
 
 fn prompt_error(error: AdapterError, deadline: Deadline) -> AdapterError {

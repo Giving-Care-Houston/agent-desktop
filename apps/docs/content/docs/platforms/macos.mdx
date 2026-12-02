@@ -34,7 +34,7 @@ The grant belongs to the app that launched agent-desktop, not to the shell. A di
 }
 ```
 
-`automation` stays `unknown` until macOS would need to prompt, and also while System Events is not running. `permissions --request` is the only path that prompts, and it covers Automation; `--guide` covers Accessibility and Screen Recording. Before it asks for Automation, `--request` starts System Events in the background, and the prompt gets at most 5 seconds. A prompt still open then returns `PERM_DENIED` with `details.kind` `automation_permission_pending`; answer it and run `permissions` again. `--request` never prompts while the screen is locked. Under tmux, the guide offers the app that started the tmux server, which can differ from the terminal you attach from. Under SSH there is no launching app, so the guide offers the real `agent-desktop` binary, with an npm symlink resolved to the file it points to, because macOS records a grant against that file.
+`automation` stays `unknown` until macOS would need to prompt, and also while System Events is not running. `permissions --request` is the only path that prompts, and it covers Automation; `--guide` covers Accessibility and Screen Recording. Before it asks for Automation, `--request` starts System Events in the background, and the prompt gets at most 5 seconds. A prompt still open then returns `PERM_DENIED` with `details.kind` `automation_permission_pending`; answer it and run `permissions` again. If System Events does not start, `--request` returns `APP_UNRESPONSIVE` with `details.kind` `automation_target_unavailable`. `--request` never prompts while the screen is locked. Under tmux, the guide offers the app that started the tmux server, which can differ from the terminal you attach from. Under SSH there is no launching app, so the guide offers the real `agent-desktop` binary, with an npm symlink resolved to the file it points to, because macOS records a grant against that file.
 
 ## What works headless
 
@@ -77,7 +77,7 @@ Judge delivery by observation. AX return codes do not prove an effect: an app ca
 
 ## Locked screen
 
-`status` reports `data.session.state`. While the screen is locked, or the process has no console session, a command that fails because the display or another app cannot be read returns `ACTION_FAILED` with `details.kind` `screen_locked` or `no_console_session`, never `APP_UNRESPONSIVE`. Unlock the Mac and run the command again; agent-desktop cannot unlock it.
+`status` reports `data.session.state`. While the screen is locked, or the process has no console session, a command that fails because the display or another app cannot be read returns `ACTION_FAILED` with `details.kind` `screen_locked` or `no_console_session`, never `APP_UNRESPONSIVE`, and keeps the operation's delivery disposition. Unlock the Mac, then read the current state with a fresh snapshot before deciding whether to repeat the command; agent-desktop cannot unlock it.
 
 ## Surfaces
 

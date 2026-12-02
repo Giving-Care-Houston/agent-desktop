@@ -218,6 +218,48 @@ fn a_prompt_failure_that_is_not_a_timeout_keeps_its_own_error() {
     assert_eq!(error.code, ErrorCode::AppUnresponsive);
 }
 
+struct FailingLaunch(AdapterError);
+
+impl AutomationEnvironment for FailingLaunch {
+    fn session(&mut self) -> SessionAvailability {
+        SessionAvailability::Unlocked
+    }
+
+    fn probe(&mut self) -> AutomationProbe {
+        AutomationProbe::TargetNotRunning
+    }
+
+    fn launch_target(&mut self, _deadline: Deadline) -> Result<(), AdapterError> {
+        Err(self.0.clone())
+    }
+
+    fn prompt(&mut self, _deadline: Deadline) -> Result<(), AdapterError> {
+        Err(AdapterError::internal("no prompt may be shown"))
+    }
+}
+
+#[test]
+fn a_launch_that_fails_or_times_out_is_the_target_unavailable_not_its_own_error() {
+    for error in [
+        AdapterError::new(
+            ErrorCode::AppNotFound,
+            "NSWorkspace failed to launch the requested application",
+        ),
+        AdapterError::timeout("launch completion did not arrive"),
+        AdapterError::new(ErrorCode::ActionFailed, "NSWorkspace could not launch"),
+    ] {
+        let original = format!("{}: {}", error.code.as_str(), error.message);
+        let mut environment = FailingLaunch(error);
+        let outcome = request(&mut environment, Deadline::after(60_000).unwrap()).unwrap_err();
+        assert_eq!(outcome.code, ErrorCode::AppUnresponsive);
+        assert_eq!(
+            kind(&outcome).as_deref(),
+            Some("automation_target_unavailable")
+        );
+        assert_eq!(outcome.platform_detail.as_deref(), Some(original.as_str()));
+    }
+}
+
 struct SlowLaunch;
 
 impl AutomationEnvironment for SlowLaunch {
@@ -237,6 +279,19 @@ impl AutomationEnvironment for SlowLaunch {
     fn prompt(&mut self, _deadline: Deadline) -> Result<(), AdapterError> {
         Err(AdapterError::internal("no prompt may be shown"))
     }
+}
+
+#[test]
+fn a_request_with_no_time_left_before_the_launch_stays_a_timeout() {
+    let mut fake = Fake::new(
+        SessionAvailability::Unlocked,
+        AutomationProbe::TargetNotRunning,
+        AutomationProbe::ConsentNeeded,
+        PromptResult::Answered,
+    );
+    let error = request(&mut fake, Deadline::after(0).unwrap()).unwrap_err();
+    assert_eq!(error.code, ErrorCode::Timeout);
+    assert_eq!(fake.launches, 0);
 }
 
 #[test]
