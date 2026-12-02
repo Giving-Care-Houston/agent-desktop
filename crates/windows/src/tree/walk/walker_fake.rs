@@ -33,6 +33,13 @@ struct EnumerationFaults {
     refresh_failing: HashSet<i32>,
 }
 
+/// What each node reads, and whether the walk's owning window is minimized.
+#[derive(Default)]
+struct NodeReads {
+    by_node: HashMap<i32, Vec<(TreeProperty, PropertyOutcome)>>,
+    owner_minimized: bool,
+}
+
 /// An in-memory enumerator that answers on the same trait the live UI
 /// Automation walker implements, so the correctness branches these tests drive
 /// are the branches that ship.
@@ -44,13 +51,12 @@ pub(crate) struct FakeTree {
     unkeyed: HashSet<i32>,
     wrappers: HashSet<i32>,
     faults: EnumerationFaults,
-    reads: HashMap<i32, Vec<(TreeProperty, PropertyOutcome)>>,
-    owner_minimized: bool,
+    reads: NodeReads,
 }
 
 impl FakeTree {
     pub(crate) fn in_minimized_window(mut self) -> Self {
-        self.owner_minimized = true;
+        self.reads.owner_minimized = true;
         self
     }
 
@@ -96,7 +102,7 @@ impl FakeTree {
     /// Without this the fake answered every node with an empty read set, which
     /// is why `states` could not be asserted through the walk at all.
     pub(crate) fn reading(mut self, node: i32, reads: &[(TreeProperty, PropertyOutcome)]) -> Self {
-        self.reads.insert(node, reads.to_vec());
+        self.reads.by_node.insert(node, reads.to_vec());
         self
     }
 
@@ -180,10 +186,14 @@ impl TreeSource for FakeTree {
     }
 
     fn evidence(&self, node: &i32) -> (ElementProperties, LocatorEvidence, u64) {
-        let properties =
-            ElementProperties::from_reads(self.reads.get(node).cloned().unwrap_or_default());
-        let (properties, evidence) =
-            walk_node_evidence(properties, &LabelOutcome::Unlabelled, self.owner_minimized);
+        let properties = ElementProperties::from_reads(
+            self.reads.by_node.get(node).cloned().unwrap_or_default(),
+        );
+        let (properties, evidence) = walk_node_evidence(
+            properties,
+            &LabelOutcome::Unlabelled,
+            self.reads.owner_minimized,
+        );
         (properties, evidence, 0)
     }
 
