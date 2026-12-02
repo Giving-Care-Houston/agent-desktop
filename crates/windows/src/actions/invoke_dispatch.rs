@@ -45,11 +45,11 @@ pub(crate) fn advance(phase: InvokePhase, event: InvokeEvent) -> InvokePhase {
 #[cfg(target_os = "windows")]
 mod imp {
     use super::{InvokeEvent, InvokePhase, advance};
-    use crate::actions::chain::{INVOKE_LABEL, LEGACY_LABEL};
+    use crate::actions::chain::{INVOKE_LABEL, LEGACY_LABEL, Press};
     use crate::actions::mutation::{classify_success, classify_write, classify_write_failure};
     use crate::system::runtime::hresult::UIA_E_TIMEOUT;
     use crate::system::window::window_enum::enumerate_handles;
-    use crate::tree::automation::UiaFailure;
+    use crate::tree::automation::{UiaFailure, failure_of};
     use crate::tree::element::UIAElement;
     use agent_desktop_core::{AdapterError, Deadline, DeliveryOutcome, DeliverySemantics};
     use std::collections::HashSet;
@@ -90,7 +90,7 @@ mod imp {
             Ok(pattern) => dispatch_bounded(
                 element,
                 deadline,
-                ("Invoke", INVOKE_LABEL),
+                Press::Invoke,
                 MtaCall(Box::new(move || pattern.invoke())),
             ),
             Err(error) => classify_write("get_pattern", INVOKE_LABEL, &error)
@@ -106,7 +106,7 @@ mod imp {
             Ok(pattern) => dispatch_bounded(
                 element,
                 deadline,
-                ("DoDefaultAction", LEGACY_LABEL),
+                Press::LegacyDefaultAction,
                 MtaCall(Box::new(move || pattern.do_default_action())),
             ),
             Err(error) => classify_write("get_pattern", LEGACY_LABEL, &error)
@@ -117,7 +117,7 @@ mod imp {
     fn dispatch_bounded(
         element: &UIAElement,
         deadline: Deadline,
-        (operation, api): (&str, &str),
+        press: Press,
         call: MtaCall,
     ) -> Result<DeliveryOutcome, AdapterError> {
         let pid = element.0.get_process_id().ok();
@@ -166,12 +166,16 @@ mod imp {
                 Ok(DeliveryOutcome::from_delivery(classify_success()?, false))
             }
             (InvokePhase::Completed, Some(Err(error))) => Ok(DeliveryOutcome::from_delivery(
-                classify_write(operation, api, &error)?,
+                press.classify(failure_of(&error), press.element_enabled(element))?,
                 false,
             )),
             (InvokePhase::ModalOpen, _) => Ok(DeliveryOutcome::from_delivery(true, true)),
-            _ => classify_write_failure(operation, api, UiaFailure::Hresult(UIA_E_TIMEOUT))
-                .map(|delivered| DeliveryOutcome::from_delivery(delivered, false)),
+            _ => classify_write_failure(
+                press.operation(),
+                press.api(),
+                UiaFailure::Hresult(UIA_E_TIMEOUT),
+            )
+            .map(|delivered| DeliveryOutcome::from_delivery(delivered, false)),
         }
     }
 }
