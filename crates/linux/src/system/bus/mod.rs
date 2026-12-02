@@ -10,6 +10,7 @@ use zbus::connection::Builder;
 use crate::system::bus::bus_deadline::within;
 use crate::system::bus::bus_fault::BusFault;
 use crate::system::bus::bus_stage::Stage;
+use crate::system::bus::client_lifecycle::{ClientAction, ClientEvent, ClientState, next};
 use crate::system::context::cached_connection::{self, CachedConnection};
 use crate::system::context::service_owner::ServiceOwner;
 
@@ -69,26 +70,56 @@ fn discover_address(deadline: Deadline, reconnect: bool) -> Result<String, Adapt
 }
 
 fn connect(deadline: Deadline, reconnect: bool) -> Result<Connection, AdapterError> {
+    let connection = open(deadline, reconnect)?;
+    announce_if(
+        ClientState::Closed,
+        ClientEvent::Read,
+        &connection,
+        deadline,
+    )?;
+    Ok(connection.into())
+}
+
+/// A connection that never announces this process as an event listener, for
+/// callers that only need to know the registry answers. Chromium-family
+/// applications deliver accessibility events to announced listeners and can
+/// crash when one leaves mid-event, so a probe must not look like one.
+fn connect_probe(deadline: Deadline) -> Result<Connection, AdapterError> {
+    let connection = open(deadline, false)?;
+    announce_if(
+        ClientState::Closed,
+        ClientEvent::Probe,
+        &connection,
+        deadline,
+    )?;
+    Ok(connection.into())
+}
+
+fn open(deadline: Deadline, reconnect: bool) -> Result<AsyncConnection, AdapterError> {
     deadline.ensure_remaining()?;
     let address = discover_address(deadline, reconnect)?;
     deadline.ensure_remaining()?;
-    let connection: AsyncConnection = within(deadline, async {
+    within(deadline, async {
         Builder::address(address.as_str())
             .map_err(|error| classify(&error))?
             .method_timeout(Duration::from_millis(DEFAULT_OPERATION_TIMEOUT_MS))
             .build()
             .await
             .map_err(|error| classify(&error))
-    })?;
-    register_connection(connection, deadline)
+    })
 }
 
-fn register_connection(
-    connection: AsyncConnection,
+fn announce_if(
+    state: ClientState,
+    event: ClientEvent,
+    connection: &AsyncConnection,
     deadline: Deadline,
-) -> Result<Connection, AdapterError> {
-    within(deadline, announce_listener(&connection))?;
-    Ok(connection.into())
+) -> Result<(), AdapterError> {
+    if next(state, event).0.announces() {
+        within(deadline, announce_listener(connection))?;
+        crate::input::x11::key_settle::mark_announced();
+    }
+    Ok(())
 }
 
 /// Chromium and Electron track which window is active only once an assistive
@@ -187,6 +218,26 @@ impl SharedBus {
         .map(Into::into)
     }
 
+    fn client_state(&self) -> ClientState {
+        if cached_connection::peek(&self.slot).is_some() {
+            ClientState::Listening
+        } else {
+            ClientState::Closed
+        }
+    }
+
+    /// A connection for a read that only checks the registry answers. A live
+    /// announced connection is reused; otherwise a transient connection is
+    /// opened without announcing and is not cached.
+    pub(crate) fn probe(&self, deadline: Deadline) -> Result<Connection, AdapterError> {
+        deadline.ensure_remaining()?;
+        let (action, _) = next(self.client_state(), ClientEvent::Probe);
+        match (action, cached_connection::peek(&self.slot)) {
+            (ClientAction::None, Some(connection)) => Ok(connection.into()),
+            _ => connect_probe(deadline),
+        }
+    }
+
     pub(crate) fn forget_cached(&self) {
         if let Some(cached) = self
             .slot
@@ -223,7 +274,12 @@ impl SharedBus {
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
         if registered.as_ref() != Some(owner) {
-            let _registered = register_connection(connection.inner().clone(), deadline)?;
+            announce_if(
+                ClientState::Listening,
+                ClientEvent::RegistryReplaced,
+                connection.inner(),
+                deadline,
+            )?;
             *self.owner.lock().unwrap_or_else(PoisonError::into_inner) = Some(owner.clone());
         }
         Ok(())
@@ -267,6 +323,7 @@ pub(super) mod bus_deadline {
     }
 }
 pub(super) mod bus_fault;
+pub(crate) mod client_lifecycle;
 pub(super) mod bus_process {
     use agent_desktop_core::AdapterError;
     use zbus::Connection;
@@ -308,7 +365,7 @@ pub(super) mod bus_process {
         (bus_name, pid)
     }
 }
-pub(super) mod bus_slice {
+pub(crate) mod bus_slice {
     use std::future::Future;
     use std::time::Duration;
 

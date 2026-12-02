@@ -24,6 +24,15 @@ impl LinuxAdapter {
     }
 }
 
+impl Drop for LinuxAdapter {
+    /// The accessibility connection closes when the adapter drops, so the
+    /// settle for the last X11 key is paid first, while the client is still on
+    /// the bus.
+    fn drop(&mut self) {
+        crate::input::x11::key_settle::settle_at_process_end();
+    }
+}
+
 impl Default for LinuxAdapter {
     fn default() -> Self {
         Self::new()

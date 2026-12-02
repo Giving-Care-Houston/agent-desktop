@@ -63,8 +63,10 @@ fn failed_event_registration_propagates_and_a_later_attempt_succeeds() {
             .await
         });
         servers.push(server.expect("server connection"));
-        let ready = register_connection(
-            client.expect("client connection"),
+        let ready = announce_if(
+            ClientState::Closed,
+            ClientEvent::Read,
+            &client.expect("client connection"),
             Deadline::after(5_000).expect("registration deadline"),
         );
         if attempt == 0 {
@@ -76,7 +78,7 @@ fn failed_event_registration_propagates_and_a_later_attempt_succeeds() {
                     .contains("registration refused")
             );
         } else {
-            let _connection = ready.expect("registration retry");
+            ready.expect("registration retry");
         }
         assert_eq!(attempts.load(Ordering::SeqCst), attempt + 1);
     }
@@ -191,4 +193,54 @@ fn a_registry_owner_change_invalidates_the_read_and_registers_the_replacement() 
     let fresh = ReadView::begin(&bus, deadline()).unwrap();
     fresh.finish(deadline()).unwrap();
     assert_eq!(registrations.load(Ordering::SeqCst), 2);
+}
+
+#[test]
+fn a_probe_connection_never_sends_register_event() {
+    use std::sync::{Arc, atomic::AtomicUsize, atomic::Ordering};
+
+    let registrations = Arc::new(AtomicUsize::new(0));
+    let (client, server) = std::os::unix::net::UnixStream::pair().unwrap();
+    let (client, server) = zbus::block_on(futures_lite::future::zip(
+        Builder::async_io_unix_stream(client).p2p().build(),
+        Builder::async_io_unix_stream(server)
+            .server(zbus::Guid::generate())
+            .unwrap()
+            .p2p()
+            .serve_at(REGISTRY_PATH, Listener(registrations.clone()))
+            .unwrap()
+            .build(),
+    ));
+    let _server = server.unwrap();
+    let client = client.unwrap();
+    let deadline = || Deadline::after(5_000).unwrap();
+    announce_if(ClientState::Closed, ClientEvent::Probe, &client, deadline()).unwrap();
+    assert_eq!(registrations.load(Ordering::SeqCst), 0);
+    announce_if(ClientState::Closed, ClientEvent::Read, &client, deadline()).unwrap();
+    assert_eq!(registrations.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn a_probe_reuses_the_announced_connection_and_never_opens_another() {
+    let (client, server) = std::os::unix::net::UnixStream::pair().unwrap();
+    let (client, _server) = zbus::block_on(futures_lite::future::zip(
+        Builder::async_io_unix_stream(client).p2p().build(),
+        Builder::async_io_unix_stream(server)
+            .server(zbus::Guid::generate())
+            .unwrap()
+            .p2p()
+            .build(),
+    ));
+    let client = client.unwrap();
+    let guid = client.server_guid().clone();
+    let bus = connected(client);
+    let probed = bus.probe(Deadline::after(5_000).unwrap()).unwrap();
+    assert_eq!(probed.inner().server_guid(), &guid);
+}
+
+#[test]
+fn a_probe_with_no_time_left_never_reaches_the_bus() {
+    let expired = Deadline::after(0).unwrap();
+    let error = SharedBus::default().probe(expired).unwrap_err();
+    assert_eq!(error.code, ErrorCode::Timeout);
 }

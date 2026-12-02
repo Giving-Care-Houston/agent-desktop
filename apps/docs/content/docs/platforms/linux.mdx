@@ -113,6 +113,10 @@ An app appears in `list-apps` only when its toolkit registered on the accessibil
 agent-desktop launch google-chrome --arg=--force-renderer-accessibility
 ```
 
+Read-only checks such as `permissions` connect to the accessibility bus without announcing a listener. A command that reads a tree announces one, because Chromium and Electron report the active window only to a listener. On X11 a command that sent keys ends up to 200 ms after its last key, so the connection never closes while an app is still handling a key; a last client that leaves mid-key can crash GTK 3, Chromium and Electron apps.
+
+A node whose `GetActions` does not answer within 300 ms is read by index from `NActions` and `GetName`. WebKitGTK and Chromium content therefore stays in the snapshot. If that read fails too, the node keeps its place and its actions field is reported as failed.
+
 To drive the web contents with agent-browser instead, launch the app with `--cdp`; see [Chromium and Electron apps](/desktop/guides/chromium-and-electron). GTK apps nest deeply with unnamed `group` wrappers that `-i --compact` keeps; read past them, or let a skeleton find the drill targets. Electron native dialogs are not on the AT-SPI tree.
 
 ## Troubleshooting

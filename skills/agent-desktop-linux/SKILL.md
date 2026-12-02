@@ -59,6 +59,9 @@ use a private session and runtime directory for isolated work.
 - `press --app` works headless only when the target's window is active. Otherwise it sends nothing and returns `ACTION_FAILED`
   (`details.check: window_active`), or `STALE_REF` when the window has no process identity.
 - A Qt toggle button that offers only the `Toggle` action (no `Press`) flips its checked state on a headless `check` or `toggle`, but the app may not react as it does to a click (for example, a panel does not open). Verify the app's own result; when only a click opens it, the user must ask for `--headed`.
+- `permissions` and the other read-only probes connect to the accessibility bus without announcing a listener, so they never look like an assistive client to Chromium or Electron. A command that reads a tree announces one.
+- On X11 a command that sent keys ends up to 200 ms after its last key, before the accessibility connection closes. The last client leaving mid-key can crash GTK 3, Chromium and Electron apps.
+- A node whose `GetActions` does not answer within 300 ms is read by index from `NActions` and `GetName`, so WebKitGTK and Chromium content stays in the tree. When that also fails, the node keeps its place and its actions field is failed.
 - A GTK4 list or grid view has no row nodes, so `select` and `click` cannot pick a row.
 - A window can precede its content. Wait for the application's observable result; an accepted AT-SPI call or a changed
   selected value does not prove that handlers ran. Wait for each effect before another click.
