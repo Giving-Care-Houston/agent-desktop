@@ -45,7 +45,8 @@ mod imp {
     ) -> Result<Option<Rect>, AdapterError> {
         tracing::debug!(operation = ?op, "system: window operation");
         deadline.ensure_remaining()?;
-        let win_el = crate::system::window::window_resolve::window_element_for_info(win, deadline)?;
+        let win_el =
+            crate::system::window::window_resolve::window_element_for_command(win, deadline)?;
         match op {
             WindowOp::Resize { width, height } => {
                 require_settable(&win_el, kAXSizeAttribute, "resized", deadline)?;

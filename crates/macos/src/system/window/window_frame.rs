@@ -243,7 +243,7 @@ fn first_held(placed: Option<Rect>, sized: Option<Rect>) -> Option<(GeometryAxis
 }
 
 fn current_frame(win: &WindowInfo, deadline: Deadline) -> Result<Rect, AdapterError> {
-    let element = window_resolve::window_element_for_info(win, deadline)?;
+    let element = window_resolve::window_element_for_command(win, deadline)?;
     crate::tree::element_bounds::read_bounds_with_deadline(&element, deadline)?
         .ok_or_else(|| AdapterError::internal("window frame is unreadable"))
 }

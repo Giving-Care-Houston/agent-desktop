@@ -1,7 +1,11 @@
 use agent_desktop_core::{AdapterError, Deadline, ErrorCode, WindowInfo};
 
 use crate::system::window::cg_window::WindowRecord;
-use crate::tree::{AXElement, element_for_pid, properties::attributes::set_messaging_timeout};
+use crate::system::window::window_address::{
+    WindowAddress, WindowUse, address, element_by_title, elements_for_number, prepare_for_read,
+    windows_for_pid,
+};
+use crate::tree::{AXElement, element_for_pid};
 
 pub(crate) struct WindowIdentityEvidence<'a> {
     pub pid: i32,
@@ -11,25 +15,48 @@ pub(crate) struct WindowIdentityEvidence<'a> {
     pub bounds_hash: Option<u64>,
 }
 
-pub(crate) fn window_element_for_info(
+/// The one accessibility window a window command mutates. An application can
+/// expose two accessibility windows for one window number, and a command cannot
+/// choose between them, so it reports `AMBIGUOUS_TARGET` rather than acting on
+/// either.
+pub(crate) fn window_element_for_command(
     win: &WindowInfo,
     deadline: Deadline,
 ) -> Result<AXElement, AdapterError> {
-    window_element_for_info_with_deadline(win, deadline)
+    match address(win)? {
+        WindowAddress::Title { pid, title } => element_by_title(pid, title, deadline),
+        WindowAddress::Number => elements_for_number(win, WindowUse::Command, deadline)?
+            .pop()
+            .ok_or_else(|| window_not_accessible(&win.id)),
+    }
 }
 
-pub(crate) fn window_element_for_info_with_deadline(
+/// Every accessibility window a read observes the window through, in the order
+/// the application lists them. Two of them can carry one window number, which a
+/// read reports on instead of refusing.
+pub(crate) fn observation_window_elements(
+    win: &WindowInfo,
+    deadline: Deadline,
+) -> Result<Vec<AXElement>, AdapterError> {
+    match address(win)? {
+        WindowAddress::Title { pid, title } => Ok(vec![element_by_title(pid, title, deadline)?]),
+        WindowAddress::Number => elements_for_number(win, WindowUse::Observation, deadline),
+    }
+}
+
+/// The window a read observes, which is the first accessibility window the
+/// application lists for it.
+pub(crate) fn observation_window_element(
     win: &WindowInfo,
     deadline: Deadline,
 ) -> Result<AXElement, AdapterError> {
-    if win.is_process_owner() && win.title.is_empty() {
-        return Err(AdapterError::app_has_no_window(&win.app));
+    match observation_window_elements(win, deadline)?
+        .into_iter()
+        .next()
+    {
+        Some(element) => Ok(element),
+        None => Err(window_not_accessible(&win.id)),
     }
-    if win.id.is_empty() {
-        let pid = crate::system::process::process_identity::to_pid_t(win.pid)?;
-        return window_element_by_title(pid, &win.title, deadline);
-    }
-    resolve_window_element_strict(win, deadline)
 }
 
 pub(crate) fn resolve_capture_window(
@@ -126,16 +153,14 @@ fn window_record_matches_source(
     true
 }
 
-fn resolve_window_element_strict(
+/// The window number a window command or a read may act on: the number in the
+/// id, matched to a live CoreGraphics record that still belongs to the same
+/// process instance.
+pub(crate) fn verified_window_number(
     win: &WindowInfo,
     deadline: Deadline,
-) -> Result<AXElement, AdapterError> {
-    crate::tree::locator_deadline::remaining(deadline)?;
-    let (window_number, _) = locate_verified_record_until(win, deadline)?;
-    crate::tree::locator_deadline::remaining(deadline)?;
-    let pid = crate::system::process::process_identity::to_pid_t(win.pid)?;
-    ax_window_element_for_number(pid, window_number, deadline)?
-        .ok_or_else(|| window_not_accessible(&win.id))
+) -> Result<i64, AdapterError> {
+    Ok(locate_verified_record_until(win, deadline)?.0)
 }
 
 pub(crate) fn parse_window_number(id: &str) -> Option<i64> {
@@ -208,73 +233,6 @@ pub(crate) fn ax_window_element_for_number(
     Ok(matched.pop())
 }
 
-fn window_element_by_title(
-    pid: i32,
-    requested_title: &str,
-    deadline: Deadline,
-) -> Result<AXElement, AdapterError> {
-    let windows = windows_for_pid(pid, deadline)?;
-    let mut exact = Vec::new();
-    let mut window_count = 0_usize;
-    let mut only_window = None;
-    for window in windows {
-        if crate::tree::resolve::resolve_ax_read::read_string(&window, "AXRole", deadline)?
-            .as_deref()
-            != Some("AXWindow")
-        {
-            continue;
-        }
-        window_count += 1;
-        only_window = Some(window.clone());
-        let title =
-            crate::tree::resolve::resolve_ax_read::read_string(&window, "AXTitle", deadline)?;
-        if title.as_deref() == Some(requested_title) && !requested_title.is_empty() {
-            exact.push(window);
-        }
-    }
-    if exact.len() == 1 {
-        return Ok(exact.remove(0));
-    }
-    if exact.len() > 1 {
-        return Err(AdapterError::ambiguous_target(format!(
-            "Multiple windows have the exact title '{requested_title}'"
-        ))
-        .with_details(serde_json::json!({
-            "kind": "window_title_ambiguous",
-            "title": requested_title,
-            "candidate_count": exact.len(),
-        })));
-    }
-    if requested_title.is_empty() && window_count == 1 {
-        return only_window.ok_or_else(|| window_not_found(requested_title));
-    }
-    Err(window_not_found(requested_title))
-}
-
-fn windows_for_pid(pid: i32, deadline: Deadline) -> Result<Vec<AXElement>, AdapterError> {
-    let app = element_for_pid(pid);
-    #[cfg(target_os = "macos")]
-    {
-        crate::tree::application_windows::read(&app, deadline)
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        prepare_for_read(&app, deadline)?;
-        let windows = crate::tree::properties::attributes::copy_ax_array_result(&app, "AXWindows")
-            .ok()
-            .flatten()
-            .unwrap_or_default();
-        crate::tree::locator_deadline::remaining(deadline)?;
-        Ok(windows)
-    }
-}
-
-fn prepare_for_read(element: &AXElement, deadline: Deadline) -> Result<(), AdapterError> {
-    crate::tree::locator_deadline::remaining(deadline)?;
-    set_messaging_timeout(element, deadline)?;
-    Ok(())
-}
-
 #[cfg(target_os = "macos")]
 pub(crate) fn ax_window_id_with_deadline(
     window: &AXElement,
@@ -304,7 +262,7 @@ fn invalid_window_id(id: &str) -> AdapterError {
 /// contradicts `list-windows`, which correctly still lists it: screenshots and
 /// coordinate input address CoreGraphics windows, only the semantic path needs
 /// an accessibility element.
-fn window_not_accessible(id: &str) -> AdapterError {
+pub(crate) fn window_not_accessible(id: &str) -> AdapterError {
     AdapterError::new(
         ErrorCode::ActionNotSupported,
         format!("Window '{id}' exists but is not exposed through accessibility"),
@@ -319,7 +277,7 @@ fn window_not_accessible(id: &str) -> AdapterError {
     )
 }
 
-fn window_not_found(id: &str) -> AdapterError {
+pub(crate) fn window_not_found(id: &str) -> AdapterError {
     AdapterError::new(
         ErrorCode::WindowNotFound,
         format!("Window '{id}' not found"),
