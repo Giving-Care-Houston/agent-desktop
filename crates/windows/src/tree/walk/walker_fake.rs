@@ -9,7 +9,7 @@ use crate::tree::name_evidence::LabelOutcome;
 use crate::tree::properties::property_ids::TreeProperty;
 use crate::tree::properties::{ElementProperties, PropertyOutcome};
 use crate::tree::walk::walker::{
-    NodeKey, TreeSource, WalkBudget, WalkOutcome, walk_from_root, walk_vocabulary,
+    NodeKey, TreeSource, WalkBudget, WalkOutcome, walk_from_root, walk_node_evidence,
 };
 
 /// The benign end-of-list pair A14-3 measured: `code() == 0` with `result()`
@@ -45,9 +45,15 @@ pub(crate) struct FakeTree {
     wrappers: HashSet<i32>,
     faults: EnumerationFaults,
     reads: HashMap<i32, Vec<(TreeProperty, PropertyOutcome)>>,
+    owner_minimized: bool,
 }
 
 impl FakeTree {
+    pub(crate) fn in_minimized_window(mut self) -> Self {
+        self.owner_minimized = true;
+        self
+    }
+
     pub(crate) fn with_children(mut self, parent: i32, children: &[i32]) -> Self {
         if let Some(first) = children.first() {
             self.first.insert(parent, *first);
@@ -176,12 +182,9 @@ impl TreeSource for FakeTree {
     fn evidence(&self, node: &i32) -> (ElementProperties, LocatorEvidence, u64) {
         let properties =
             ElementProperties::from_reads(self.reads.get(node).cloned().unwrap_or_default());
-        let vocabulary = walk_vocabulary(&properties, &LabelOutcome::Unlabelled);
-        (
-            properties.clone(),
-            properties.locator_evidence(vocabulary),
-            0,
-        )
+        let (properties, evidence) =
+            walk_node_evidence(properties, &LabelOutcome::Unlabelled, self.owner_minimized);
+        (properties, evidence, 0)
     }
 
     fn is_web_wrapper(&self, node: &i32, _properties: &ElementProperties) -> bool {
