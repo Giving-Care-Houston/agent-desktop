@@ -55,6 +55,7 @@ struct ActionFixture {
     names_hang: bool,
     bulk_calls: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     count_calls: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    name_calls: std::sync::Arc<std::sync::atomic::AtomicUsize>,
 }
 
 #[zbus::interface(name = "org.a11y.atspi.Action")]
@@ -67,6 +68,8 @@ impl ActionFixture {
     }
 
     async fn get_name(&self, index: i32) -> zbus::fdo::Result<String> {
+        self.name_calls
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         if self.names_hang {
             async_io::Timer::after(std::time::Duration::from_secs(30)).await;
         }
@@ -92,6 +95,7 @@ struct ActionRun {
     elapsed: std::time::Duration,
     bulk_calls: usize,
     count_calls: usize,
+    name_calls: usize,
 }
 
 fn run_actions(bulk: BulkBehavior, count: i32, names_hang: bool) -> ActionRun {
@@ -99,6 +103,7 @@ fn run_actions(bulk: BulkBehavior, count: i32, names_hang: bool) -> ActionRun {
     use zbus::connection::Builder;
     let bulk_calls = Arc::new(AtomicUsize::new(0));
     let count_calls = Arc::new(AtomicUsize::new(0));
+    let name_calls = Arc::new(AtomicUsize::new(0));
     let (near, far) = std::os::unix::net::UnixStream::pair().unwrap();
     let (client, server) = zbus::block_on(futures_lite::future::zip(
         Builder::async_io_unix_stream(near)
@@ -117,6 +122,7 @@ fn run_actions(bulk: BulkBehavior, count: i32, names_hang: bool) -> ActionRun {
                     names_hang,
                     bulk_calls: bulk_calls.clone(),
                     count_calls: count_calls.clone(),
+                    name_calls: name_calls.clone(),
                 },
             )
             .unwrap()
@@ -136,6 +142,7 @@ fn run_actions(bulk: BulkBehavior, count: i32, names_hang: bool) -> ActionRun {
         elapsed: started.elapsed(),
         bulk_calls: bulk_calls.load(Ordering::SeqCst),
         count_calls: count_calls.load(Ordering::SeqCst),
+        name_calls: name_calls.load(Ordering::SeqCst),
     }
 }
 
@@ -171,6 +178,25 @@ fn indexed_names_that_never_answer_fail_the_field_with_the_get_actions_cause() {
     assert_eq!(
         run.actions,
         Field::Failed("GetActions did not answer in time".to_owned())
+    );
+    assert!(
+        run.elapsed < std::time::Duration::from_secs(3),
+        "{:?}",
+        run.elapsed
+    );
+}
+
+#[test]
+fn a_failing_index_stops_the_fallback_before_the_remaining_names_are_read() {
+    let run = run_actions(BulkBehavior::Hangs, 100, true);
+    assert_eq!(
+        run.actions,
+        Field::Failed("GetActions did not answer in time".to_owned())
+    );
+    assert!(
+        run.name_calls <= super::ACTION_NAMES_IN_FLIGHT,
+        "{} GetName calls were issued",
+        run.name_calls
     );
     assert!(
         run.elapsed < std::time::Duration::from_secs(3),
