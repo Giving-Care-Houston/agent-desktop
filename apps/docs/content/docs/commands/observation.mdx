@@ -185,7 +185,7 @@ agent-desktop screenshot [PATH] [--app NAME] [--window-id ID] [--screen N]
   <tbody>
     <tr><td><code>PATH</code></td><td>none</td><td>Save the image to this file. Without it, the image returns base64-encoded in <code>data.data</code>.</td></tr>
     <tr><td><code>--app NAME</code></td><td>none</td><td>Capture this app's window.</td></tr>
-    <tr><td><code>--window-id ID</code></td><td>none</td><td>Capture one window by id.</td></tr>
+    <tr><td><code>--window-id ID</code></td><td>none</td><td>Capture one window by id. The id is looked up first. With <code>--app</code>, the window must belong to a running instance of that app.</td></tr>
     <tr><td><code>--screen N</code></td><td>none</td><td>Capture the display at index <code>N</code> of <code>list-displays</code>, where <code>0</code> is the primary. Cannot combine with <code>--app</code> or <code>--window-id</code>.</td></tr>
   </tbody>
 </table>
@@ -202,6 +202,8 @@ agent-desktop screenshot --screen 0 screen.png
   "data": { "format": "png", "height": 900, "path": "/tmp/screen.png", "scale_factor": 1.0, "width": 1440 }
 }
 ```
+
+`screenshot --app`, `snapshot --app` and `list-windows --app` read the same set of windows for an app. An app that has only hidden helper windows returns `WINDOW_NOT_FOUND` from all three. When several running instances share an app name, `--window-id` selects the window and its instance; the app name alone returns `AMBIGUOUS_TARGET`.
 
 Errors specific to `screenshot`: `PERM_DENIED` without screen-capture permission; `INVALID_ARGS` for `--screen` with a window selector, an out-of-range index, or an unwritable `PATH`; `WINDOW_NOT_FOUND` or `APP_NOT_FOUND` for an unknown target. On Linux, a covered window on a non-compositing window manager fails with `ACTION_FAILED` and `details.reason: "covered"`, and a display capture under a compositing one returns `PLATFORM_NOT_SUPPORTED`.
 

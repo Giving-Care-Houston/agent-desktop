@@ -146,7 +146,17 @@ fn focused_identity(
         Err(error) if crate::system::window::window_bridge::is_unavailable(&error) => None,
         Err(error) => return Err(error),
     };
+    if let Some(number) = number
+        && !window_is_listed(number)?
+    {
+        tracing::debug!(pid, number, "focused window is not in the window inventory");
+        return Ok(None);
+    }
     Ok(Some((title, number)))
+}
+
+fn window_is_listed(number: i64) -> Result<bool, AdapterError> {
+    Ok(crate::system::window::cg_window_exact::window_is_listed(number)?.unwrap_or(true))
 }
 
 fn is_transient_surface_role(role: &str) -> bool {
