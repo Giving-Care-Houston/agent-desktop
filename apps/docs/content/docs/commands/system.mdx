@@ -161,7 +161,7 @@ agent-desktop --session "$AGENT_DESKTOP_SESSION" cursor-overlay disable
 }
 ```
 
-`rendered: true` means a renderer started from this binary and confirmed the draw. `rendered: false` means the setting was saved but nothing was drawn, as on Linux Wayland, or when the running binary is not `agent-desktop` or the npm platform name `agent-desktop-<darwin|win32>-<x64|arm64>`. With `--agent-id`, `enable` saves the style as that agent's profile. `disable` stops every cursor in the session; if teardown cannot be confirmed, the setting is still saved and the error's disposition is `delivery_uncertain`. How headed actions and the overlay interact is in [Headed mode](/desktop/guides/headed-mode#see-where-actions-land).
+`rendered: true` means a renderer started from this binary, the endpoint that answered belongs to that renderer, and it acknowledged a control after it committed its first frame. It does not read a pixel back from the screen. `rendered: false` means the setting was saved but nothing was drawn, as on Linux Wayland, or when the running binary is not `agent-desktop` or the npm platform name `agent-desktop-<darwin|win32>-<x64|arm64>`. With `--agent-id`, `enable` saves the style as that agent's profile. `disable` stops every cursor in the session; if teardown cannot be confirmed, the setting is still saved and the error's disposition is `delivery_uncertain`. How headed actions and the overlay interact is in [Headed mode](/desktop/guides/headed-mode#see-where-actions-land).
 
 ## trace
 

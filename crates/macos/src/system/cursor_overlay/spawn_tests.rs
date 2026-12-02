@@ -108,8 +108,46 @@ fn only_a_drawn_renderer_is_reported_as_started() {
         drawn(
             spawned
                 .on(RendererEvent::PeerVerified)
-                .on(RendererEvent::DrawConfirmed)
+                .on(RendererEvent::FrameAcknowledged)
         )
         .is_ok()
     );
+}
+
+#[test]
+fn an_enable_for_an_inactive_session_is_not_reported_as_rendered() {
+    let session = "run-inactive".to_owned();
+    let style = agent_desktop_core::CursorOverlayConfig::enabled(None, 6)
+        .unwrap()
+        .style()
+        .clone();
+    let error = inactive_session(&CursorOverlayControl::enable(session.clone(), style))
+        .expect_err("an enable with nothing active must not claim a renderer");
+    assert_eq!(error.code, ErrorCode::PlatformNotSupported);
+    assert!(inactive_session(&CursorOverlayControl::hide(session.clone())).is_ok());
+    assert!(inactive_session(&CursorOverlayControl::disable(session)).is_ok());
+}
+
+#[test]
+fn the_peer_of_a_socket_is_named_by_its_process_id() {
+    let (left, right) = UnixStream::pair().unwrap();
+
+    assert_eq!(peer_pid(&left), Some(std::process::id()));
+    assert_eq!(peer_pid(&right), Some(std::process::id()));
+}
+
+#[test]
+fn the_acknowledgement_request_is_a_show_for_the_same_session_and_agent() {
+    let style = agent_desktop_core::CursorOverlayConfig::enabled(None, 6)
+        .unwrap()
+        .style()
+        .clone();
+    let enable =
+        CursorOverlayControl::enable("run-ack".into(), style).with_agent_id(Some("a1".into()));
+
+    let request = acknowledgement_request(&enable);
+
+    assert!(request.is_show() && request.expects_acknowledgement());
+    assert_eq!(request.session_id(), "run-ack");
+    assert_eq!(request.agent_id(), Some("a1"));
 }

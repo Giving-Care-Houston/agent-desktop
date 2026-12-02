@@ -22,7 +22,7 @@ pub(crate) fn update(control: &CursorOverlayControl) -> Result<(), AdapterError>
     if !control.is_transient()
         && !super::child::session_active(control.session_id(), control.agent_id())
     {
-        return Ok(());
+        return inactive_session(control);
     }
     let budget = if matches!(control, CursorOverlayControl::Present { .. }) {
         CURSOR_ARRIVAL_TIMEOUT_MS
@@ -46,9 +46,17 @@ pub(crate) fn update(control: &CursorOverlayControl) -> Result<(), AdapterError>
         return Ok(());
     }
     if !super::child::session_active(control.session_id(), control.agent_id()) {
-        return Ok(());
+        return inactive_session(control);
     }
     spawn(&socket, control, deadline)
+}
+
+fn inactive_session(control: &CursorOverlayControl) -> Result<(), AdapterError> {
+    if control.is_enable() {
+        return Err(AdapterError::not_supported("update_cursor_overlay")
+            .with_platform_detail("the session has no active cursor overlay to draw for"));
+    }
+    Ok(())
 }
 
 fn broadcast(control: &CursorOverlayControl) -> Result<(), AdapterError> {
@@ -135,18 +143,31 @@ fn spawn(
     }
     drop(stdin);
     let mut state = RendererState::NotStarted.on(RendererEvent::SpawnStarted);
+    let acknowledge = acknowledgement_request(control);
     while !deadline.is_expired() {
-        if UnixStream::connect(socket).is_ok() {
-            state = state
-                .on(RendererEvent::PeerVerified)
-                .on(RendererEvent::DrawConfirmed);
-            thread::spawn(move || {
-                let _ = child.wait();
-            });
-            return drawn(state);
+        let Ok(stream) = UnixStream::connect(socket) else {
+            thread::sleep(Duration::from_millis(10));
+            continue;
+        };
+        state = state.on(if peer_pid(&stream) == Some(child.id()) {
+            RendererEvent::PeerVerified
+        } else {
+            RendererEvent::PeerRejected
+        });
+        if state == RendererState::PeerVerified
+            && exchange(stream, &acknowledge, deadline).unwrap_or(false)
+        {
+            state = state.on(RendererEvent::FrameAcknowledged);
         }
-        thread::sleep(Duration::from_millis(10));
+        if !state.is_rendered() {
+            break;
+        }
+        thread::spawn(move || {
+            let _ = child.wait();
+        });
+        return drawn(state);
     }
+    debug_assert!(!state.on(RendererEvent::DeadlineElapsed).is_rendered());
     if !terminate_child(&mut child) {
         return Err(AdapterError::internal(
             "Cursor overlay child did not exit after startup failure",
@@ -170,6 +191,28 @@ fn require_renderer_image(executable: &Path) -> Result<(), AdapterError> {
             "the overlay renderer is only started from the {RENDERER_IMAGE_STEM} image or its npm platform name, not '{stem}'"
         )),
     )
+}
+
+fn acknowledgement_request(control: &CursorOverlayControl) -> CursorOverlayControl {
+    CursorOverlayControl::show(control.session_id().to_owned())
+        .with_agent_id(control.agent_id().map(str::to_owned))
+}
+
+fn peer_pid(stream: &UnixStream) -> Option<u32> {
+    const SOL_LOCAL: libc::c_int = 0;
+    const LOCAL_PEERPID: libc::c_int = 0x002;
+    let mut pid: libc::pid_t = 0;
+    let mut length = std::mem::size_of::<libc::pid_t>() as libc::socklen_t;
+    let status = unsafe {
+        libc::getsockopt(
+            std::os::fd::AsRawFd::as_raw_fd(stream),
+            SOL_LOCAL,
+            LOCAL_PEERPID,
+            (&mut pid as *mut libc::pid_t).cast(),
+            &mut length,
+        )
+    };
+    (status == 0 && pid > 0).then_some(pid as u32)
 }
 
 fn drawn(state: RendererState) -> Result<(), AdapterError> {
@@ -199,7 +242,7 @@ fn send_until(
     control: &CursorOverlayControl,
     deadline: Deadline,
 ) -> Result<bool, AdapterError> {
-    let mut stream = match UnixStream::connect(socket) {
+    let stream = match UnixStream::connect(socket) {
         Ok(stream) => stream,
         Err(error)
             if matches!(
@@ -216,6 +259,14 @@ fn send_until(
             );
         }
     };
+    exchange(stream, control, deadline)
+}
+
+fn exchange(
+    mut stream: UnixStream,
+    control: &CursorOverlayControl,
+    deadline: Deadline,
+) -> Result<bool, AdapterError> {
     let remaining = deadline.remaining();
     if remaining.is_zero() {
         return Err(AdapterError::internal(

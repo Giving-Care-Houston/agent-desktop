@@ -13,11 +13,11 @@ const EVENTS: [E; 6] = [
     E::SpawnStarted,
     E::PeerVerified,
     E::PeerRejected,
-    E::DrawConfirmed,
+    E::FrameAcknowledged,
     E::DeadlineElapsed,
 ];
 
-const HAPPY_PATH: [E; 3] = [E::SpawnStarted, E::PeerVerified, E::DrawConfirmed];
+const HAPPY_PATH: [E; 3] = [E::SpawnStarted, E::PeerVerified, E::FrameAcknowledged];
 
 fn run(events: &[E]) -> S {
     events
@@ -56,7 +56,7 @@ fn the_transition_table_has_exactly_the_advancing_edges() {
         vec![
             (S::NotStarted, E::SpawnStarted, S::Spawned),
             (S::Spawned, E::PeerVerified, S::PeerVerified),
-            (S::PeerVerified, E::DrawConfirmed, S::Drawn),
+            (S::PeerVerified, E::FrameAcknowledged, S::Drawn),
         ]
     );
 }
@@ -91,9 +91,9 @@ fn every_event_sequence_to_depth_six_is_rendered_only_when_it_starts_with_the_wh
 }
 
 #[test]
-fn a_draw_without_a_verified_peer_or_a_started_renderer_never_reports_rendered() {
-    assert!(!run(&[E::DrawConfirmed]).is_rendered());
-    assert!(!run(&[E::SpawnStarted, E::DrawConfirmed]).is_rendered());
-    assert!(!run(&[E::SpawnRefused, E::DrawConfirmed]).is_rendered());
-    assert!(!run(&[E::SpawnStarted, E::PeerRejected, E::DrawConfirmed]).is_rendered());
+fn an_acknowledgement_without_a_verified_peer_or_a_started_renderer_never_reports_rendered() {
+    assert!(!run(&[E::FrameAcknowledged]).is_rendered());
+    assert!(!run(&[E::SpawnStarted, E::FrameAcknowledged]).is_rendered());
+    assert!(!run(&[E::SpawnRefused, E::FrameAcknowledged]).is_rendered());
+    assert!(!run(&[E::SpawnStarted, E::PeerRejected, E::FrameAcknowledged]).is_rendered());
 }
