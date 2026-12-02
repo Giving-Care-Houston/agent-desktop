@@ -9,13 +9,7 @@
 
 use agent_desktop_core::{Point, Rect};
 
-/// The scale the label card is drawn at, whatever the cursor's size.
-///
-/// The card carries text the reader has to read, and the macOS overlay sets it
-/// at its one type size while `--size` scales only the pointer. Scaling the
-/// card here as well made a small cursor carry a caption at half its
-/// legible size, and made the same session draw two different cards on the two
-/// platforms.
+/// The label card's scale. `--size` scales the pointer only, as on macOS.
 pub(crate) const LABEL_SCALE: f64 = 1.0;
 
 /// The cursor glyph's box, and the four-point dart drawn inside it, with the

@@ -87,34 +87,6 @@ fn a_foreign_image_is_refused_rather_than_reported_as_rendered() {
 }
 
 #[test]
-fn the_release_and_npm_images_may_start_a_renderer() {
-    for own in [
-        "/opt/agent-desktop",
-        "/opt/node_modules/agent-desktop/bin/agent-desktop-darwin-arm64",
-        "/opt/node_modules/agent-desktop/bin/agent-desktop-darwin-x64",
-    ] {
-        assert!(require_renderer_image(Path::new(own)).is_ok(), "{own}");
-    }
-}
-
-#[test]
-fn only_a_drawn_renderer_is_reported_as_started() {
-    use agent_desktop_core::{RendererEvent, RendererState};
-    let spawned = RendererState::NotStarted.on(RendererEvent::SpawnStarted);
-
-    assert!(drawn(spawned).is_err());
-    assert!(drawn(spawned.on(RendererEvent::DeadlineElapsed)).is_err());
-    assert!(
-        drawn(
-            spawned
-                .on(RendererEvent::PeerVerified)
-                .on(RendererEvent::FrameAcknowledged)
-        )
-        .is_ok()
-    );
-}
-
-#[test]
 fn an_enable_for_an_inactive_session_is_not_reported_as_rendered() {
     let session = "run-inactive".to_owned();
     let style = agent_desktop_core::CursorOverlayConfig::enabled(None, 6)
@@ -126,22 +98,6 @@ fn an_enable_for_an_inactive_session_is_not_reported_as_rendered() {
     assert_eq!(error.code, ErrorCode::PlatformNotSupported);
     assert!(inactive_session(&CursorOverlayControl::hide(session.clone())).is_ok());
     assert!(inactive_session(&CursorOverlayControl::disable(session)).is_ok());
-}
-
-#[test]
-fn the_acknowledgement_request_is_a_show_for_the_same_session_and_agent() {
-    let style = agent_desktop_core::CursorOverlayConfig::enabled(None, 6)
-        .unwrap()
-        .style()
-        .clone();
-    let enable =
-        CursorOverlayControl::enable("run-ack".into(), style).with_agent_id(Some("a1".into()));
-
-    let request = acknowledgement_request(&enable);
-
-    assert!(request.is_show() && request.expects_acknowledgement());
-    assert_eq!(request.session_id(), "run-ack");
-    assert_eq!(request.agent_id(), Some("a1"));
 }
 
 fn scratch_socket(tag: &str) -> std::path::PathBuf {

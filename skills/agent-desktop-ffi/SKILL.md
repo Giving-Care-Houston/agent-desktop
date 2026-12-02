@@ -97,8 +97,8 @@ ABI. A bare `@eN` ref returns
 
 - **No cursor overlay from a host.** The FFI exposes no cursor overlay call. A session
   that has the overlay enabled never starts a renderer from a host process, because only
-  the CLI image (or its npm platform name) may. The overlay update is skipped, logged at
-  debug level, and the action result is unchanged.
+  the CLI image (or its npm platform name) may. The overlay update is skipped and logged,
+  and the action result is unchanged.
 
 - **Generation-safe direct APIs.** Every direct targeting function takes
   process-generation evidence: `AdExactRefEntry`, `AdExactWindowInfo`,

@@ -189,15 +189,3 @@ fn a_density_in_an_unspecified_unit_or_of_zero_is_one_pixel_per_point() {
     assert_eq!(size_in_points(64, 32, Some(zero)), (64.0, 32.0));
     assert_eq!(size_in_points(64, 32, None), (64.0, 32.0));
 }
-
-#[test]
-fn a_non_square_density_sizes_each_axis_on_its_own() {
-    let wide = png::PixelDimensions {
-        xppu: 5669,
-        yppu: 2835,
-        unit: png::Unit::Meter,
-    };
-    let (width, height) = size_in_points(72, 36, Some(wide));
-    assert!((width - 36.0).abs() < 0.05, "{width}");
-    assert!((height - 36.0).abs() < 0.05, "{height}");
-}

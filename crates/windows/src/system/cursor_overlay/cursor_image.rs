@@ -6,10 +6,7 @@
 //! re-checks its image, so a replaced PNG is decoded again and one that failed
 //! to decode is retried once it changes. It is drawn at the style's size, with
 //! its hotspot on the pose point, the way the macOS renderer draws it. Its size
-//! is in points: a PNG that records its pixel density in a `pHYs` chunk is
-//! drawn at the size that density gives it, so artwork exported at 2x or 4x is
-//! not drawn two or four times too large, and the hotspot, given in image
-//! points, lands on the same spot of the artwork on both platforms.
+//! is in points, from the PNG's `pHYs` density, as on macOS.
 
 use std::cell::RefCell;
 use std::collections::HashMap;

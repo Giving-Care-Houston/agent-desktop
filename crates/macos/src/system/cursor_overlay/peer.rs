@@ -3,18 +3,12 @@
 use agent_desktop_core::is_renderer_image_stem;
 use std::os::unix::ffi::OsStringExt;
 use std::os::unix::net::UnixStream;
-use std::path::Path;
 
 pub(super) fn peer_runs_renderer_image(stream: &UnixStream) -> bool {
     peer_pid(stream)
         .and_then(image_path_of)
-        .is_some_and(|path| image_is_renderer(&path))
-}
-
-pub(super) fn image_is_renderer(path: &Path) -> bool {
-    path.file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(|name| is_renderer_image_stem(name, "darwin"))
+        .and_then(|path| path.file_name()?.to_str().map(str::to_owned))
+        .is_some_and(|name| is_renderer_image_stem(&name, "darwin"))
 }
 
 pub(super) fn image_path_of(pid: u32) -> Option<std::path::PathBuf> {

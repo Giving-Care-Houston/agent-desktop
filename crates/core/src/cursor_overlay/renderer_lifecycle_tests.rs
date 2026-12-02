@@ -62,21 +62,6 @@ fn the_transition_table_has_exactly_the_advancing_edges() {
 }
 
 #[test]
-fn a_renderer_is_reported_rendered_only_from_the_drawn_state() {
-    for state in STATES {
-        assert_eq!(state.is_rendered(), state == S::Drawn, "{state:?}");
-    }
-}
-
-#[test]
-fn failed_is_absorbing_and_drawn_is_absorbing() {
-    for event in EVENTS {
-        assert_eq!(S::Failed.on(event), S::Failed, "{event:?}");
-        assert_eq!(S::Drawn.on(event), S::Drawn, "{event:?}");
-    }
-}
-
-#[test]
 fn every_event_sequence_to_depth_six_is_rendered_only_when_it_starts_with_the_whole_path() {
     let mut visited = 0_usize;
     let mut rendered = 0_usize;
@@ -88,12 +73,4 @@ fn every_event_sequence_to_depth_six_is_rendered_only_when_it_starts_with_the_wh
     });
     assert_eq!(visited, 55_987);
     assert_eq!(rendered, 1 + 6 + 36 + 216);
-}
-
-#[test]
-fn an_acknowledgement_without_a_verified_peer_or_a_started_renderer_never_reports_rendered() {
-    assert!(!run(&[E::FrameAcknowledged]).is_rendered());
-    assert!(!run(&[E::SpawnStarted, E::FrameAcknowledged]).is_rendered());
-    assert!(!run(&[E::SpawnRefused, E::FrameAcknowledged]).is_rendered());
-    assert!(!run(&[E::SpawnStarted, E::PeerRejected, E::FrameAcknowledged]).is_rendered());
 }

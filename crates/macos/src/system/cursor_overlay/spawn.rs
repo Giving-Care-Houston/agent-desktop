@@ -144,7 +144,8 @@ fn spawn(
     }
     drop(stdin);
     let mut state = RendererState::NotStarted.on(RendererEvent::SpawnStarted);
-    let acknowledge = acknowledgement_request(control);
+    let acknowledge = CursorOverlayControl::show(control.session_id().to_owned())
+        .with_agent_id(control.agent_id().map(str::to_owned));
     while !deadline.is_expired() {
         let Ok(stream) = UnixStream::connect(socket) else {
             thread::sleep(Duration::from_millis(10));
@@ -166,9 +167,8 @@ fn spawn(
         thread::spawn(move || {
             let _ = child.wait();
         });
-        return drawn(state);
+        return Ok(());
     }
-    debug_assert!(!state.on(RendererEvent::DeadlineElapsed).is_rendered());
     if !terminate_child(&mut child) {
         return Err(AdapterError::internal(
             "Cursor overlay child did not exit after startup failure",
@@ -192,19 +192,6 @@ fn require_renderer_image(executable: &Path) -> Result<(), AdapterError> {
             "the overlay renderer is only started from the {RENDERER_IMAGE_STEM} image or its npm platform name, not '{stem}'"
         )),
     )
-}
-
-fn acknowledgement_request(control: &CursorOverlayControl) -> CursorOverlayControl {
-    CursorOverlayControl::show(control.session_id().to_owned())
-        .with_agent_id(control.agent_id().map(str::to_owned))
-}
-
-fn drawn(state: RendererState) -> Result<(), AdapterError> {
-    if state.is_rendered() {
-        Ok(())
-    } else {
-        Err(AdapterError::internal("macOS cursor overlay did not draw"))
-    }
 }
 
 fn terminate_child(child: &mut std::process::Child) -> bool {

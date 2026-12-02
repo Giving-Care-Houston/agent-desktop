@@ -1,16 +1,8 @@
-//! Which file stems are this tool's own binary.
+//! Which file stems are this tool's own binary, for renderer spawn and peer checks.
 //!
-//! A platform spawns a renderer only from the CLI's own image, and a Windows
-//! client hands controls only to a pipe server running that image. Both read
-//! their answer here, so what may be forked and what may be trusted cannot
-//! drift apart.
-//!
-//! The release archives ship the CLI as `agent-desktop`. The npm package keeps
-//! it under its per-platform name, `agent-desktop-<os>-<arch>`, and its
-//! launcher runs that file, so an npm install never runs an image called
-//! `agent-desktop`. Those exact names are accepted for the platform they were
-//! built for and nothing else: a suffix that is merely close, or one that
-//! belongs to another platform, is a stranger.
+//! Release archives ship `agent-desktop`; the npm package ships
+//! `agent-desktop-<os>-<arch>`. Those exact names are accepted for the asking
+//! platform only.
 
 /// The stem of the CLI as a release archive ships it.
 pub const RENDERER_IMAGE_STEM: &str = "agent-desktop";
