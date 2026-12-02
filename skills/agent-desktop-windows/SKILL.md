@@ -67,7 +67,7 @@ PowerShell appends a line ending to piped text, so `--stdin` keeps it; use `cmd 
   without a name the read is refused with `AMBIGUOUS_TARGET` rather than reading a different popover.
   Shell surfaces are separate from ordinary window inventory. `quick-settings`
   refuses with `INVALID_ARGS` naming `action-center`.
-- Action Center opens with Win+A before Windows 11 and Win+N from build 22000 (only Win+A is verified on a real build). `click` on an Expand-only button toggles it and needs `--headed`.
+- Verified on Server 2019 only: Action Center opens with Win+A (Win+N from build 22000, untested). `click` on an Expand-only button toggles it and needs `--headed`; a press that opens a modal returns `delivered_verified` once a new window shows, so read the dialog by its window id. A `TextPattern` control with no `ValuePattern` takes `type` and `get` reads its text. A tree hidden by higher integrity returns `PERM_DENIED`.
 - Notification reads adopt an already-open Action Center headless; opening it
   and notification mutations require headed permission. Indices can reorder:
   copy the expected app and title from a fresh listing before a single-item action.

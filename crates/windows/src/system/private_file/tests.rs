@@ -4,6 +4,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 #[path = "locality_tests.rs"]
 mod locality_tests;
+#[path = "owner_group_tests.rs"]
+mod owner_group_tests;
+
 #[path = "owner_tests.rs"]
 mod owner_tests;
 

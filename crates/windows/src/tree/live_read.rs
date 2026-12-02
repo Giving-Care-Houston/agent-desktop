@@ -64,9 +64,10 @@ pub(crate) fn gate_live_evidence(
 #[cfg(target_os = "windows")]
 mod imp {
     use super::{LiveRead, stale_reader_error, target_read_reports_vanished};
+    use crate::tree::document_text::read_live_with_document_text;
     use crate::tree::element::{UIAElement, uia_element};
     use crate::tree::name_evidence::{LabelOutcome, read_label};
-    use crate::tree::properties::{ElementProperties, read_live_bounded};
+    use crate::tree::properties::ElementProperties;
     use crate::tree::walk::walker::walk_vocabulary;
     use agent_desktop_core::{AdapterError, Deadline, NativeHandle, ProcessId};
 
@@ -80,7 +81,7 @@ mod imp {
     /// answers with a partial bundle claiming completeness.
     ///
     /// Wires `properties::read_live_bounded` rather than the unbounded
-    /// `read_live`: the property set is 43 properties wide, one cross-process
+    /// `read_live`: the property set is the whole walk set, dozens of properties wide, one cross-process
     /// call apiece, and nothing checked the operation deadline between them -
     /// a poll-style caller (`resolve.rs`'s retry loop, core's ref-action poll)
     /// could overshoot its own user-visible timeout on every single iteration.
@@ -102,7 +103,7 @@ mod imp {
             deadline,
             outside_visible_area,
             corroborate_verified_process,
-            |element| read_live_bounded(element, deadline),
+            |element| read_live_with_document_text(element, deadline),
             |element| read_label(element, false),
         )?;
         let actions = std::mem::replace(

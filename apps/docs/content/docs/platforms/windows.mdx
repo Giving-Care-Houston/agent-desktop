@@ -79,9 +79,18 @@ Use `$env:NAME = 'value'` instead of `export`, and `| ConvertFrom-Json` instead 
 Chromium 138 and later exposes a full UIA tree with no flag, but the first read starts the renderer's accessibility build and returns a small fraction of the tree. A cold launch takes 10 to 25 seconds to settle.
 
 - Pass a longer `--timeout-ms` to `snapshot` instead of concluding the tree is empty.
+- A window that stays thin after the settle returns `ACTION_FAILED` and names `--force-electron-a11y` in its suggestion, instead of a bare `TIMEOUT`.
 - A settled tree with boundary nodes carrying `children_count` and no controls is a depth effect: drill into a boundary with `snapshot --root`.
 - For the web contents of an app you can launch fresh, `launch --cdp` opens a DevTools port for agent-browser; see [Chromium and Electron apps](/desktop/guides/chromium-and-electron).
 - A WPF window read before its automation peer exists can bind an empty generic provider. Take a new snapshot after a few seconds.
+
+## Actions that open dialogs, expanders and editors
+
+- `click` on a button that offers Expand and Collapse but no Invoke toggles it through ExpandCollapse and reads the state back. It takes the foreground, so headless it returns `POLICY_DENIED`; pass `--headed`.
+- A press that opens a modal dialog returns `delivered_verified` as soon as the target process shows a new window. Read the dialog by its own window id from `list-windows`.
+- A text control that exposes `TextPattern` and no `ValuePattern` advertises `TypeText` and gets a ref. `get` returns its document text up to 2048 characters.
+- A selection container such as a list box advertises `Select`; pass the item name.
+- A snapshot walks up to 128 raw levels. A target at a higher integrity level than the caller returns `PERM_DENIED` when its tree is hidden by UIPI, never an empty complete tree.
 
 ## Troubleshooting
 

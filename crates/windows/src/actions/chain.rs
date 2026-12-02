@@ -28,7 +28,7 @@ use crate::tree::properties::property_ids::TreeProperty;
 #[cfg(target_os = "windows")]
 use crate::tree::properties::read_one;
 #[cfg(target_os = "windows")]
-use uiautomation::patterns::{UIInvokePattern, UILegacyIAccessiblePattern, UISelectionItemPattern};
+use uiautomation::patterns::{UILegacyIAccessiblePattern, UISelectionItemPattern};
 
 pub(crate) const INVOKE_LABEL: &str = "InvokePattern.Invoke";
 pub(crate) const LEGACY_LABEL: &str = "LegacyIAccessible.DoDefaultAction";
@@ -94,18 +94,6 @@ pub(crate) fn after_delivery(error: AdapterError) -> AdapterError {
 #[cfg(target_os = "windows")]
 pub(crate) fn invoke_available(element: &UIAElement) -> bool {
     read_one(element, TreeProperty::InvokeAvailable).flag() == Some(true)
-}
-
-/// Invokes `InvokePattern` and classifies the write.
-#[cfg(target_os = "windows")]
-pub(crate) fn invoke_pattern_delivered(element: &UIAElement) -> Result<bool, AdapterError> {
-    match element.0.get_pattern::<UIInvokePattern>() {
-        Ok(pattern) => match pattern.invoke() {
-            Ok(()) => classify_success(),
-            Err(error) => classify_write("Invoke", INVOKE_LABEL, &error),
-        },
-        Err(error) => classify_write("get_pattern", INVOKE_LABEL, &error),
-    }
 }
 
 /// Whether the element names a LegacyIAccessible default action.

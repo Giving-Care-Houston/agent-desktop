@@ -40,13 +40,34 @@ pub(crate) struct ProcessRow {
     pub(crate) name: String,
 }
 
-/// `CreateToolhelp32Snapshot` reports failure as `INVALID_HANDLE_VALUE`
-/// (`-1`), never as a null handle, so an `is_null` guard can never fire and
-/// a failed call would read as an empty enumeration rather than an error.
 /// Snapshots every running process's image name from the ToolHelp table.
+///
+/// `CreateToolhelp32Snapshot` reports failure as `INVALID_HANDLE_VALUE`
+/// (`-1`), never as a null handle. The walk ends cleanly only on
+/// `ERROR_NO_MORE_FILES`; any other end is a truncated table and an error, so
+/// a half-read process list never reads as the whole machine.
 #[cfg(target_os = "windows")]
 pub(crate) fn process_snapshot() -> Result<Vec<ProcessRow>, AdapterError> {
-    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+    let mut rows = Vec::new();
+    for_each_process(|entry| {
+        rows.push(ProcessRow {
+            pid: ProcessId::from(entry.th32ProcessID),
+            parent: ProcessId::from(entry.th32ParentProcessID),
+            name: process_identity::wide_buffer_to_string(&entry.szExeFile),
+        });
+        std::ops::ControlFlow::Continue(())
+    })?;
+    Ok(rows)
+}
+
+/// Visits each ToolHelp process entry until `visit` breaks or the table ends.
+#[cfg(target_os = "windows")]
+pub(crate) fn for_each_process(
+    mut visit: impl FnMut(
+        &windows_sys::Win32::System::Diagnostics::ToolHelp::PROCESSENTRY32W,
+    ) -> std::ops::ControlFlow<()>,
+) -> Result<(), AdapterError> {
+    use windows_sys::Win32::Foundation::{GetLastError, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
         TH32CS_SNAPPROCESS,
@@ -54,28 +75,43 @@ pub(crate) fn process_snapshot() -> Result<Vec<ProcessRow>, AdapterError> {
 
     let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
     if snapshot == INVALID_HANDLE_VALUE {
-        return Err(AdapterError::internal(
-            "CreateToolhelp32Snapshot failed to enumerate processes",
-        ));
+        return Err(AdapterError::internal(format!(
+            "CreateToolhelp32Snapshot failed to enumerate processes (Win32 error {})",
+            unsafe { GetLastError() }
+        )));
     }
-    let mut rows = Vec::new();
     let mut entry = PROCESSENTRY32W {
         dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
         ..Default::default()
     };
     let mut ok = unsafe { Process32FirstW(snapshot, &mut entry) };
+    let mut ended_by = 0;
     while ok != 0 {
-        rows.push(ProcessRow {
-            pid: ProcessId::from(entry.th32ProcessID),
-            parent: ProcessId::from(entry.th32ParentProcessID),
-            name: process_identity::wide_buffer_to_string(&entry.szExeFile),
-        });
+        if visit(&entry).is_break() {
+            ended_by = ERROR_NO_MORE_FILES;
+            break;
+        }
         ok = unsafe { Process32NextW(snapshot, &mut entry) };
+    }
+    if ok == 0 {
+        ended_by = unsafe { GetLastError() };
     }
     unsafe {
         windows_sys::Win32::Foundation::CloseHandle(snapshot);
     }
-    Ok(rows)
+    walk_end(ended_by)
+}
+
+const ERROR_NO_MORE_FILES: u32 = 18;
+
+/// A ToolHelp walk is whole only when it ran to `ERROR_NO_MORE_FILES`.
+pub(crate) fn walk_end(last_error: u32) -> Result<(), AdapterError> {
+    if last_error == ERROR_NO_MORE_FILES {
+        return Ok(());
+    }
+    Err(AdapterError::internal(format!(
+        "the process table ended early with Win32 error {last_error}"
+    )))
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -214,6 +250,19 @@ pub(super) mod enumeration_calls {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_process_walk_is_whole_only_when_it_ends_at_no_more_files() {
+        for code in 0..=1_300_u32 {
+            assert_eq!(walk_end(code).is_ok(), code == 18, "Win32 error {code}");
+        }
+    }
+
+    #[test]
+    fn a_truncated_walk_names_its_win32_error() {
+        let error = walk_end(5).expect_err("access denied is a truncated table");
+        assert!(error.message.contains("Win32 error 5"));
+    }
 
     #[test]
     fn an_already_expired_deadline_returns_timeout_without_enumerating() {

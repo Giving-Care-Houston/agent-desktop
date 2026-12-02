@@ -42,12 +42,13 @@ mod imp {
     };
     use crate::actions::chain::{
         INVOKE_LABEL, LEGACY_LABEL, SELECTION_ITEM_LABEL, invoke_available,
-        invoke_pattern_delivered, legacy_default_action, legacy_default_action_available,
-        legacy_select, offered, poll_until, rung, selection_item_select,
+        legacy_default_action_available, legacy_select, offered, poll_until, rung,
+        selection_item_select,
     };
     use crate::actions::click_container::clicked_item;
     use crate::actions::click_disclosure::{ClickRoute, route_for};
     use crate::actions::disclosure::disclosure_steps;
+    use crate::actions::invoke_dispatch::{default_action_bounded, invoke_bounded};
     use crate::actions::select_combo::{
         COMBO_SELECT_LABEL, owning_native_combo, select_native_combo,
     };
@@ -104,18 +105,8 @@ mod imp {
         };
         let mut tab =
             || Ok(select_native_tab(element, deadline)?.unwrap_or(DeliveryOutcome::NotDelivered));
-        let mut press = || {
-            Ok(DeliveryOutcome::from_delivery(
-                legacy_default_action(element)?,
-                false,
-            ))
-        };
-        let mut invoke = || {
-            Ok(DeliveryOutcome::from_delivery(
-                invoke_pattern_delivered(element)?,
-                false,
-            ))
-        };
+        let mut press = || default_action_bounded(element, deadline);
+        let mut invoke = || invoke_bounded(element, deadline);
         let mut select_container = || {
             let Some(target) = container.as_ref() else {
                 return Ok(DeliveryOutcome::NotDelivered);

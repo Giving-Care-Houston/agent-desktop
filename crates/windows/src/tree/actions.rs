@@ -13,12 +13,13 @@ use super::properties::property_outcome::PropertyOutcome;
 /// would let a tree where every other pattern read failed still report
 /// `Known`, which is the same failure shape the rule below forbids for every
 /// other property: an action implied by a read that did not actually succeed.
-const AFFORDANCE_AVAILABILITY: [TreeProperty; 10] = [
+const AFFORDANCE_AVAILABILITY: [TreeProperty; 11] = [
     TreeProperty::InvokeAvailable,
     TreeProperty::ToggleAvailable,
     TreeProperty::ExpandCollapseAvailable,
     TreeProperty::SelectionItemAvailable,
     TreeProperty::SelectionAvailable,
+    TreeProperty::TextAvailable,
     TreeProperty::ValueAvailable,
     TreeProperty::RangeValueAvailable,
     TreeProperty::ScrollAvailable,
@@ -85,6 +86,9 @@ pub fn resolve_actions(properties: &ElementProperties) -> LocatorField<Vec<Strin
     {
         push_unique(&mut actions, capability::SET_VALUE);
     }
+    if accepts_typed_text(properties) {
+        push_unique(&mut actions, capability::TYPE_TEXT);
+    }
     if properties.is_true(TreeProperty::RangeValueAvailable)
         && properties.gated_flag(TreeProperty::RangeValueIsReadOnly) == Some(false)
     {
@@ -104,6 +108,17 @@ pub fn resolve_actions(properties: &ElementProperties) -> LocatorField<Vec<Strin
     }
 
     LocatorField::Known(actions)
+}
+
+/// A keyboard-focusable control that exposes `TextPattern` takes typed text
+/// even when its provider offers no `ValuePattern`, as a rich-text editor
+/// that UIA reports as a `Group` does. A secure field and a field whose
+/// `ValuePattern` reads as read-only are left out.
+fn accepts_typed_text(properties: &ElementProperties) -> bool {
+    properties.is_true(TreeProperty::TextAvailable)
+        && properties.is_true(TreeProperty::IsKeyboardFocusable)
+        && !properties.is_secure()
+        && properties.gated_flag(TreeProperty::ValueIsReadOnly) != Some(true)
 }
 
 fn read_set_is_unknown(properties: &ElementProperties) -> bool {

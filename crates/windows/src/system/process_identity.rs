@@ -171,32 +171,15 @@ pub(crate) fn wait_for_exit(_pid: ProcessId, _window: std::time::Duration) -> bo
 /// copy of this loop before it was pulled out from underneath them.
 #[cfg(target_os = "windows")]
 pub(crate) fn process_image_name(pid: ProcessId) -> Option<String> {
-    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
-    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
-        CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
-        TH32CS_SNAPPROCESS,
-    };
-
-    let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
-    if snapshot == INVALID_HANDLE_VALUE {
-        return None;
-    }
-    let mut entry = PROCESSENTRY32W {
-        dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
-        ..Default::default()
-    };
     let mut found = None;
-    let mut ok = unsafe { Process32FirstW(snapshot, &mut entry) };
-    while ok != 0 {
+    super::app_ops::for_each_process(|entry| {
         if entry.th32ProcessID == u32::from(pid) {
             found = Some(wide_buffer_to_string(&entry.szExeFile));
-            break;
+            return std::ops::ControlFlow::Break(());
         }
-        ok = unsafe { Process32NextW(snapshot, &mut entry) };
-    }
-    unsafe {
-        windows_sys::Win32::Foundation::CloseHandle(snapshot);
-    }
+        std::ops::ControlFlow::Continue(())
+    })
+    .ok()?;
     found
 }
 
