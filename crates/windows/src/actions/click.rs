@@ -46,6 +46,8 @@ mod imp {
         legacy_select, offered, poll_until, rung, selection_item_select,
     };
     use crate::actions::click_container::clicked_item;
+    use crate::actions::click_disclosure::{ClickRoute, route_for};
+    use crate::actions::disclosure::disclosure_steps;
     use crate::actions::select_combo::{
         COMBO_SELECT_LABEL, owning_native_combo, select_native_combo,
     };
@@ -64,6 +66,9 @@ mod imp {
         let tab_item = is_tab_item(element);
         let default_action = legacy_default_action_available(element);
         let invokable = invoke_available(element);
+        if let ClickRoute::Disclose { want_expanded } = route_for(element, invokable) {
+            return disclosure_steps(element, want_expanded, policy, deadline);
+        }
         let container = if tab_item || item || default_action || invokable {
             None
         } else {

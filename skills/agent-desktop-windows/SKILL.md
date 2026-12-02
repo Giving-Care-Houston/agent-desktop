@@ -67,6 +67,7 @@ PowerShell appends a line ending to piped text, so `--stdin` keeps it; use `cmd 
   without a name the read is refused with `AMBIGUOUS_TARGET` rather than reading a different popover.
   Shell surfaces are separate from ordinary window inventory. `quick-settings`
   refuses with `INVALID_ARGS` naming `action-center`.
+- Action Center opens with Win+A before Windows 11 and Win+N from build 22000 (only Win+A is verified on a real build). `click` on an Expand-only button toggles it and needs `--headed`.
 - Notification reads adopt an already-open Action Center headless; opening it
   and notification mutations require headed permission. Indices can reorder:
   copy the expected app and title from a fresh listing before a single-item action.

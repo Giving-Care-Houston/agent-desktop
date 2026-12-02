@@ -13,11 +13,12 @@ use super::properties::property_outcome::PropertyOutcome;
 /// would let a tree where every other pattern read failed still report
 /// `Known`, which is the same failure shape the rule below forbids for every
 /// other property: an action implied by a read that did not actually succeed.
-const AFFORDANCE_AVAILABILITY: [TreeProperty; 9] = [
+const AFFORDANCE_AVAILABILITY: [TreeProperty; 10] = [
     TreeProperty::InvokeAvailable,
     TreeProperty::ToggleAvailable,
     TreeProperty::ExpandCollapseAvailable,
     TreeProperty::SelectionItemAvailable,
+    TreeProperty::SelectionAvailable,
     TreeProperty::ValueAvailable,
     TreeProperty::RangeValueAvailable,
     TreeProperty::ScrollAvailable,
@@ -73,6 +74,7 @@ pub fn resolve_actions(properties: &ElementProperties) -> LocatorField<Vec<Strin
         push_unique(&mut actions, capability::COLLAPSE);
     }
     if properties.is_true(TreeProperty::SelectionItemAvailable)
+        || properties.is_true(TreeProperty::SelectionAvailable)
         || properties.is_true(TreeProperty::ItemContainerAvailable)
         || properties.get(TreeProperty::ControlType).number() == Some(COMBO_BOX_CONTROL_TYPE)
     {

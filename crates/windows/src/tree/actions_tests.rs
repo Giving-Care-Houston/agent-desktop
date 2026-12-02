@@ -20,6 +20,7 @@ fn inert_reads() -> Vec<(TreeProperty, PropertyOutcome)> {
         (TreeProperty::ToggleAvailable, known_flag(false)),
         (TreeProperty::ExpandCollapseAvailable, known_flag(false)),
         (TreeProperty::SelectionItemAvailable, known_flag(false)),
+        (TreeProperty::SelectionAvailable, known_flag(false)),
         (TreeProperty::ValueAvailable, known_flag(false)),
         (TreeProperty::RangeValueAvailable, known_flag(false)),
         (TreeProperty::ScrollAvailable, known_flag(false)),
@@ -183,13 +184,14 @@ fn every_emitted_action_is_a_member_of_core_capability_vocabulary() {
         );
     }
 
-    let isolated_cases: [(TreeProperty, &[&str]); 3] = [
+    let isolated_cases: [(TreeProperty, &[&str]); 4] = [
         (TreeProperty::ToggleAvailable, &[capability::TOGGLE]),
         (
             TreeProperty::ExpandCollapseAvailable,
             &[capability::EXPAND, capability::COLLAPSE],
         ),
         (TreeProperty::SelectionItemAvailable, &[capability::SELECT]),
+        (TreeProperty::SelectionAvailable, &[capability::SELECT]),
     ];
     for (property, expected) in isolated_cases {
         let mut reads = inert_reads();

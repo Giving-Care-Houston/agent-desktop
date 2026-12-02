@@ -198,7 +198,10 @@ fn wait_for_text(
     } = input;
     let start = Instant::now();
     let deadline = crate::Deadline::at(start, timeout_ms)?;
-    let opts = crate::adapter::TreeOptions::default();
+    let opts = crate::adapter::TreeOptions {
+        max_depth: crate::locator::live_locator::ObservationRequest::MAX_RAW_DEPTH,
+        ..crate::adapter::TreeOptions::default()
+    };
     let normalized_text = search_text::normalize(&text);
     let mut scheduler = super::wait_scheduler::WaitScheduler::new(
         adapter,

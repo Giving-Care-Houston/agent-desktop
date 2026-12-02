@@ -1,6 +1,6 @@
 use agent_desktop_core::{
     AdapterError, Deadline, ErrorCode, LocatorEvidence, LocatorField, LocatorStats,
-    ObservationRoot, ObservationSource, ObservedTree, SnapshotSurface,
+    ObservationRequest, ObservationRoot, ObservationSource, ObservedTree, SnapshotSurface,
 };
 use serde_json::json;
 
@@ -13,7 +13,7 @@ use crate::tree::properties::element_properties::ResolvedVocabulary;
 ///
 /// Matches core's own ceiling on `ObservationRequest::max_raw_depth`, so a
 /// request core accepts is never rejected here.
-pub const DEFAULT_MAX_RAW_DEPTH: u8 = 50;
+pub const DEFAULT_MAX_RAW_DEPTH: u8 = ObservationRequest::MAX_RAW_DEPTH;
 
 /// The longest sibling list one parent contributes.
 ///
@@ -92,6 +92,19 @@ pub trait TreeSource {
     /// stale keeps the default.
     fn refreshed(&self, node: &Self::Node) -> Result<Self::Node, UiaFailure> {
         Ok(node.clone())
+    }
+
+    /// All of `node`'s children in one read, when the source can bound that
+    /// read by `deadline`. `None` leaves the node to `first_child` and
+    /// `next_sibling`, which the walk checks against its sibling cap and
+    /// deadline at every step.
+    fn children_at_once(
+        &self,
+        _node: &Self::Node,
+        _properties: &crate::tree::properties::ElementProperties,
+        _deadline: Deadline,
+    ) -> Option<Vec<Self::Node>> {
+        None
     }
 
     fn identity(&self, node: &Self::Node) -> NodeKey;
@@ -272,3 +285,11 @@ mod failure_tests;
 #[cfg(test)]
 #[path = "walker_refresh_tests.rs"]
 mod refresh_tests;
+
+#[cfg(test)]
+#[path = "walker_depth_tests.rs"]
+mod depth_tests;
+
+#[cfg(test)]
+#[path = "walker_batch_tests.rs"]
+mod batch_tests;
