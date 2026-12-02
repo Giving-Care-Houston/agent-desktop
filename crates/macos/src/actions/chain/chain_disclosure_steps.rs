@@ -1,5 +1,8 @@
 #[cfg(target_os = "macos")]
-mod imp {
+pub(in crate::actions::chain) mod imp {
+    use crate::actions::chain::chain_disclosure_menu::{
+        open_combo_box, open_menu, opens_a_menu, set_menu_open,
+    };
     use crate::tree::AXElement;
     use agent_desktop_core::{AdapterError, Deadline, DeliveryObservation, DeliveryOutcome};
     use std::time::{Duration, Instant};
@@ -23,8 +26,12 @@ mod imp {
         expanded: bool,
         deadline: Deadline,
     ) -> Result<DeliveryOutcome, AdapterError> {
-        let (satisfied, allow_toggle) =
-            disclosure_plan(disclosed_state(element, deadline)?, expanded);
+        let initial = disclosed_state(element, deadline)?;
+        let role = crate::tree::surface_read::string(element, "AXRole", deadline)?;
+        if opens_a_menu(role.as_deref()) {
+            return set_menu_open(element, expanded, initial, deadline);
+        }
+        let (satisfied, allow_toggle) = disclosure_plan(initial, expanded);
         if satisfied {
             return Ok(DeliveryOutcome::Satisfied);
         }
@@ -64,7 +71,7 @@ mod imp {
                 }
             }
         }
-        Ok(DeliveryOutcome::NotDelivered)
+        open_combo_box(element, expanded, deadline)
     }
 
     /// An outline row publishes its disclosure state but no action that
@@ -141,7 +148,9 @@ mod imp {
         }
     }
 
-    fn stop_if_delivered(outcome: DeliveryOutcome) -> Option<DeliveryOutcome> {
+    pub(in crate::actions::chain) fn stop_if_delivered(
+        outcome: DeliveryOutcome,
+    ) -> Option<DeliveryOutcome> {
         matches!(outcome, DeliveryOutcome::Delivered(_)).then_some(outcome)
     }
 
@@ -149,7 +158,7 @@ mod imp {
         (current == Some(desired), current == Some(!desired))
     }
 
-    fn verify_disclosure(
+    pub(in crate::actions::chain) fn verify_disclosure(
         element: &AXElement,
         expanded: bool,
         deadline: Deadline,
@@ -192,7 +201,7 @@ mod imp {
         }
     }
 
-    fn disclosed_state(
+    pub(in crate::actions::chain) fn disclosed_state(
         element: &AXElement,
         deadline: Deadline,
     ) -> Result<Option<bool>, AdapterError> {
@@ -204,6 +213,9 @@ mod imp {
             return Ok(Some(value));
         }
         let role = crate::tree::surface_read::string(element, "AXRole", instant)?;
+        if opens_a_menu(role.as_deref()) {
+            return Ok(Some(open_menu(element, deadline)?.is_some()));
+        }
         if role.as_deref() != Some("AXDisclosureTriangle") {
             return Ok(None);
         }
@@ -218,11 +230,14 @@ mod imp {
         ))
     }
 
-    fn prepare(element: &AXElement, deadline: Deadline) -> Result<(), AdapterError> {
+    pub(in crate::actions::chain) fn prepare(
+        element: &AXElement,
+        deadline: Deadline,
+    ) -> Result<(), AdapterError> {
         crate::tree::properties::attributes::set_messaging_timeout(element, deadline)
     }
 
-    fn after_delivery(error: AdapterError) -> AdapterError {
+    pub(in crate::actions::chain) fn after_delivery(error: AdapterError) -> AdapterError {
         let mut delivery = crate::actions::DeliveryTracker::default();
         delivery.mark_delivered();
         delivery.annotate(error)
@@ -234,6 +249,44 @@ mod imp {
             DeliveryObservation, DeliveryOutcome, disclosure_plan, judge_press, stop_if_delivered,
             unobserved_delivery,
         };
+        use crate::actions::chain::chain_disclosure_menu::{
+            combo_box_fallback_applies, opens_a_menu,
+        };
+
+        #[test]
+        fn pop_up_and_menu_buttons_use_the_menu_child_as_disclosure_state() {
+            assert!(opens_a_menu(Some("AXPopUpButton")));
+            assert!(opens_a_menu(Some("AXMenuButton")));
+            assert!(!opens_a_menu(Some("AXComboBox")));
+            assert!(!opens_a_menu(Some("AXDisclosureTriangle")));
+            assert!(!opens_a_menu(None));
+        }
+
+        #[test]
+        fn combo_box_fallback_only_opens_a_closed_or_unknown_combo_box() {
+            assert!(combo_box_fallback_applies(
+                Some("AXComboBox"),
+                true,
+                Some(false)
+            ));
+            assert!(combo_box_fallback_applies(Some("AXComboBox"), true, None));
+            assert!(!combo_box_fallback_applies(
+                Some("AXComboBox"),
+                true,
+                Some(true)
+            ));
+            assert!(!combo_box_fallback_applies(
+                Some("AXComboBox"),
+                false,
+                Some(true)
+            ));
+            assert!(!combo_box_fallback_applies(
+                Some("AXPopUpButton"),
+                true,
+                Some(false)
+            ));
+            assert!(!combo_box_fallback_applies(None, true, None));
+        }
 
         #[test]
         fn a_press_answering_an_error_is_judged_by_the_state_read_back() {

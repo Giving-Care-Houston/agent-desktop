@@ -76,7 +76,7 @@ symlink resolves to the file macOS records the grant against). Automation may re
   cell editor no keyboard input from a press always takes that failure; type there
   with `--headed` only if the user explicitly asked for that. The write also commits
   an edit that is open in another cell.
-- AX success alone does not prove an application effect. Verify the result independently, especially after a menu action or value write.
+- AX success alone does not prove an application effect. Verify the result independently, especially after a menu action or value write. `expand` on an `AXComboBox` that offers neither `AXExpand` nor a settable `AXExpanded` tries `AXShowMenu`, then `AXPress`, and reads the expanded state after each; a pop-up or menu button opens through its menu child. A click that `AXOpen`s a file in a sheet is `delivered_verified` once the owning window no longer lists the sheet. A headless scroll that sets the bar value is verified only when the content moved (`scroll_content_unmoved` otherwise). A disabled target in a background app fails after 1 second with `target_disabled_app_inactive`: report it, and use `--headed` only when the user asked.
 
 ## Troubleshooting
 

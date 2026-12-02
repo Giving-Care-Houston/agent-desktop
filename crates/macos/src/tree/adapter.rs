@@ -285,4 +285,9 @@ impl ObservationOps for MacOSAdapter {
     fn explain_failure(&self, error: AdapterError) -> AdapterError {
         crate::system::permissions::explain_failure(error)
     }
+
+    fn app_is_frontmost(&self, pid: u32, deadline: Deadline) -> Option<bool> {
+        let pid = i32::try_from(pid).ok()?;
+        crate::system::focus::is_app_frontmost(pid, deadline).ok()
+    }
 }

@@ -68,6 +68,13 @@ Judge delivery by observation. AX return codes do not prove an effect: an app ca
 
 `--app` takes the display name `list-apps` prints, such as `"System Settings"` or `"TextEdit"`, or a bundle ID such as `com.apple.TextEdit`; both rank equally. An executable name, such as `ControlCenter` for Control Center, counts only when no running app has it as its display name or bundle ID. When two running apps match equally, the command returns `AMBIGUOUS_TARGET`; target one by its bundle ID. `launch` accepts the same display name or bundle ID. Window ids such as `w-4521` stay valid for the life of the window; find them with `list-windows`.
 
+## Action postconditions
+
+- `expand` on an `AXComboBox` with no `AXExpand` and no settable `AXExpanded` tries `AXShowMenu`, then `AXPress`, and reads the expanded state after each. A pop-up or menu button opens through its menu child, and `collapse` cancels that menu.
+- A headless `scroll` that sets a scroll bar's value is `delivered_verified` only when the scrolled content moved. If it did not, the error is `ACTION_FAILED` with `details.kind` `scroll_content_unmoved`.
+- A click whose `AXOpen` closes the sheet that holds its own target is `delivered_verified` once the owning window no longer lists the sheet. A sheet cancelled in the same moment reads the same way, so read the result from its destination.
+- A headless action on a target that stays disabled for 1 second, while its application is in the background, fails with `ACTION_FAILED` and `details.kind` `target_disabled_app_inactive`. AppKit disables commands such as Save while the application is inactive, so waiting does not help. Use `--headed` only when the user asked for it.
+
 ## Locked screen
 
 `status` reports `data.session.state`. While the screen is locked, or the process has no console session, a command that fails because the display or another app cannot be read returns `ACTION_FAILED` with `details.kind` `screen_locked` or `no_console_session`, never `APP_UNRESPONSIVE`. Unlock the Mac and run the command again; agent-desktop cannot unlock it.

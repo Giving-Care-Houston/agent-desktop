@@ -75,6 +75,13 @@ pub(crate) fn execute_poll_loop(
                     let scroll_can_help = should_scroll_after_preflight(request, &error)
                         && !failed_check(&error, "enabled");
                     if !focus_pending && !scroll_can_help {
+                        if let Some(refusal) =
+                            crate::ref_action::ref_action_inactive::inactive_app_refusal(
+                                context, request, &error, deadline,
+                            )
+                        {
+                            return Err(state.attach_error_metrics(refusal));
+                        }
                         handle_actionability_failure(&mut state, error, deadline)?;
                         continue;
                     }

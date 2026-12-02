@@ -341,6 +341,12 @@ pub trait ObservationOps: Send + Sync {
     fn explain_failure(&self, error: AdapterError) -> AdapterError {
         error
     }
+
+    /// Whether the application owning `pid` is the active application.
+    /// `None` when the platform cannot tell.
+    fn app_is_frontmost(&self, _pid: u32, _deadline: Deadline) -> Option<bool> {
+        None
+    }
 }
 
 #[cfg(test)]
