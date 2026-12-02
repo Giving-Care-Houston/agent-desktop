@@ -93,6 +93,32 @@ fn a_label_near_the_screen_edge_stays_on_screen() {
     );
 }
 
+/// `--size` scales the pointer, not the caption: a smaller or larger cursor
+/// carries the same card, shadow and text rectangle as the default one.
+#[test]
+fn the_card_keeps_its_size_whatever_the_cursor_size() {
+    let size_of = |rect: agent_desktop_core::Rect| (rect.width, rect.height);
+    let default = CursorOverlayStyle::default();
+    let at_default = compose(&frame(&default, Some(pill(80.0))));
+
+    for size in [0.25, 0.5, 2.0, 4.0] {
+        let mut styled = CursorOverlayStyle::default();
+        styled.set_size(size);
+        let composed = compose(&frame(&styled, Some(pill(80.0))));
+
+        assert_eq!(
+            size_of(composed.card_rect.expect("a card")),
+            size_of(at_default.card_rect.expect("a card")),
+            "card at size {size}"
+        );
+        assert_eq!(
+            size_of(composed.text_rect.expect("a text rectangle")),
+            size_of(at_default.text_rect.expect("a text rectangle")),
+            "text at size {size}"
+        );
+    }
+}
+
 /// A label wider than the screen is clamped with its pill, so the text and
 /// its ellipsis stay inside the pill rather than running past its end.
 #[test]

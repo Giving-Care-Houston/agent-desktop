@@ -74,6 +74,7 @@ PowerShell appends a line ending to piped text, so `--stdin` keeps it; use `cmd 
   on entry, but leaves an already-open center open. Budget for the measured
   1254.2 ms per poll median plus the polling interval; transient toasts can be missed.
 - `agent-desktop cursor-overlay enable` reports `rendered: true` only after renderer acknowledgement.
+  The renderer starts from `agent-desktop.exe` or the npm `agent-desktop-win32-<x64|arm64>.exe`.
   It does not move the physical pointer, and headed actions skip its travel animation.
 - Sandboxes are not available on Windows yet; for your own container see `agent-browser.dev/desktop/guides/docker-container`.
 
