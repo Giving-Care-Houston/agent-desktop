@@ -154,3 +154,135 @@ fn malformed_messages_get_errors_and_the_server_keeps_serving() {
     );
     assert_eq!(responses[4]["result"]["isError"], false);
 }
+
+struct Dialogue {
+    child: std::process::Child,
+    stdin: Option<std::process::ChildStdin>,
+    stdout: std::io::BufReader<std::process::ChildStdout>,
+    next_id: i64,
+}
+
+impl Dialogue {
+    fn open(args: &[&str], home: &std::path::Path, env_session: Option<&str>) -> Self {
+        let mut command = binary();
+        command
+            .arg("mcp")
+            .args(args)
+            .env("AGENT_DESKTOP_HOME", home)
+            .env_remove("AGENT_DESKTOP_SESSION")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped());
+        if let Some(id) = env_session {
+            command.env("AGENT_DESKTOP_SESSION", id);
+        }
+        let mut child = command.spawn().expect("binary starts");
+        let stdin = child.stdin.take();
+        let stdout = std::io::BufReader::new(child.stdout.take().expect("stdout"));
+        Self {
+            child,
+            stdin,
+            stdout,
+            next_id: 1,
+        }
+    }
+
+    fn tool(&mut self, name: &str, arguments: Value) -> Value {
+        let id = self.next_id;
+        self.next_id += 1;
+        let stdin = self.stdin.as_mut().expect("stdin open");
+        writeln!(stdin, "{}", call(id, name, arguments)).expect("request written");
+        let mut line = String::new();
+        std::io::BufRead::read_line(&mut self.stdout, &mut line).expect("response read");
+        let response: Value = serde_json::from_str(&line).expect("one JSON-RPC message per line");
+        assert_eq!(response["id"], id, "{response}");
+        response["result"]["structuredContent"].clone()
+    }
+
+    fn session_id(&mut self) -> Value {
+        self.tool("desktop_status", json!({}))["data"]["session_id"].clone()
+    }
+
+    fn close(mut self) {
+        drop(self.stdin.take());
+        assert!(self.child.wait().expect("server exits").success());
+    }
+}
+
+fn isolated_home(label: &str) -> std::path::PathBuf {
+    let home = std::env::temp_dir().join(format!("ad-mcp-{label}-{}", std::process::id()));
+    private_dir(&home);
+    home
+}
+
+#[cfg(unix)]
+fn private_dir(dir: &std::path::Path) {
+    use std::os::unix::fs::DirBuilderExt;
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)
+        .expect("home created");
+}
+
+#[cfg(not(unix))]
+fn private_dir(dir: &std::path::Path) {
+    std::fs::create_dir_all(dir).expect("home created");
+}
+
+fn started_id(dialogue: &mut Dialogue) -> String {
+    let started = dialogue.tool("desktop_session_start", json!({ "no_trace": true }));
+    assert_eq!(started["ok"], true, "{started}");
+    started["data"]["session_id"]
+        .as_str()
+        .expect("session id")
+        .to_owned()
+}
+
+#[test]
+fn a_session_started_over_mcp_is_the_one_later_calls_act_in_until_it_ends() {
+    let home = isolated_home("adopt");
+    let mut dialogue = Dialogue::open(&[], &home, None);
+    assert_eq!(dialogue.session_id(), Value::Null);
+    let id = started_id(&mut dialogue);
+    assert_eq!(dialogue.session_id(), json!(id));
+    let ended = dialogue.tool("desktop_session_end", json!({}));
+    assert_eq!(ended["ok"], true, "{ended}");
+    assert_eq!(dialogue.session_id(), Value::Null);
+    dialogue.close();
+}
+
+#[test]
+fn a_pinned_session_is_never_replaced_by_a_started_one() {
+    for (args, env_session) in [
+        (&["--session=pinned-a"][..], None),
+        (&[][..], Some("pinned-b")),
+    ] {
+        let home = isolated_home("pinned");
+        let mut dialogue = Dialogue::open(args, &home, env_session);
+        let pinned = dialogue.session_id();
+        assert!(pinned.is_string(), "{pinned}");
+        started_id(&mut dialogue);
+        assert_eq!(dialogue.session_id(), pinned);
+        dialogue.close();
+    }
+}
+
+#[test]
+fn closing_the_server_ends_the_session_it_adopted() {
+    let home = isolated_home("shutdown");
+    let mut dialogue = Dialogue::open(&[], &home, None);
+    let id = started_id(&mut dialogue);
+    dialogue.close();
+    let output = binary()
+        .args(["session", "list"])
+        .env("AGENT_DESKTOP_HOME", &home)
+        .env_remove("AGENT_DESKTOP_SESSION")
+        .output()
+        .expect("list runs");
+    let listed: Value = serde_json::from_slice(&output.stdout).expect("envelope");
+    let session = listed["data"]["sessions"]
+        .as_array()
+        .and_then(|sessions| sessions.iter().find(|s| s["session_id"] == json!(id)))
+        .expect("session listed");
+    assert!(session["ended_at"].is_number(), "{session}");
+}
