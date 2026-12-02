@@ -77,7 +77,7 @@ pub(crate) fn read_front(_deadline: Deadline) -> Result<FrontView, AdapterError>
 /// `since_ms`, from the Toolhelp snapshot's parent ids. Only a descendant's
 /// start time is read.
 pub(crate) fn spawned_descendants(root: u32, since_ms: u64) -> Option<Vec<u32>> {
-    let rows = crate::system::app_ops::process_snapshot().ok()?;
+    let rows = crate::system::process_table::process_snapshot().ok()?;
     let parents: Vec<(u32, u32)> = rows
         .iter()
         .map(|row| (row.pid.get(), row.parent.get()))

@@ -7,7 +7,7 @@ use agent_desktop_core::{
     system::launch_options::LaunchOptions,
 };
 
-use super::super::app_ops::{ProcessRow, process_snapshot};
+use super::super::process_table::{ProcessRow, process_snapshot};
 use super::super::process_identity;
 use super::super::window::window_ops::list_windows_live;
 use super::after_launch;

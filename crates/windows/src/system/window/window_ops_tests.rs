@@ -132,3 +132,31 @@ mod windows_only {
         );
     }
 }
+
+#[test]
+fn a_window_whose_process_cannot_be_opened_or_named_still_lists() {
+    let denied = AdapterError::new(ErrorCode::PermDenied, "OpenProcess was denied");
+    let cases = [
+        (Ok(None), None),
+        (Ok(None), Some("elevated.exe".to_string())),
+        (Err(denied), None),
+    ];
+    for (token, image) in cases {
+        let expected_image = image.clone().unwrap_or_default();
+        let (pid, process_instance, app) = facts_for(ProcessId::new(7), token, image);
+        assert_eq!(pid, ProcessId::new(7));
+        assert_eq!(process_instance, None);
+        assert_eq!(app, expected_image);
+    }
+}
+
+#[test]
+fn a_readable_process_lists_with_its_token_and_image() {
+    let facts = facts_for(
+        ProcessId::new(7),
+        Ok(Some("windows-proc-v1:1:2".to_string())),
+        Some("app.exe".to_string()),
+    );
+    assert_eq!(facts.1.as_deref(), Some("windows-proc-v1:1:2"));
+    assert_eq!(facts.2, "app.exe");
+}

@@ -90,6 +90,7 @@ Read the disposition before applying a fix. Match both the code and message.
 
 | Code and message pattern | Cause and fix |
 | --- | --- |
+| `INTERNAL`: `EnumWindows failed to enumerate top-level windows` | The caller runs on a window station or desktop it cannot read, as a sandbox, a service or an ssh login does. The adapter already tried the `Default` desktop of its station. `platform_detail` and `details` give `win32_error`, `window_station`, `desktop`, `session_id` and `desktop_attach_error`. Run agent-desktop in the user's interactive session (`WinSta0\Default`). |
 | `PERM_DENIED`: `UI Automation access is denied for this process` | A restricted token or noninteractive session cannot use UIA. Run in the user's interactive session with an allowed token. |
 | `PERM_DENIED`: UIPI, integrity, or elevated target | The target has higher integrity. Ask the user to provide a matching-integrity caller; do not assume observation grants input access. |
 | `POLICY_DENIED`: foreground, physical input, or closed Action Center | The route needs headed mode. Stop and tell the user which operation needs it; do not add `--headed`. |

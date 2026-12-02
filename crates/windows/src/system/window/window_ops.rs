@@ -7,7 +7,7 @@ use super::frame_identity;
 use super::listing_retry::retry_transient_window_race;
 use super::window_enum::{EnumeratedWindow, enumerate_top_level};
 use super::window_identity::WindowIdentityEvidence;
-use crate::system::process_identity;
+use crate::system::{process_identity, process_table_scope};
 
 /// The filter the A16-1 census justifies: a window an agent means is
 /// visible, has a non-zero rect, is not cloaked by the shell, and is not a
@@ -46,9 +46,24 @@ fn identity_facts(
     handle: super::window_enum::WindowHandle,
 ) -> Option<(ProcessId, Option<String>, String)> {
     let pid = frame_identity::application_pid(handle)?;
-    let token = process_identity::token_for_pid(pid).ok().flatten();
-    let name = process_identity::process_image_name(pid).unwrap_or_default();
-    Some((pid, token, name))
+    Some(facts_for(
+        pid,
+        process_identity::token_for_pid(pid),
+        process_identity::process_image_name(pid),
+    ))
+}
+
+/// The identity facts a window lists with once its owning process is known.
+/// A process the caller cannot open has no token, and one the table does not
+/// name has an empty image: the window still lists, with `process_instance`
+/// absent so that it fails closed on resolution, rather than vanishing from
+/// the inventory. Only a window with no readable owner at all is skipped.
+fn facts_for(
+    pid: ProcessId,
+    token: Result<Option<String>, AdapterError>,
+    image: Option<String>,
+) -> (ProcessId, Option<String>, String) {
+    (pid, token.ok().flatten(), image.unwrap_or_default())
 }
 
 /// Builds one `WindowInfo` from an enumerated window: the frame's handle,
@@ -85,7 +100,7 @@ pub(crate) fn list_windows_live(
     deadline: Deadline,
 ) -> Result<Vec<WindowInfo>, AdapterError> {
     retry_transient_window_race(deadline, is_window_identity_race, || {
-        list_windows_live_once(filter, deadline)
+        process_table_scope::within_listing(|| list_windows_live_once(filter, deadline))
     })
 }
 

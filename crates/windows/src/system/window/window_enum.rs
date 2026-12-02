@@ -13,7 +13,11 @@ pub(crate) type WindowHandle = windows_sys::Win32::Foundation::HWND;
 pub(crate) type WindowHandle = *mut core::ffi::c_void;
 
 #[cfg(target_os = "windows")]
-use windows_sys::Win32::Foundation::HWND;
+use super::desktop_attach::{
+    EnumEvent, EnumPhase, attach_default_desktop, current_context, enumeration_failure,
+};
+#[cfg(target_os = "windows")]
+use windows_sys::Win32::Foundation::{GetLastError, HWND, SetLastError};
 #[cfg(target_os = "windows")]
 use windows_sys::Win32::Graphics::Dwm::DWMWA_CLOAKED;
 #[cfg(target_os = "windows")]
@@ -60,7 +64,13 @@ impl EnumeratedWindow {
 /// deliberately stops early (returns `false`) also makes it return zero - the
 /// same signal as a genuine enumeration failure. The two are told apart here:
 /// an empty or partial desktop the visitor chose to stop on stays `Ok`, only a
-/// zero return the visitor never asked for is reported as an error.
+/// zero return the visitor never asked for is a failed sweep.
+///
+/// A failed sweep is how a sandbox shows: the thread runs on a private desktop
+/// it cannot read. The thread then attaches to the `Default` desktop of its
+/// window station and sweeps once more. A failure that survives both sweeps
+/// reports the Win32 codes, the window station, the desktop and the session
+/// (`desktop_attach`).
 #[cfg(target_os = "windows")]
 pub(crate) fn enumerate_top_level(
     mut visit: impl FnMut(EnumeratedWindow) -> bool,
@@ -80,13 +90,28 @@ pub(crate) fn enumerate_top_level(
         keep_going
     });
     let parameter = (&mut boxed as *mut Box<dyn FnMut(EnumeratedWindow) -> bool>) as isize;
-    let succeeded = unsafe { EnumWindows(Some(callback), parameter) };
-    if succeeded == 0 && !stopped_early.get() {
-        return Err(AdapterError::internal(
-            "EnumWindows failed to enumerate top-level windows",
-        ));
+    let sweep = || -> EnumEvent {
+        unsafe { SetLastError(0) };
+        let succeeded = unsafe { EnumWindows(Some(callback), parameter) };
+        if succeeded != 0 || stopped_early.get() {
+            return EnumEvent::Swept;
+        }
+        EnumEvent::SweepFailed(unsafe { GetLastError() })
+    };
+    let mut phase = EnumPhase::Own;
+    loop {
+        phase = match phase {
+            EnumPhase::Own | EnumPhase::Default { .. } => phase.advance(sweep()),
+            EnumPhase::Attaching { .. } => phase.advance(match attach_default_desktop() {
+                Ok(()) => EnumEvent::Attached,
+                Err(code) => EnumEvent::AttachRefused(code),
+            }),
+            EnumPhase::Done => return Ok(()),
+            EnumPhase::Failed(failure) => {
+                return Err(enumeration_failure(failure, &current_context()));
+            }
+        };
     }
-    Ok(())
 }
 
 #[cfg(not(target_os = "windows"))]

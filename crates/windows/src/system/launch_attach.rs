@@ -6,7 +6,7 @@ use agent_desktop_core::{
     system::launch_result::LaunchResult,
 };
 
-use super::super::app_ops::{ProcessRow, process_snapshot};
+use super::super::process_table::{ProcessRow, process_snapshot};
 use super::super::launch_path::{image_file_name, resolve_executable};
 use super::super::process_identity;
 

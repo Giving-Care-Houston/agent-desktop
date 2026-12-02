@@ -12,7 +12,7 @@ use std::time::Duration;
 use self::launch_attach::matching_processes;
 use self::launch_attach::prepare;
 use self::launch_watch::{Origin, Resident, Seen, Sighting, Target, Watch, observe_window};
-use super::app_ops::ProcessRow;
+use super::process_table::ProcessRow;
 use super::launch_path::{
     child_environment_block, image_file_name, launch_identifier, validate_launch_options,
 };
