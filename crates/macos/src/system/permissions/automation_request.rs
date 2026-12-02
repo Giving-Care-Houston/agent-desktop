@@ -1,9 +1,94 @@
-use agent_desktop_core::{AdapterError, Deadline, ErrorCode, SessionAvailability};
+use std::time::Duration;
 
-use super::automation_probe::AutomationProbe;
-use super::automation_step::{
-    AutomationStep, LAUNCH_BUDGET, PROMPT_BUDGET, READ_RESERVE, next_step,
+use agent_desktop_core::{
+    AdapterError, Deadline, ErrorCode, PermissionState, SessionAvailability,
+    system::launch_options::LaunchOptions,
 };
+
+use super::permission_operation::PermissionOperation;
+
+const SYSTEM_EVENTS_BUNDLE_ID: &str = "com.apple.systemevents";
+const READY_POLL: Duration = Duration::from_millis(25);
+
+const NO_ERR: i32 = 0;
+const PROC_NOT_FOUND: i32 = -600;
+const ERR_AE_EVENT_NOT_PERMITTED: i32 = -1743;
+const ERR_AE_EVENT_WOULD_REQUIRE_USER_CONSENT: i32 = -1744;
+
+/// What the non-prompting Automation probe of System Events answered. The
+/// target not running and consent not yet asked are different facts that the
+/// public state reports alike as `unknown`; the request path needs them apart,
+/// because only the first needs System Events started before a prompt can show.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AutomationProbe {
+    TargetNotRunning,
+    ConsentNeeded,
+    Denied,
+    Granted,
+    Unrecognized,
+}
+
+impl AutomationProbe {
+    pub(crate) fn from_status(status: i32) -> Self {
+        match status {
+            NO_ERR => Self::Granted,
+            ERR_AE_EVENT_NOT_PERMITTED => Self::Denied,
+            PROC_NOT_FOUND => Self::TargetNotRunning,
+            ERR_AE_EVENT_WOULD_REQUIRE_USER_CONSENT => Self::ConsentNeeded,
+            _ => Self::Unrecognized,
+        }
+    }
+
+    pub(crate) fn report_state(self) -> PermissionState {
+        match self {
+            Self::Granted => PermissionState::Granted,
+            Self::Denied => PermissionState::Denied {
+                suggestion: super::AUTOMATION_SUGGESTION.into(),
+            },
+            Self::TargetNotRunning | Self::ConsentNeeded | Self::Unrecognized => {
+                PermissionState::Unknown
+            }
+        }
+    }
+}
+
+pub(crate) const PROMPT_BUDGET: Duration = Duration::from_secs(5);
+pub(crate) const LAUNCH_BUDGET: Duration = Duration::from_secs(5);
+/// Time kept back from a launch so the probe that reads its result still has a deadline.
+pub(crate) const READ_RESERVE: Duration = Duration::from_millis(500);
+
+/// The next move of the Automation request. `launched` records that System
+/// Events was already started once, so the request never launches twice and
+/// never waits on a target that refuses to start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AutomationStep {
+    Refuse(SessionAvailability),
+    LaunchTarget,
+    Prompt,
+    Report,
+}
+
+/// The whole decision table. A session that cannot show or answer a prompt
+/// refuses first. A prompt is only shown while System Events runs, because
+/// `AEDeterminePermissionToAutomateTarget` answers `procNotFound` for a target
+/// that is not running and shows nothing.
+pub(crate) fn next_step(
+    session: SessionAvailability,
+    probe: AutomationProbe,
+    launched: bool,
+) -> AutomationStep {
+    if !session.is_available() {
+        return AutomationStep::Refuse(session);
+    }
+    match (probe, launched) {
+        (AutomationProbe::ConsentNeeded, _) => AutomationStep::Prompt,
+        (AutomationProbe::TargetNotRunning, false) => AutomationStep::LaunchTarget,
+        (AutomationProbe::TargetNotRunning, true)
+        | (AutomationProbe::Denied | AutomationProbe::Granted | AutomationProbe::Unrecognized, _) => {
+            AutomationStep::Report
+        }
+    }
+}
 
 /// What the Automation request reads and does. The real implementation talks
 /// to the OS; the test implementation records the order of calls.
@@ -85,6 +170,37 @@ fn prompt_error(error: AdapterError, deadline: Deadline) -> AdapterError {
         "prompt_budget_ms": PROMPT_BUDGET.as_millis() as u64,
         "prompted": true,
     }))
+}
+
+pub(crate) struct SystemAutomation;
+
+impl AutomationEnvironment for SystemAutomation {
+    fn session(&mut self) -> SessionAvailability {
+        super::session_probe::read()
+    }
+
+    fn probe(&mut self) -> AutomationProbe {
+        AutomationProbe::from_status(super::imp::probe_automation_permission())
+    }
+
+    fn launch_target(&mut self, deadline: Deadline) -> Result<(), AdapterError> {
+        let arguments = crate::system::launch_plan::LaunchArguments::classify(&[]);
+        crate::system::launch_workspace::open(
+            SYSTEM_EVENTS_BUNDLE_ID,
+            &LaunchOptions::default(),
+            &arguments,
+            deadline,
+        )
+        .map(|_| ())?;
+        while self.probe() == AutomationProbe::TargetNotRunning && !deadline.is_expired() {
+            std::thread::sleep(deadline.remaining().min(READY_POLL));
+        }
+        Ok(())
+    }
+
+    fn prompt(&mut self, deadline: Deadline) -> Result<(), AdapterError> {
+        super::permission_helper::request(PermissionOperation::Automation, deadline).map(|_| ())
+    }
 }
 
 #[cfg(test)]

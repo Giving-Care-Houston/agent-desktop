@@ -15,7 +15,7 @@ pub(super) fn open_combo_box(
 ) -> Result<DeliveryOutcome, AdapterError> {
     let role = crate::tree::surface_read::string(element, "AXRole", deadline)?;
     let state = disclosed_state(element, deadline)?;
-    if !combo_box_fallback_applies(role.as_deref(), expanded, state) {
+    if !(expanded && role.as_deref() == Some("AXComboBox") && state != Some(true)) {
         return Ok(DeliveryOutcome::NotDelivered);
     }
     open_by_show_menu_or_press(element, expanded, deadline)
@@ -62,14 +62,6 @@ pub(super) fn open_menu(
         }
     }
     Ok(None)
-}
-
-pub(super) fn combo_box_fallback_applies(
-    role: Option<&str>,
-    expanded: bool,
-    state: Option<bool>,
-) -> bool {
-    expanded && role == Some("AXComboBox") && state != Some(true)
 }
 
 fn open_by_show_menu_or_press(

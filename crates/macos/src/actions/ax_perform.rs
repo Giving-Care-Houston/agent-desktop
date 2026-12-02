@@ -18,7 +18,7 @@ mod imp {
         name: &str,
         deadline: Deadline,
     ) -> Result<agent_desktop_core::DeliveryOutcome, AdapterError> {
-        use crate::actions::activation_state::ActivationState;
+        use crate::actions::activation_sheet::ActivationState;
         use agent_desktop_core::DeliveryOutcome;
         use ax_mutation::PerformSignal;
 

@@ -3,8 +3,6 @@ use std::time::Duration;
 use agent_desktop_core::{AdapterError, Deadline, ErrorCode, SessionAvailability};
 
 use super::*;
-use crate::system::permissions::automation_probe::AutomationProbe;
-use crate::system::permissions::automation_step::{AutomationStep, PROMPT_BUDGET, next_step};
 
 const SESSIONS: [SessionAvailability; 3] = [
     SessionAvailability::Unlocked,

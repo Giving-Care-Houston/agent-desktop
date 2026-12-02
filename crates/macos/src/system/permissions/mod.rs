@@ -117,7 +117,7 @@ pub(crate) fn request_report(deadline: Deadline) -> Result<PermissionReport, Ada
     request_report_with(
         deadline,
         crate::system::permissions::permission_helper::request,
-        &mut automation_system::SystemAutomation,
+        &mut automation_request::SystemAutomation,
         report,
     )
 }
@@ -189,7 +189,7 @@ fn automation_report_state() -> PermissionState {
 }
 
 pub(crate) fn map_automation_probe(status: i32) -> PermissionState {
-    automation_probe::AutomationProbe::from_status(status).report_state()
+    automation_request::AutomationProbe::from_status(status).report_state()
 }
 
 pub(crate) fn session_availability() -> agent_desktop_core::SessionAvailability {
@@ -200,10 +200,7 @@ pub(crate) fn explain_failure(error: AdapterError) -> AdapterError {
     session_probe::explain(error, session_probe::read)
 }
 
-pub(crate) mod automation_probe;
 pub(crate) mod automation_request;
-pub(crate) mod automation_step;
-mod automation_system;
 pub(crate) mod permission_guide;
 pub(crate) mod permission_helper;
 pub(crate) mod permission_operation;

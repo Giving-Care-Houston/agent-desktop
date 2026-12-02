@@ -20,7 +20,7 @@ fn automation_probe_maps_without_a_prompting_state() {
 
 struct StubAutomation {
     session: agent_desktop_core::SessionAvailability,
-    probe: automation_probe::AutomationProbe,
+    probe: automation_request::AutomationProbe,
     events: Vec<&'static str>,
 }
 
@@ -29,7 +29,7 @@ impl automation_request::AutomationEnvironment for StubAutomation {
         self.session
     }
 
-    fn probe(&mut self) -> automation_probe::AutomationProbe {
+    fn probe(&mut self) -> automation_request::AutomationProbe {
         self.probe
     }
 
@@ -57,7 +57,7 @@ fn post_helper_preflight_is_the_authoritative_permission_state() {
     let mut requested = Vec::new();
     let mut automation = StubAutomation {
         session: agent_desktop_core::SessionAvailability::Unlocked,
-        probe: automation_probe::AutomationProbe::ConsentNeeded,
+        probe: automation_request::AutomationProbe::ConsentNeeded,
         events: Vec::new(),
     };
     let report = request_report_with(
@@ -85,7 +85,7 @@ fn a_locked_screen_refuses_the_request_before_any_prompt_is_shown() {
     ] {
         let mut automation = StubAutomation {
             session,
-            probe: automation_probe::AutomationProbe::ConsentNeeded,
+            probe: automation_request::AutomationProbe::ConsentNeeded,
             events: Vec::new(),
         };
         let error = request_report_with(
@@ -109,11 +109,11 @@ fn a_missing_system_events_is_started_before_the_prompt_is_asked_for() {
         fn session(&mut self) -> agent_desktop_core::SessionAvailability {
             agent_desktop_core::SessionAvailability::Unlocked
         }
-        fn probe(&mut self) -> automation_probe::AutomationProbe {
+        fn probe(&mut self) -> automation_request::AutomationProbe {
             if self.1 {
-                automation_probe::AutomationProbe::ConsentNeeded
+                automation_request::AutomationProbe::ConsentNeeded
             } else {
-                automation_probe::AutomationProbe::TargetNotRunning
+                automation_request::AutomationProbe::TargetNotRunning
             }
         }
         fn launch_target(&mut self, _deadline: Deadline) -> Result<(), AdapterError> {

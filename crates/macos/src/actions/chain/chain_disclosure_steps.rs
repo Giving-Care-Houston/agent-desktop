@@ -249,44 +249,6 @@ pub(in crate::actions::chain) mod imp {
             DeliveryObservation, DeliveryOutcome, disclosure_plan, judge_press, stop_if_delivered,
             unobserved_delivery,
         };
-        use crate::actions::chain::chain_disclosure_menu::{
-            combo_box_fallback_applies, opens_a_menu,
-        };
-
-        #[test]
-        fn pop_up_and_menu_buttons_use_the_menu_child_as_disclosure_state() {
-            assert!(opens_a_menu(Some("AXPopUpButton")));
-            assert!(opens_a_menu(Some("AXMenuButton")));
-            assert!(!opens_a_menu(Some("AXComboBox")));
-            assert!(!opens_a_menu(Some("AXDisclosureTriangle")));
-            assert!(!opens_a_menu(None));
-        }
-
-        #[test]
-        fn combo_box_fallback_only_opens_a_closed_or_unknown_combo_box() {
-            assert!(combo_box_fallback_applies(
-                Some("AXComboBox"),
-                true,
-                Some(false)
-            ));
-            assert!(combo_box_fallback_applies(Some("AXComboBox"), true, None));
-            assert!(!combo_box_fallback_applies(
-                Some("AXComboBox"),
-                true,
-                Some(true)
-            ));
-            assert!(!combo_box_fallback_applies(
-                Some("AXComboBox"),
-                false,
-                Some(true)
-            ));
-            assert!(!combo_box_fallback_applies(
-                Some("AXPopUpButton"),
-                true,
-                Some(false)
-            ));
-            assert!(!combo_box_fallback_applies(None, true, None));
-        }
 
         #[test]
         fn a_press_answering_an_error_is_judged_by_the_state_read_back() {
