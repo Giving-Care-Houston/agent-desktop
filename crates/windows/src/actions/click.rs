@@ -46,7 +46,7 @@ mod imp {
         selection_item_select,
     };
     use crate::actions::click_container::clicked_item;
-    use crate::actions::click_disclosure::{ClickRoute, route_for};
+    use crate::actions::click_disclosure::disclosure_goal;
     use crate::actions::disclosure::disclosure_steps;
     use crate::actions::invoke_dispatch::{default_action_bounded, invoke_bounded};
     use crate::actions::select_combo::{
@@ -67,7 +67,7 @@ mod imp {
         let tab_item = is_tab_item(element);
         let default_action = legacy_default_action_available(element);
         let invokable = invoke_available(element);
-        if let ClickRoute::Disclose { want_expanded } = route_for(element, invokable) {
+        if let Some(want_expanded) = disclosure_goal(element, invokable) {
             return disclosure_steps(element, want_expanded, policy, deadline);
         }
         let container = if tab_item || item || default_action || invokable {
