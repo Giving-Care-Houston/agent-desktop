@@ -46,24 +46,9 @@ fn identity_facts(
     handle: super::window_enum::WindowHandle,
 ) -> Option<(ProcessId, Option<String>, String)> {
     let pid = frame_identity::application_pid(handle)?;
-    Some(facts_for(
-        pid,
-        process_identity::token_for_pid(pid),
-        process_identity::process_image_name(pid),
-    ))
-}
-
-/// The identity facts a window lists with once its owning process is known.
-/// A process the caller cannot open has no token, and one the table does not
-/// name has an empty image: the window still lists, with `process_instance`
-/// absent so that it fails closed on resolution, rather than vanishing from
-/// the inventory. Only a window with no readable owner at all is skipped.
-fn facts_for(
-    pid: ProcessId,
-    token: Result<Option<String>, AdapterError>,
-    image: Option<String>,
-) -> (ProcessId, Option<String>, String) {
-    (pid, token.ok().flatten(), image.unwrap_or_default())
+    let token = process_identity::token_for_pid(pid).ok().flatten();
+    let name = process_identity::process_image_name(pid).unwrap_or_default();
+    Some((pid, token, name))
 }
 
 /// Builds one `WindowInfo` from an enumerated window: the frame's handle,

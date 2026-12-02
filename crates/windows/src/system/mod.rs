@@ -25,7 +25,6 @@ pub(crate) mod private_file;
 pub(crate) mod process_identity;
 pub(crate) mod process_state;
 pub(crate) mod process_table;
-pub(crate) mod process_table_read;
 pub(crate) mod process_table_scope;
 pub(crate) mod runtime;
 pub(crate) mod shell;

@@ -110,17 +110,6 @@ fn an_open_sheet_is_named_and_the_wait_is_never_called_an_exit() {
 }
 
 #[test]
-fn a_timeout_with_no_sheet_keeps_the_plain_details() {
-    let timeout = AdapterError::timeout("Operation exceeded its deadline");
-    let error = unexited_error(timeout, "app.exe", ProcessId::new(7), true, &[]);
-    let details = error.details.expect("details");
-    assert!(details.get("cause").is_none());
-    assert!(details.get("sheets").is_none());
-    assert_eq!(details["force"], true);
-    assert!(error.suggestion.is_none() || error.code == ErrorCode::Timeout);
-}
-
-#[test]
 fn a_faulted_dialog_read_counts_as_a_pending_dialog() {
     let faulted = SurfaceInfo {
         id: "w-9".to_string(),

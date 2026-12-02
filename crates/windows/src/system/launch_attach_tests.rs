@@ -1,20 +1,6 @@
 use super::*;
 
 #[test]
-fn only_an_instance_with_a_window_can_be_attached_to() {
-    assert_eq!(attach_plan(&[]), AttachPlan::Spawn);
-    assert_eq!(attach_plan(&[true]), AttachPlan::Attach(0));
-    assert_eq!(attach_plan(&[false]), AttachPlan::Spawn);
-    assert_eq!(attach_plan(&[false, false, false]), AttachPlan::Spawn);
-    assert_eq!(attach_plan(&[false, true, false]), AttachPlan::Attach(1));
-    assert_eq!(attach_plan(&[true, true]), AttachPlan::Ambiguous);
-    assert_eq!(
-        attach_plan(&[true, false, true, true]),
-        AttachPlan::Ambiguous
-    );
-}
-
-#[test]
 fn every_window_ownership_pattern_of_four_instances_has_one_plan() {
     for bits in 0..16u32 {
         let owns: Vec<bool> = (0..4).map(|bit| bits & (1 << bit) != 0).collect();

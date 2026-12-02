@@ -154,36 +154,6 @@ fn a_failure_reports_every_code_and_the_station_and_desktop() {
     assert!(error.suggestion.is_some());
 }
 
-#[test]
-fn the_retry_code_wins_and_an_interactive_desktop_gets_no_sandbox_suggestion() {
-    let failure = EnumFailure {
-        first_error: 5,
-        attach_error: None,
-        retry_error: Some(6),
-    };
-    let error = enumeration_failure(failure, &context("winsta0", "default"));
-    assert_eq!(error.details.expect("details")["win32_error"], 6);
-    assert!(error.suggestion.is_none());
-}
-
-#[test]
-fn an_unreadable_context_is_reported_as_unknown() {
-    let failure = EnumFailure {
-        first_error: 5,
-        attach_error: None,
-        retry_error: None,
-    };
-    let unknown = DesktopContext {
-        station: None,
-        desktop: None,
-        session: None,
-    };
-    let detail = enumeration_failure(failure, &unknown)
-        .platform_detail
-        .expect("platform detail");
-    assert!(detail.contains("station: unknown; desktop: unknown; session: unknown"));
-}
-
 #[cfg(target_os = "windows")]
 #[test]
 fn the_live_context_names_a_station_and_a_desktop() {

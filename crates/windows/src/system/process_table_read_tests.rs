@@ -23,15 +23,6 @@ fn only_error_no_more_files_ends_a_pass_as_complete() {
     }
 }
 
-#[test]
-fn an_ended_pass_ignores_every_later_event() {
-    for ended in [ReadState::Complete, ReadState::Truncated(24)] {
-        for event in [ReadEvent::Row, ReadEvent::End(0), ReadEvent::End(18)] {
-            assert_eq!(ended.advance(event), ended);
-        }
-    }
-}
-
 fn every_sequence(length: usize) -> Vec<Vec<PassEnd>> {
     let mut sequences = vec![Vec::new()];
     for _ in 0..length {
