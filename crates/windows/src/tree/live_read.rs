@@ -9,8 +9,9 @@
 //! composition (`read_label` + `walk_vocabulary` + `locator_evidence`).
 //! The five readers are projections over that one read: value, state, actions,
 //! element, bounds. Only the readers that return the value settle a
-//! `TextPattern` control's document text; the other three read without it, so
-//! a document that cannot be read neither costs them a call nor fails them.
+//! `TextPattern` control's document text; the value-free element read and the
+//! three projections that never return the value read without it, so a
+//! document that cannot be read neither costs them a call nor fails them.
 //!
 //! The process corroboration runs twice, not once: a first, cheap check
 //! before the read rejects an already-dead handle without paying for a
@@ -103,10 +104,12 @@ mod imp {
     }
 
     /// The same read for the projections that never return the value:
-    /// `get_element_bounds`, `get_live_state` and `get_live_actions`.
+    /// `get_live_element_without_value`, `get_element_bounds`, `get_live_state`
+    /// and `get_live_actions`.
     ///
     /// Bounds, state and actions do not carry a `TextPattern` control's
-    /// document text, so this read neither spends the document's cross-process
+    /// document text, and neither does the live element read that only gates
+    /// an action, so this read neither spends the document's cross-process
     /// calls nor settles an unreadable document as an unread value, which the
     /// completeness gate refuses even though the caller never asked for it.
     pub fn read_live_element_without_value(

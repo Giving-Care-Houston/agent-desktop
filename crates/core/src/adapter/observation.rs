@@ -235,6 +235,21 @@ pub trait ObservationOps: Send + Sync {
         Err(AdapterError::not_supported("get_live_element"))
     }
 
+    /// The same live element evidence, read without settling the element's
+    /// value. A caller that only gates an action reads role, identity, states,
+    /// bounds and available actions, so it uses this and an unreadable or
+    /// slow value - a document body whose text pattern fails - cannot refuse
+    /// an action the element otherwise supports. `state.value` on the result
+    /// is not read and may be absent. An adapter with no cheaper read answers
+    /// from `get_live_element` unchanged.
+    fn get_live_element_without_value(
+        &self,
+        handle: &NativeHandle,
+        deadline: Deadline,
+    ) -> Result<LiveElement, AdapterError> {
+        self.get_live_element(handle, deadline)
+    }
+
     /// Reads the effect witness of `handle`: its own state, the application's
     /// focused element and its window, as an action can change them. Read
     /// before and after a click or a select; a field the platform cannot read

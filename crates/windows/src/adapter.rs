@@ -134,8 +134,8 @@ impl ObservationOps for WindowsAdapter {
     /// process token before answering and fails retryable when an essential
     /// slot could not be read, and a dead provider token never satisfies
     /// completeness (A14-9). Only the readers that return the value settle a
-    /// `TextPattern` control's document text; bounds, state and actions read
-    /// without it.
+    /// `TextPattern` control's document text; the value-free element read,
+    /// bounds, state and actions read without it.
     fn get_live_value(
         &self,
         handle: &NativeHandle,
@@ -205,6 +205,18 @@ impl ObservationOps for WindowsAdapter {
         deadline: Deadline,
     ) -> Result<LiveElement, AdapterError> {
         let read = crate::tree::live_read::read_live_element(handle, deadline)?;
+        crate::tree::live_read::live_element(&read)
+    }
+
+    /// The actionability preflight reads this, so a document the value read
+    /// cannot settle - a `TextPattern` control whose document range failed or
+    /// ran out of budget - never refuses a click, type or focus.
+    fn get_live_element_without_value(
+        &self,
+        handle: &NativeHandle,
+        deadline: Deadline,
+    ) -> Result<LiveElement, AdapterError> {
+        let read = crate::tree::live_read::read_live_element_without_value(handle, deadline)?;
         crate::tree::live_read::live_element(&read)
     }
 
