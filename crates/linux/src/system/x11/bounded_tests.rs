@@ -167,6 +167,40 @@ fn a_silent_handshake_releases_the_socket_before_returning() {
 }
 
 #[test]
+fn a_resetting_display_resolves_its_host_once() {
+    use std::net::{SocketAddr, TcpListener};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let listener = TcpListener::bind("127.0.0.1:0").expect("listener");
+    let port = listener.local_addr().expect("address").port();
+    let accepted = Arc::new(AtomicUsize::new(0));
+    let observed = accepted.clone();
+    let server = std::thread::spawn(move || {
+        for _ in 0..super::RESET_RETRY_ATTEMPTS {
+            let (socket, _) = listener.accept().expect("connection");
+            observed.fetch_add(1, Ordering::SeqCst);
+            drop(socket);
+        }
+    });
+    let mut resolutions = 0;
+    let answer = super::connect_with("127.0.0.1:0", |_, _| {
+        resolutions += 1;
+        Ok(vec![SocketAddr::from(([127, 0, 0, 1], port))])
+    });
+    server.join().expect("server ended");
+    assert!(
+        answer.is_err(),
+        "a display that keeps resetting never answers"
+    );
+    assert_eq!(
+        accepted.load(Ordering::SeqCst),
+        usize::try_from(super::RESET_RETRY_ATTEMPTS).expect("attempt budget")
+    );
+    assert_eq!(resolutions, 1, "no reset retry resolved the display again");
+}
+
+#[test]
 fn blocked_resolvers_hold_capacity_after_timeout_and_recover_on_exit() {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};

@@ -1,7 +1,8 @@
 use std::cell::RefCell;
-use std::net::{Shutdown, TcpStream, ToSocketAddrs};
+use std::net::{Shutdown, SocketAddr, TcpStream, ToSocketAddrs};
 use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
@@ -11,7 +12,7 @@ use std::time::{Duration, Instant};
 use agent_desktop_core::Deadline;
 use x11rb::errors::ConnectError;
 use x11rb::reexports::x11rb_protocol::{
-    parse_display::{ConnectAddress, parse_display},
+    parse_display::{ConnectAddress, ParsedDisplay, parse_display},
     xauth::get_auth,
 };
 use x11rb::rust_connection::{DefaultStream, RustConnection};
@@ -53,31 +54,76 @@ fn cancellable<T>(
     }))
 }
 
-fn open_stream(
+enum ResolvedAddress {
+    Socket(PathBuf),
+    Tcp(SocketAddr),
+    Unresolved {
+        kind: std::io::ErrorKind,
+        message: String,
+    },
+    Unsupported,
+}
+
+fn resolve_into(
     address: &ConnectAddress<'_>,
+    resolve: &mut impl FnMut(&str, u16) -> std::io::Result<Vec<SocketAddr>>,
+    targets: &mut Vec<ResolvedAddress>,
+) {
+    match address {
+        ConnectAddress::Socket(path) => targets.push(ResolvedAddress::Socket(PathBuf::from(path))),
+        ConnectAddress::Hostname(host, port) => {
+            let resolved = resolve(host, *port).and_then(|addresses| {
+                if addresses.is_empty() {
+                    Err(std::io::Error::from(std::io::ErrorKind::AddrNotAvailable))
+                } else {
+                    Ok(addresses)
+                }
+            });
+            match resolved {
+                Ok(addresses) => targets.extend(addresses.into_iter().map(ResolvedAddress::Tcp)),
+                Err(error) => targets.push(ResolvedAddress::Unresolved {
+                    kind: error.kind(),
+                    message: error.to_string(),
+                }),
+            }
+        }
+        _ => targets.push(ResolvedAddress::Unsupported),
+    }
+}
+
+/// Resolves every address the display names, once, before any socket exists,
+/// so a reset retry never repeats hostname resolution.
+fn resolve_targets(
+    parsed: &ParsedDisplay,
+    resolve: &mut impl FnMut(&str, u16) -> std::io::Result<Vec<SocketAddr>>,
+) -> Vec<ResolvedAddress> {
+    let mut targets = Vec::new();
+    for address in parsed.connect_instruction() {
+        resolve_into(&address, resolve, &mut targets);
+    }
+    targets
+}
+
+fn open_resolved(
+    target: &ResolvedAddress,
 ) -> std::io::Result<(
     DefaultStream,
     (x11rb::reexports::x11rb_protocol::xauth::Family, Vec<u8>),
 )> {
-    match address {
-        ConnectAddress::Socket(path) => {
+    match target {
+        ResolvedAddress::Socket(path) => {
             let stream = cancellable(async_io::Async::<UnixStream>::connect(path))?.into_inner()?;
             DefaultStream::from_unix_stream(stream)
         }
-        ConnectAddress::Hostname(host, port) => {
-            let mut last = std::io::Error::from(std::io::ErrorKind::AddrNotAvailable);
-            for address in (*host, *port).to_socket_addrs()? {
-                match cancellable(async_io::Async::<TcpStream>::connect(address)) {
-                    Ok(stream) => return DefaultStream::from_tcp_stream(stream.into_inner()?),
-                    Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {
-                        return Err(error);
-                    }
-                    Err(error) => last = error,
-                }
-            }
-            Err(last)
+        ResolvedAddress::Tcp(address) => {
+            let stream =
+                cancellable(async_io::Async::<TcpStream>::connect(*address))?.into_inner()?;
+            DefaultStream::from_tcp_stream(stream)
         }
-        _ => Err(std::io::Error::from(std::io::ErrorKind::Unsupported)),
+        ResolvedAddress::Unresolved { kind, message } => {
+            Err(std::io::Error::new(*kind, message.clone()))
+        }
+        ResolvedAddress::Unsupported => Err(std::io::Error::from(std::io::ErrorKind::Unsupported)),
     }
 }
 
@@ -154,29 +200,48 @@ fn attempt_with_reset_retry<T>(
 /// Registers the transport before the setup handshake, which can itself
 /// block when a listening display server never sends its setup reply. A
 /// handshake a resetting display server dropped is retried, because that
-/// server answers again once it is done reinitialising.
+/// server answers again once it is done reinitialising. The display is
+/// resolved before the first attempt, so no retry repeats hostname resolution.
 pub(crate) fn connect(display: &str) -> Result<(RustConnection, usize), ConnectError> {
+    connect_with(display, |host, port| {
+        (host, port)
+            .to_socket_addrs()
+            .map(|addresses| addresses.collect())
+    })
+}
+
+fn connect_with(
+    display: &str,
+    mut resolve: impl FnMut(&str, u16) -> std::io::Result<Vec<SocketAddr>>,
+) -> Result<(RustConnection, usize), ConnectError> {
+    let parsed = parse_display(Some(display))?;
+    let targets = resolve_targets(&parsed, &mut resolve);
     attempt_with_reset_retry(
-        || connect_once(display),
+        || connect_resolved(&targets, usize::from(parsed.screen), parsed.display),
         RESET_RETRY_ATTEMPTS,
         RESET_RETRY_PAUSE,
     )
 }
 
-fn connect_once(display: &str) -> Result<(RustConnection, usize), ConnectError> {
-    let parsed = parse_display(Some(display))?;
-    let screen = usize::from(parsed.screen);
+fn connect_resolved(
+    targets: &[ResolvedAddress],
+    screen: usize,
+    display: u16,
+) -> Result<(RustConnection, usize), ConnectError> {
     let mut last = None;
-    for address in parsed.connect_instruction() {
-        let (stream, (family, name)) = match open_stream(&address) {
+    for target in targets {
+        let (stream, (family, name)) = match open_resolved(target) {
             Ok(connected) => connected,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {
+                return Err(ConnectError::IoError(error));
+            }
             Err(error) => {
                 last = Some(error);
                 continue;
             }
         };
         register(&stream)?;
-        let (auth_name, auth_data) = get_auth(family, &name, parsed.display)
+        let (auth_name, auth_data) = get_auth(family, &name, display)
             .unwrap_or(None)
             .unwrap_or_default();
         let connection =
