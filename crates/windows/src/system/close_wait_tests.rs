@@ -109,6 +109,34 @@ fn an_open_sheet_is_named_and_the_wait_is_never_called_an_exit() {
     );
 }
 
+#[cfg(target_os = "windows")]
+#[test]
+fn a_spent_inherited_deadline_still_lets_the_sheet_probe_name_the_dialog() {
+    use agent_desktop_core::CommandContext;
+
+    let context = CommandContext::default()
+        .with_inherited_deadline(Deadline::detached_after(0).expect("a spent deadline"));
+    let scope = context.command_scope("close-app").expect("a command scope");
+    let sheets = sheets_under_probe(sheet_probe_deadline(), |probe| {
+        probe.ensure_remaining()?;
+        Ok(vec![sheet("w-1", "Notepad")])
+    });
+    let error = unexited_error(
+        Deadline::detached_after(0)
+            .expect("a spent deadline")
+            .timeout_error(),
+        "notepad.exe",
+        ProcessId::new(42),
+        false,
+        &sheets,
+    );
+    drop(scope);
+
+    assert_eq!(sheets.len(), 1, "the probe must still read the open dialog");
+    let details = error.details.expect("details");
+    assert_eq!(details["cause"], "dialog_pending");
+}
+
 #[test]
 fn a_faulted_dialog_read_counts_as_a_pending_dialog() {
     let faulted = SurfaceInfo {

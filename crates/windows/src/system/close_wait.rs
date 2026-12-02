@@ -131,14 +131,32 @@ pub(crate) fn wait_for_exit(
 /// fails reports none: the timeout is still true, only less specific.
 #[cfg(target_os = "windows")]
 pub(crate) fn open_sheets(pid: ProcessId, instance: &str) -> Vec<SurfaceInfo> {
-    let Ok(probe) = Deadline::after(SHEET_PROBE_MS) else {
-        return Vec::new();
-    };
     let identity = agent_desktop_core::ProcessIdentity {
         pid,
         instance: instance.to_string(),
     };
-    crate::tree::surface_inventory::list_surfaces_for_process(identity, probe)
+    sheets_under_probe(sheet_probe_deadline(), |probe| {
+        crate::tree::surface_inventory::list_surfaces_for_process(identity, probe)
+    })
+}
+
+/// The budget the sheet probe reads under. It is detached because the wait's
+/// deadline has already expired when the probe runs, so inheriting it would
+/// spend the probe before its first read and hide the open dialog.
+#[cfg(target_os = "windows")]
+pub(crate) fn sheet_probe_deadline() -> Result<Deadline, AdapterError> {
+    Deadline::detached_after(SHEET_PROBE_MS)
+}
+
+#[cfg(target_os = "windows")]
+fn sheets_under_probe(
+    probe: Result<Deadline, AdapterError>,
+    read: impl FnOnce(Deadline) -> Result<Vec<SurfaceInfo>, AdapterError>,
+) -> Vec<SurfaceInfo> {
+    let Ok(probe) = probe else {
+        return Vec::new();
+    };
+    read(probe)
         .unwrap_or_default()
         .into_iter()
         .filter(is_pending_dialog)
