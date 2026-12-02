@@ -62,6 +62,7 @@ use a private session and runtime directory for isolated work.
 - A GTK4 list or grid view has no row nodes, so `select` and `click` cannot pick a row.
 - A window can precede its content. Wait for the application's observable result; an accepted AT-SPI call or a changed
   selected value does not prove that handlers ran. Wait for each effect before another click.
+- With `WAYLAND_DISPLAY` unset and `DISPLAY` naming an Xwayland, the window listing classifies frames as on a Wayland session: the display answers the `XWAYLAND` extension, so native Wayland windows are listed and the compositor frames are not read as X11 windows. An Xwayland that does not answer is read as plain X11.
 - Wayland refuses headed pointer input; window operations can use a mapped
   Xwayland client, but native Wayland windows lack that route.
 - Authorized physical `type` sends a newline as `Return` on X11 too and refuses a tab and other control characters.
