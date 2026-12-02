@@ -2,7 +2,8 @@
 
 use crate::actions::DeliveryTracker;
 use crate::actions::chain::chain_disclosure_steps::imp::{
-    after_delivery, disclosed_state, prepare, verify_disclosure,
+    DisclosureVerdict, after_delivery, disclosed_state, judge_disclosure, prepare,
+    still_closed_failure, verify_disclosure,
 };
 use crate::tree::AXElement;
 use agent_desktop_core::{
@@ -65,69 +66,110 @@ pub(super) fn open_menu(
     Ok(None)
 }
 
+/// What `AXShowMenu` proved. Only a settled menu, an absent action or a menu
+/// observed still closed allow anything to follow; an unreadable or failed
+/// dispatch stops the chain because a second mutation could undo the first.
+enum ShowMenuRoute {
+    Absent,
+    Settled(DeliveryOutcome),
+    StillClosed(AdapterError),
+    Unobserved,
+    Undetermined(AdapterError),
+}
+
 /// A menu button can answer `AXShowMenu` with success and show no menu, so the
-/// documented `AXShowMenu` then `AXPress` fallback runs whenever the disclosure
-/// did not open. The outcome keeps every dispatch on record: a later unverified
-/// or failed attempt never reports that nothing was delivered.
+/// documented `AXShowMenu` then `AXPress` fallback runs only when the menu was
+/// not sent or was positively observed still closed. The outcome keeps every
+/// dispatch on record: a later unverified or failed attempt never reports that
+/// nothing was delivered.
 fn open_by_show_menu_or_press(
     element: &AXElement,
     expanded: bool,
     deadline: Deadline,
 ) -> Result<DeliveryOutcome, AdapterError> {
-    let mut show_menu = action_and_verify(element, "AXShowMenu", expanded, deadline);
-    let mut press = action_and_verify(element, "AXPress", expanded, deadline);
-    first_open_outcome(&mut [&mut show_menu, &mut press])
+    let show_menu = judge_show_menu(element, expanded, deadline);
+    let mut press = || press_open(element, expanded, deadline);
+    settle_open(show_menu, &mut press)
 }
 
-fn action_and_verify<'a>(
-    element: &'a AXElement,
-    action: &'a str,
+fn judge_show_menu(element: &AXElement, expanded: bool, deadline: Deadline) -> ShowMenuRoute {
+    let dispatched = match prepare(element, deadline) {
+        Ok(()) => crate::actions::ax_helpers::try_ax_action_or_err(element, "AXShowMenu", deadline),
+        Err(error) => Err(error),
+    };
+    route_after_show_menu(dispatched, || judge_disclosure(element, expanded, deadline))
+}
+
+fn route_after_show_menu(
+    dispatched: Result<bool, AdapterError>,
+    judge: impl FnOnce() -> Result<DisclosureVerdict, AdapterError>,
+) -> ShowMenuRoute {
+    match dispatched {
+        Ok(false) => ShowMenuRoute::Absent,
+        Ok(true) => match judge() {
+            Ok(DisclosureVerdict::Opened) => {
+                ShowMenuRoute::Settled(DeliveryOutcome::Delivered(DeliveryObservation::Verified))
+            }
+            Ok(DisclosureVerdict::StillClosed) => {
+                ShowMenuRoute::StillClosed(still_closed_failure())
+            }
+            Ok(DisclosureVerdict::Unobserved) => ShowMenuRoute::Unobserved,
+            Err(error) => ShowMenuRoute::Undetermined(after_delivery(error)),
+        },
+        Err(error) => ShowMenuRoute::Undetermined(error),
+    }
+}
+
+fn press_open(
+    element: &AXElement,
     expanded: bool,
     deadline: Deadline,
-) -> impl FnMut() -> Result<DeliveryOutcome, AdapterError> + 'a {
-    move || {
-        prepare(element, deadline)?;
-        if !crate::actions::ax_helpers::try_ax_action_or_err(element, action, deadline)? {
-            return Ok(DeliveryOutcome::NotDelivered);
-        }
-        verify_disclosure(element, expanded, deadline).map_err(after_delivery)
+) -> Result<DeliveryOutcome, AdapterError> {
+    prepare(element, deadline)?;
+    if !crate::actions::ax_helpers::try_ax_action_or_err(element, "AXPress", deadline)? {
+        return Ok(DeliveryOutcome::NotDelivered);
     }
+    verify_disclosure(element, expanded, deadline).map_err(after_delivery)
 }
 
-fn first_open_outcome(
-    routes: &mut [&mut dyn FnMut() -> Result<DeliveryOutcome, AdapterError>],
+fn settle_open(
+    show_menu: ShowMenuRoute,
+    press: &mut dyn FnMut() -> Result<DeliveryOutcome, AdapterError>,
 ) -> Result<DeliveryOutcome, AdapterError> {
     let mut tracker = DeliveryTracker::default();
-    let mut dispatch_failure: Option<AdapterError> = None;
-    let mut refusal: Option<AdapterError> = None;
-    for route in routes.iter_mut() {
-        match (**route)().map_err(|error| tracker.annotate(error)) {
-            Ok(DeliveryOutcome::NotDelivered) => {}
-            Ok(
-                settled @ (DeliveryOutcome::Satisfied
-                | DeliveryOutcome::Delivered(DeliveryObservation::Verified)),
-            ) => return Ok(settled),
-            Ok(DeliveryOutcome::Delivered(_)) => tracker.mark_delivered(),
-            Err(error) => {
-                if error.disposition == DeliverySemantics::not_delivered() {
-                    refusal.get_or_insert(error);
-                } else {
-                    tracker.mark_delivered();
-                    dispatch_failure = Some(error);
-                }
+    let mut failure = match show_menu {
+        ShowMenuRoute::Settled(settled) => return Ok(settled),
+        ShowMenuRoute::Unobserved => {
+            return Ok(DeliveryOutcome::Delivered(DeliveryObservation::Unverified));
+        }
+        ShowMenuRoute::Undetermined(error) => return Err(tracker.annotate(error)),
+        ShowMenuRoute::Absent => None,
+        ShowMenuRoute::StillClosed(error) => {
+            tracker.mark_delivered();
+            Some(error)
+        }
+    };
+    match press() {
+        Ok(DeliveryOutcome::NotDelivered) => {}
+        Ok(
+            settled @ (DeliveryOutcome::Satisfied
+            | DeliveryOutcome::Delivered(DeliveryObservation::Verified)),
+        ) => return Ok(settled),
+        Ok(DeliveryOutcome::Delivered(_)) => tracker.mark_delivered(),
+        Err(error) => {
+            if error.disposition != DeliverySemantics::not_delivered() {
+                tracker.mark_delivered();
             }
+            failure = Some(tracker.annotate(error));
         }
     }
-    if let Some(error) = dispatch_failure {
+    if let Some(error) = failure {
         return Err(error);
     }
     if tracker.delivered_units() > 0 {
         return Ok(DeliveryOutcome::Delivered(DeliveryObservation::Unverified));
     }
-    match refusal {
-        Some(error) => Err(error),
-        None => Ok(DeliveryOutcome::NotDelivered),
-    }
+    Ok(DeliveryOutcome::NotDelivered)
 }
 
 #[cfg(test)]
