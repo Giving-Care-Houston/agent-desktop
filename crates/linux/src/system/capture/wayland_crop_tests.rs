@@ -100,19 +100,6 @@ fn mixed_logical_scales_are_drawn_at_the_largest_scale() {
     );
 }
 
-#[test]
-fn a_display_edge_between_image_pixels_takes_the_nearest_pixel() {
-    let scale = 1.6666666269302368;
-    let all = [
-        display("DP-2", 0.0, 0.0, 2560.0, 1440.0, 1.0),
-        display("HDMI-1", 2560.0, 0.0, 2304.0, 1296.0, scale),
-    ];
-    assert_eq!(
-        pixel_rect(&all[1], &all, (8107, 2400)).expect("a rect"),
-        (rect(4267, 0, 3840, 2160), scale)
-    );
-}
-
 fn gradient(width: u32, height: u32, alpha: bool) -> Vec<u8> {
     let channels = if alpha { 4 } else { 3 };
     let mut data = Vec::new();

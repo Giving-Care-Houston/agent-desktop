@@ -211,10 +211,6 @@ impl IndexProof {
             Self::Unproven
         })
     }
-
-    fn allows_counted_write(self) -> bool {
-        self != Self::Unproven
-    }
 }
 
 /// The index of `item` for a write that also clears the selection: only a
@@ -239,7 +235,7 @@ pub(crate) fn resolve_counted(
     item: &AtspiElement,
 ) -> Result<i32, AdapterError> {
     let proof = IndexProof::of(lookup.accessible_indices(), || lookup.counted_indices())?;
-    if !proof.allows_counted_write() {
+    if proof == IndexProof::Unproven {
         return Err(unproven());
     }
     revalidated(lookup, item)

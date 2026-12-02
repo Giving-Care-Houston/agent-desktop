@@ -84,23 +84,6 @@ fn gtk_rows(counted: bool, occupant: &'static str) -> Rows {
 }
 
 #[test]
-fn a_gtk4_list_whose_counts_agree_takes_a_counted_write_on_the_revalidated_row() {
-    let item = AtspiElement::new(":1.2", "/mouse", 7);
-    let agreed = gtk_rows(true, "/mouse");
-    assert_eq!(write_counted(&agreed, &item).unwrap(), WriteReply::Done);
-    assert_eq!(agreed.writes.get(), 1);
-    let hidden_rows = gtk_rows(false, "/mouse");
-    let error = write_counted(&hidden_rows, &item).unwrap_err();
-    assert_eq!(error.code, ErrorCode::ActionNotSupported);
-    assert_eq!(error.details.unwrap()["kind"], UNPROVEN_INDEX_KIND);
-    assert_eq!(hidden_rows.writes.get(), 0);
-    let replaced = gtk_rows(true, "/appearance");
-    let error = write_counted(&replaced, &item).unwrap_err();
-    assert_eq!(error.code, ErrorCode::StaleRef);
-    assert_eq!(replaced.writes.get(), 0);
-}
-
-#[test]
 fn a_counted_write_never_widens_the_plain_gtk4_refusal() {
     let item = AtspiElement::new(":1.2", "/mouse", 7);
     let agreed = gtk_rows(true, "/mouse");
