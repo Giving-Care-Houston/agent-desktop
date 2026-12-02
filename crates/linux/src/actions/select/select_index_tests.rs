@@ -175,3 +175,26 @@ fn the_proof_is_verified_counted_or_unproven_and_counts_only_when_needed() {
     );
     assert!(IndexProof::of(false, || Err(AdapterError::internal("bus"))).is_err());
 }
+
+#[test]
+fn a_counted_list_needs_its_count_and_its_items_to_prove_one_list() {
+    let counted = |presented, answered_last, refused_past, foreign| CountedList {
+        presented,
+        answered_last,
+        refused_past,
+        foreign,
+    };
+    assert!(counted(3, true, true, None).proves_same_list());
+    assert!(!counted(0, true, true, None).proves_same_list());
+    assert!(!counted(3, false, true, None).proves_same_list());
+    assert!(!counted(3, true, false, None).proves_same_list());
+    assert!(!counted(3, true, true, Some(0)).proves_same_list());
+}
+
+#[test]
+fn a_presented_child_is_an_item_only_when_its_state_permits_selection() {
+    use crate::tree::vocabulary::state_bits::SELECTED;
+    assert!(selectable(&[1 << SELECTABLE]));
+    assert!(!selectable(&[1 << SELECTED]));
+    assert!(!selectable(&[]));
+}

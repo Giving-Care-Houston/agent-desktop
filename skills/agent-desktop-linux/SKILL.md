@@ -60,7 +60,7 @@ use a private session and runtime directory for isolated work.
   (`details.check: window_active`), or `STALE_REF` when the window has no process identity.
 - A Qt toggle button that offers only the `Toggle` action (no `Press`) flips its checked state on a headless `check` or `toggle`, but the app may not react as it does to a click (for example, a panel does not open). Verify the app's own result; when only a click opens it, the user must ask for `--headed`.
 - A GTK4 list or grid view has no row nodes, so `select` and `click` cannot pick a row.
-- A headless `select` on a GTK4 list box writes the row only when the box counts as many rows as it presents. The write then reports `delivered_unverified`, because the container's selection state changed and no handler of the row was invoked; read the row's `selected` state. A list box with hidden rows or a virtualized list refuses with `selection_index_unproven`, and only `--headed` on X11 can pick its rows.
+- A headless `select` on a GTK4 list box writes the row only when the box counts exactly the rows it presents and every presented child declares that it can be selected. The write then reports `delivered_unverified`, because the container's selection state changed and no handler of the row was invoked; read the row's `selected` state. A list box with hidden rows, a child it presents that is not a selectable row such as a header, or a virtualized list refuses with `selection_index_unproven`, and only `--headed` on X11 can pick its rows.
 - A window can precede its content. Wait for the application's observable result; an accepted AT-SPI call or a changed
   selected value does not prove that handlers ran. Wait for each effect before another click.
 - With `WAYLAND_DISPLAY` unset and `DISPLAY` naming an Xwayland, the window listing classifies frames as on a Wayland session: the display answers the `XWAYLAND` extension, so native Wayland windows are listed and the compositor frames are not read as X11 windows. An Xwayland that does not answer is read as plain X11.
@@ -70,7 +70,7 @@ use a private session and runtime directory for isolated work.
   On Wayland it sends a newline as `Return` and a tab as `Tab`, which can submit a form or move focus instead of inserting literal text.
 - Wayland per-window screenshots are unsupported; display capture uses a portal that can ask for consent.
   Ask the user before a visible consent flow, and do not retry a pending request in a loop.
-  GNOME draws monitors of different scales at the largest scale, so a `--screen` capture of a lower-scale monitor reports that larger scale in `scale_factor`. An image whose size fits no layout is `PLATFORM_NOT_SUPPORTED` with `details.reason: "display_mapping"`.
+  GNOME draws monitors of different scales at the largest scale, so a `--screen` capture of a lower-scale monitor reports that larger scale in `scale_factor`. An image whose size fits no layout is `PLATFORM_NOT_SUPPORTED` with `details.reason: "display_mapping"`. A monitor turned by 90° or 270° reports the turned size, and a transform beyond the eight Wayland defines is `PLATFORM_NOT_SUPPORTED` with `details.reason: "monitor_transform"`.
 - X11 capture depends on compositing: a covered noncomposited window may have no readable pixels, and a
   composited desktop may not support whole-screen capture. Neither failure authorizes focusing the target.
 - Shell notifications need the supported GNOME service; tray reads need a StatusNotifierWatcher. A missing service is an error.
