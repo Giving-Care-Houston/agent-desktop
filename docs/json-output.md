@@ -259,6 +259,7 @@ After the core resolver chooses the element, the platform adapter lands it, and 
 | `ACTION_FAILED` | Action rejected, or its observed result contradicted the request |
 | `ACTION_NOT_SUPPORTED` | The target does not expose the requested action |
 | `APP_UNRESPONSIVE` | The matching application stopped responding |
+| `TREE_TOO_LARGE` | The ref map of one snapshot serialized above its 1 MB cap. The observation finished and nothing reached the application, so `disposition` is `not_delivered` and `retry` is `safe`. `details` carries `serialized_bytes`, `limit_bytes`, `ref_count` and `observed_depth`, the deepest recorded ref path, which is not the requested `--max-depth` and does not shrink a wide, flat tree; the suggestion names the narrowing to retry. It never carries `recovery` |
 | `PLATFORM_NOT_SUPPORTED` | Adapter method not implemented on this platform |
 | `TIMEOUT` | Wait condition expired, or a live identity read stayed incomplete until the deadline. Incomplete locator errors carry a `details.cause`; see below |
 | `INVALID_ARGS` | Invalid argument values |
