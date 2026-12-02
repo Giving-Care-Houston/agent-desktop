@@ -32,13 +32,15 @@ with `command -v agent-desktop` on macOS/Linux or `Get-Command agent-desktop` on
 
 ## Blocked install scripts
 
-The npm package's `postinstall` script replaces the Node launcher with a link to the native binary. Some package managers block install scripts, and npm 12 does by default. Then every call runs through the Node launcher, which adds about 125 ms. The launcher prints a one-time notice to stderr. Allow the script and reinstall:
+The npm package's `postinstall` script replaces the Node launcher with a link to the native binary. Some package managers block install scripts, and npm 12 does by default. Then every call runs through the Node launcher, which adds about 125 ms. The launcher prints a one-time notice to stderr. Allow the install script for `agent-desktop` in your package manager, then rebuild the package:
 
 ```bash
-npm install -g agent-desktop --allow-scripts=agent-desktop
+npm rebuild -g agent-desktop
 ```
 
-For a project install, run `npm install-scripts approve agent-desktop` inside the project, then `npm rebuild agent-desktop`. The approve command only edits the project's `package.json` and fails for a global install.
+For a project install, run `npm rebuild agent-desktop` inside the project.
+
+On Windows the script also rewrites the `.cmd`, `.ps1` and extensionless shims that npm creates, so every shell (cmd, PowerShell, Git Bash) runs the native binary. The shims find it from their own location, so a moved install directory and a non-ASCII profile path keep working. If a shim cannot carry the path safely, the Node launcher stays in place.
 
 ## Release archives
 
