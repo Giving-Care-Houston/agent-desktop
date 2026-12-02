@@ -86,6 +86,12 @@ pub(super) fn require_actual_owner_by_eligible_principal(
     require_owner_in_set(&actual, eligible, what)
 }
 
+pub(crate) fn directory_owner_is_eligible(directory: &File) -> std::io::Result<bool> {
+    let eligible = process_owner_eligible_sids()?;
+    let actual = actual_owner_for_comparison(directory)?;
+    Ok(eligible.contains(&actual))
+}
+
 fn require_owner_in_set(
     actual: &SidBuffer,
     eligible: &OwnerEligibleSids,

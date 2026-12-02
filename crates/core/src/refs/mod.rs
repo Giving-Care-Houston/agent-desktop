@@ -339,7 +339,7 @@ fn validate_home_dir(home: &Path) -> bool {
     if !meta.is_dir() {
         return false;
     }
-    crate::storage::state_root::is_owned_by_current_user(&meta)
+    crate::storage::state_root::home_dir_owned_by_current_user(&meta)
 }
 
 #[cfg(test)]
