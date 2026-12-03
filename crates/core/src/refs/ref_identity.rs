@@ -74,7 +74,13 @@ fn token_match(
         entry.identity.retained_object.as_deref(),
         actual_identifiers.retained_object(),
     ) {
-        (Some(expected), Some(actual)) => match_token(entry, expected, actual),
+        (Some(expected), Some(actual)) => match (
+            untagged_element_token(expected),
+            untagged_element_token(actual),
+        ) {
+            (Some(saved), Some(live)) => tokens_match(entry, saved, live),
+            _ => IdentityMatch::NoMatch,
+        },
         _ => IdentityMatch::Unknown,
     };
     if token != IdentityMatch::Match || !records_grid_position(entry) {
@@ -91,17 +97,16 @@ fn token_match(
     )
 }
 
-fn match_token(entry: &RefEntry, expected: &str, actual: &str) -> IdentityMatch {
-    let (Some(expected), Some(actual)) = (
-        untagged_element_token(expected),
-        untagged_element_token(actual),
-    ) else {
-        return IdentityMatch::NoMatch;
-    };
+/// Whether a saved element token and a live observed element token name one
+/// element, preserving the host process check for legacy `axtok1:` refs.
+pub(crate) fn tokens_match(entry: &RefEntry, expected: &str, actual: &str) -> IdentityMatch {
     if expected == actual {
         return IdentityMatch::Match;
     }
-    let Some(legacy) = expected.strip_prefix(ELEMENT_TOKEN_PREFIX) else {
+    let Some(legacy) = expected
+        .strip_prefix(ELEMENT_TOKEN_PREFIX)
+        .filter(|hex| !hex.is_empty())
+    else {
         return IdentityMatch::NoMatch;
     };
     let Some(owned) = actual.strip_prefix(OWNED_TOKEN_PREFIX) else {

@@ -215,6 +215,14 @@ fn window_info_from_record(
     })
 }
 
+/// The duplicate policy a restore uses. Two accessibility windows can carry one
+/// window number, and raising either one reorders the same window, so the front
+/// guard raises the first the application lists instead of refusing the restore.
+const RESTORE_DUPLICATES: crate::tree::application_windows::DuplicateWindows =
+    crate::tree::application_windows::DuplicateWindows::KeepAll;
+
+/// The accessibility window the front guard raises to give the user their window
+/// back: the first one the application lists for the number.
 pub(crate) fn ax_window_element_for_number(
     pid: i32,
     window_number: i64,
@@ -222,15 +230,19 @@ pub(crate) fn ax_window_element_for_number(
 ) -> Result<Option<AXElement>, AdapterError> {
     let app = element_for_pid(pid);
     let listed = windows_for_pid(pid, deadline)?;
-    let mut matched = crate::tree::application_windows::NumberedLookup {
+    let matched = crate::tree::application_windows::NumberedLookup {
         app: &app,
         pid,
         number: window_number,
-        duplicates: crate::tree::application_windows::DuplicateWindows::Reject,
+        duplicates: RESTORE_DUPLICATES,
         deadline,
     }
     .find(&listed)?;
-    Ok(matched.pop())
+    Ok(first_listed(matched))
+}
+
+fn first_listed<T>(matched: Vec<T>) -> Option<T> {
+    matched.into_iter().next()
 }
 
 #[cfg(target_os = "macos")]

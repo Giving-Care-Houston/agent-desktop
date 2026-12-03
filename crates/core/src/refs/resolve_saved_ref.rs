@@ -4,7 +4,7 @@ use crate::{
     adapter::{NativeHandle, TreeOptions},
     locator::live_locator::{ObservationRequest, ObservationRoot, ObservedTree},
     refs::ref_full_predicate::FullPredicate,
-    refs::ref_identity::element_token,
+    refs::ref_identity::{element_token, tokens_match},
     refs::ref_live_predicate::LivePredicate,
     refs::ref_scope_resolve::{chain_nodes, land_in_scope, match_in_scope},
     refs::resolve_errors::{
@@ -345,10 +345,10 @@ fn saved_ref_node(
     observed: &ObservedTree,
 ) -> Result<usize, AdapterError> {
     if let Some(token) = token {
-        let found = observed
-            .nodes
-            .iter()
-            .position(|node| node.evidence.identifiers.element_token() == Some(token));
+        let found = observed.nodes.iter().position(|node| {
+            let element = node.evidence.identifiers.element_token();
+            element.is_some_and(|live| tokens_match(entry, token, live) == IdentityMatch::Match)
+        });
         return match found {
             Some(index) => Ok(index),
             None if observed.is_exhaustive() => Err(absent(entry)),
@@ -390,6 +390,10 @@ mod scope_find_tests;
 #[cfg(test)]
 #[path = "resolve_saved_ref_label_tests.rs"]
 mod label_tests;
+
+#[cfg(test)]
+#[path = "saved_ref_token_tests.rs"]
+mod token_tests;
 
 #[cfg(test)]
 #[path = "resolve_saved_ref_test_support.rs"]

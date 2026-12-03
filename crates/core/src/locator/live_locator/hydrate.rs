@@ -275,7 +275,15 @@ fn anchor_for_hydration(preliminary: &RefEntry, initial: Option<&ObservedNode>) 
 /// geometry, keeps those comparisons too.
 fn anchor_matches(preliminary: &RefEntry, node: &ObservedNode, proven: bool) -> bool {
     let saved_token = crate::refs::ref_identity::element_token(preliminary);
-    if saved_token.is_some() && saved_token == node.evidence.identifiers.element_token() {
+    if saved_token.is_some_and(|saved| {
+        node.evidence
+            .identifiers
+            .element_token()
+            .is_some_and(|live| {
+                crate::refs::ref_identity::tokens_match(preliminary, saved, live)
+                    == IdentityMatch::Match
+            })
+    }) {
         return crate::refs::ref_identity::identity_match(
             preliminary,
             &node.evidence.name,
