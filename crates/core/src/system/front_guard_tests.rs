@@ -265,6 +265,22 @@ fn a_switch_to_another_app_during_a_launch_ends_the_watch_and_is_never_taken_bac
 }
 
 #[test]
+fn a_switch_to_the_users_window_before_the_launch_is_named_is_never_taken_back() {
+    let desk = Desk::new(true);
+    desk.background_window();
+    let (_, outcome) = run(&desk, InteractionPolicy::headless(), |mark| {
+        desk.other_takes_front();
+        std::thread::sleep(Duration::from_millis(80));
+        desk.background_takes_front();
+        std::thread::sleep(Duration::from_millis(80));
+        mark.learn_target(pid_of("back"));
+        std::thread::sleep(Duration::from_millis(120));
+    });
+    assert_eq!(outcome, FrontOutcome::Clean);
+    assert!(desk.calls().is_empty());
+}
+
+#[test]
 fn a_command_that_changes_nothing_ends_clean_with_no_give_back() {
     let desk = Desk::new(true);
     let (_, outcome) = run(&desk, InteractionPolicy::headless(), |_| ());

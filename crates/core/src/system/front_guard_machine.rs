@@ -63,6 +63,7 @@ pub(crate) struct FrontGuardMachine {
     give_backs: u8,
     yielded: bool,
     give_back_failed: bool,
+    pending_switches: Vec<FrontWindow>,
 }
 
 impl FrontGuardMachine {
@@ -74,6 +75,7 @@ impl FrontGuardMachine {
             give_backs: 0,
             yielded: false,
             give_back_failed: false,
+            pending_switches: Vec::new(),
         }
     }
 
@@ -170,37 +172,80 @@ impl FrontGuardMachine {
         }
     }
 
-    fn classify(&self, now: &FrontView) -> Verdict {
-        let Some(prior_focus) = self.prior.focused.as_ref() else {
+    fn owns(&self, window: &FrontWindow, is_new: bool) -> Ownership {
+        (self.owner)(window, is_new)
+    }
+
+    /// Keeps the window of a switch the launch may still turn out to own, so a
+    /// later switch the launch makes cannot take the focus back from the user.
+    fn note_switch(&mut self, focused: &FrontWindow, prior_focus: &FrontWindow) {
+        let switched = focused.id != prior_focus.id && self.prior.has_window(&focused.id);
+        if switched
+            && self.owns(focused, false) == Ownership::Unattributed
+            && !self
+                .pending_switches
+                .iter()
+                .any(|known| known.id == focused.id)
+        {
+            self.pending_switches.push(focused.clone());
+        }
+    }
+
+    /// Settles the kept switches against the owner as it stands now: a window
+    /// that turns out to be ours was the launch's, and one that turns out not to
+    /// be ours was the user's, which ends the watch for good.
+    fn settle_switches(&mut self) -> bool {
+        let mut moved = false;
+        let mut kept = Vec::with_capacity(self.pending_switches.len());
+        for window in std::mem::take(&mut self.pending_switches) {
+            match self.owns(&window, false) {
+                Ownership::Ours => {}
+                Ownership::NotOurs => {
+                    moved = true;
+                    kept.push(window);
+                }
+                Ownership::Unattributed => kept.push(window),
+            }
+        }
+        self.pending_switches = kept;
+        moved
+    }
+
+    fn classify(&mut self, now: &FrontView) -> Verdict {
+        let Some(prior_focus) = self.prior.focused.clone() else {
             return Verdict::Yielded;
         };
         if !now.windows.is_empty() && !now.has_window(&prior_focus.id) {
             return Verdict::Yielded;
         }
-        let owner = |window: &FrontWindow| (self.owner)(window, !self.prior.has_window(&window.id));
-        let displaced = |window: &&FrontWindow| {
+        if let Some(focused) = now.focused.as_ref() {
+            self.note_switch(focused, &prior_focus);
+        }
+        let user_moved_focus = self.settle_switches()
+            || now.focused.as_ref().is_some_and(|focused| {
+                focused.id != prior_focus.id
+                    && self.prior.has_window(&focused.id)
+                    && self.owns(focused, false) == Ownership::NotOurs
+            });
+        if user_moved_focus {
+            return Verdict::Yielded;
+        }
+        let displaced = |window: &FrontWindow| {
             window.id != prior_focus.id
                 && self
                     .prior
                     .top
                     .as_ref()
                     .is_none_or(|top| top.id != window.id)
-                && owner(window) == Ownership::Ours
+                && self.owns(window, !self.prior.has_window(&window.id)) == Ownership::Ours
         };
         let intruder = [now.focused.as_ref(), now.top.as_ref()]
             .into_iter()
             .flatten()
-            .find(displaced);
-        let user_moved_focus = now.focused.as_ref().is_some_and(|focused| {
-            focused.id != prior_focus.id
-                && self.prior.has_window(&focused.id)
-                && owner(focused) == Ownership::NotOurs
-        });
+            .find(|window| displaced(window));
         match intruder {
-            Some(_) if user_moved_focus => Verdict::Yielded,
-            Some(window) => Verdict::Intruder(window.clone()),
-            None if user_moved_focus => Verdict::Yielded,
-            None => Verdict::Quiet,
+            Some(window) if self.pending_switches.is_empty() => Verdict::Intruder(window.clone()),
+            _ => Verdict::Quiet,
         }
     }
 }

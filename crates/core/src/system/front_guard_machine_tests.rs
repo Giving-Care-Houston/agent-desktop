@@ -297,6 +297,51 @@ fn a_new_window_the_user_opened_on_top_is_not_an_intruder() {
     assert_eq!(guard.state(), FrontGuardState::Watching);
 }
 
+fn relaunching(learned: Arc<AtomicBool>) -> FrontGuardMachine {
+    let mut before = prior();
+    before.windows.push("back".into());
+    FrontGuardMachine::new(
+        before,
+        Box::new(move |window, is_new| {
+            let known = learned.load(Ordering::SeqCst);
+            if known && window.pid == 700 {
+                Ownership::Ours
+            } else if known || is_new {
+                Ownership::NotOurs
+            } else {
+                Ownership::Unattributed
+            }
+        }),
+    )
+}
+
+#[test]
+fn a_user_switch_before_the_launch_is_named_ends_the_watch() {
+    let learned = Arc::new(AtomicBool::new(false));
+    let mut guard = relaunching(Arc::clone(&learned));
+    let switched = view("other", "other", &["user", "other", "back"]);
+    assert_eq!(guard.sight(Sighting::Front(switched)), Step::Poll);
+    let raised = focused_on("back", 700);
+    assert_eq!(guard.sight(Sighting::Front(raised.clone())), Step::Poll);
+    learned.store(true, Ordering::SeqCst);
+    assert_eq!(guard.sight(Sighting::Front(raised)), Step::Done);
+    assert!(guard.is_over());
+    assert_eq!(guard.state(), FrontGuardState::Clean);
+}
+
+#[test]
+fn a_launch_that_raises_its_own_prior_window_is_returned() {
+    let learned = Arc::new(AtomicBool::new(false));
+    let mut guard = relaunching(Arc::clone(&learned));
+    let raised = focused_on("back", 700);
+    assert_eq!(guard.sight(Sighting::Front(raised.clone())), Step::Poll);
+    learned.store(true, Ordering::SeqCst);
+    assert_eq!(
+        guard.sight(Sighting::Front(raised)),
+        Step::Return(win("back", 700))
+    );
+}
+
 #[test]
 fn a_user_window_after_a_give_back_is_still_not_given_back() {
     let mut guard = machine();
