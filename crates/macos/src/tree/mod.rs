@@ -20,6 +20,7 @@ pub(crate) mod renderer_evidence;
 pub(crate) mod renderer_probe;
 pub(crate) mod resolve;
 pub(crate) mod roles;
+pub(crate) mod scroll_clip;
 pub(crate) mod shell_surface;
 pub(crate) mod state_reader;
 pub(crate) mod surface_ids;

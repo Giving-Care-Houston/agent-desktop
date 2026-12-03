@@ -212,7 +212,8 @@ fn observe_application(
     deadline: crate::Deadline,
 ) -> Result<ObservedTree, AppError> {
     let options = opts.with_ref_identity_bounds();
-    let request = ObservationRequest::snapshot(&options, deadline).validate()?;
+    let mut request = ObservationRequest::snapshot(&options, deadline).validate()?;
+    request.observation_mode.visible_rows = true;
     crate::tree::renderer_accessibility::observe_tree(
         adapter,
         ObservationRoot::Application { app, surface },
@@ -242,7 +243,8 @@ fn observe_window(
     deadline: crate::Deadline,
 ) -> Result<ObservedTree, AppError> {
     let observation_options = opts.with_ref_identity_bounds();
-    let request = ObservationRequest::snapshot(&observation_options, deadline).validate()?;
+    let mut request = ObservationRequest::snapshot(&observation_options, deadline).validate()?;
+    request.observation_mode.visible_rows = true;
     crate::tree::renderer_accessibility::observe_tree(
         adapter,
         ObservationRoot::Window(window),

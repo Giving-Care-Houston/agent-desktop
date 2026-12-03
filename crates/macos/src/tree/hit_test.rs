@@ -268,7 +268,13 @@ mod imp {
                 return Ok(Some(visible));
             }
             if role.as_deref().is_some_and(clips_descendants) {
-                let Some(bounds) = read_bounds_with_deadline(&current, deadline)? else {
+                let bounds = read_bounds_with_deadline(&current, deadline)?;
+                let Some(bounds) = crate::tree::scroll_clip::live_clip_bounds(
+                    &current,
+                    role.as_deref().unwrap_or(""),
+                    bounds,
+                    deadline,
+                ) else {
                     return Ok(None);
                 };
                 let Some(intersection) = intersect_rects(visible, bounds) else {

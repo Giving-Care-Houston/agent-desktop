@@ -52,6 +52,11 @@ a `TIMEOUT` error no longer signals an oversized tree. A `--root` drill-down is
 unaffected: it replaces refs inside an existing snapshot, so an incomplete
 observation still returns `TIMEOUT` rather than a partial tree.
 
+On macOS a snapshot of an `AXTable` or `AXOutline` reads only the rows on screen. The container carries
+`"subtree_truncated": true` and `children_count` set to its total row count, and `data.complete` is `false`. Scroll the
+container and snapshot again to see other rows, or run `snapshot --root <table ref>`: a drill reads every row and is
+never partial. `find` also searches every row.
+
 Version 2.1 replaces the 2.0 `error.retry_command` string with the structured
 `error.recovery` object and adds `error.disposition`. Consumers must select a
 recovery strategy from `recovery.strategy` only when `disposition.retry` is

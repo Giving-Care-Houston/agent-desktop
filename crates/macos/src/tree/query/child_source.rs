@@ -65,6 +65,7 @@ pub(super) fn read_first_nonempty(
         elements: Vec::new(),
         total_count,
         complete: prefix_certain,
+        source_offset: 0,
         source_availability: if any_available {
             ChildSourceAvailability::Available
         } else if prefix_certain {
@@ -90,6 +91,7 @@ mod tests {
                 .collect(),
             total_count: count,
             complete,
+            source_offset: 0,
             source_availability: availability,
             prefix_certain: complete,
             status: ChildReadStatus::default(),
