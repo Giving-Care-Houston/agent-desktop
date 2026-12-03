@@ -138,12 +138,13 @@ pub(super) struct Link {
     pub(super) visible: Option<bool>,
 }
 
-/// A menu item sits in a popup drawn without a menu container when it, its
-/// parent and every ancestor are visible, the parent is not itself a part of
-/// a menu or a control that owns one (a closed pop-up button lists its items), and no ancestor is a landmark region. A list of menu items inside
-/// a landmark is page content. `chain` starts at the item and runs upward.
-pub(super) fn holds_popup(chain: &[Link]) -> bool {
-    let Some(parent) = chain.get(1) else {
+/// A menu item sits in a popup drawn without a menu container when its parent
+/// is not itself a menu or a control that owns one (a closed pop-up button
+/// lists its items) and no link in the parent chain is hidden or a landmark
+/// region. A list of menu items inside a landmark is page content.
+/// `parent_chain` starts at the item's parent and runs upward.
+pub(super) fn holds_popup(parent_chain: &[Link]) -> bool {
+    let Some(parent) = parent_chain.first() else {
         return false;
     };
     let in_menu = parent
@@ -156,60 +157,88 @@ pub(super) fn holds_popup(chain: &[Link]) -> bool {
             .is_some_and(|subrole| subrole.starts_with("AXLandmark"))
     };
     !in_menu
-        && chain
+        && parent_chain
             .iter()
             .all(|link| link.visible != Some(false) && !landmark(link))
 }
 
+struct PopupCache<K> {
+    settled: bool,
+    last: Option<(K, bool)>,
+}
+
+fn judge_item<K>(
+    cache: &mut PopupCache<K>,
+    item_visible: Option<bool>,
+    read_parent: impl FnOnce() -> Result<Option<K>, AdapterError>,
+    same: impl Fn(&K, &K) -> bool,
+    parent_chain: impl FnOnce(&K) -> Result<Vec<Link>, AdapterError>,
+) -> Result<bool, AdapterError> {
+    if cache.settled || item_visible == Some(false) {
+        return Ok(false);
+    }
+    let Some(parent) = read_parent()? else {
+        return Ok(false);
+    };
+    if let Some((cached, verdict)) = cache.last.as_ref()
+        && same(cached, &parent)
+    {
+        return Ok(*verdict);
+    }
+    let verdict = holds_popup(&parent_chain(&parent)?);
+    cache.last = Some((parent, verdict));
+    cache.settled = verdict;
+    Ok(verdict)
+}
+
 pub(super) struct PopupJudge {
     deadline: Deadline,
-    settled: bool,
-    last: Option<(AXElement, bool)>,
+    cache: PopupCache<AXElement>,
 }
 
 impl PopupJudge {
     pub(super) fn new(deadline: Deadline) -> Self {
         Self {
             deadline,
-            settled: false,
-            last: None,
+            cache: PopupCache {
+                settled: false,
+                last: None,
+            },
         }
     }
 
     pub(super) fn item_is_popup(&mut self, item: &AXElement) -> Result<bool, AdapterError> {
-        if self.settled {
-            return Ok(false);
-        }
-        let parent = surface_read::element(item, "AXParent", self.deadline)?;
-        if let (Some(parent), Some((last, verdict))) = (&parent, &self.last)
-            && same_element(parent, last)
-        {
-            return Ok(*verdict);
-        }
-        let verdict = holds_popup(&self.chain(item)?);
-        if let Some(parent) = parent {
-            self.last = Some((parent, verdict));
-        }
-        self.settled = verdict;
-        Ok(verdict)
+        let deadline = self.deadline;
+        let visible = if self.cache.settled {
+            None
+        } else {
+            surface_read::boolean(item, "AXVisible", deadline)?
+        };
+        judge_item(
+            &mut self.cache,
+            visible,
+            || surface_read::element(item, "AXParent", deadline),
+            same_element,
+            |parent| ancestry(parent, deadline),
+        )
     }
+}
 
-    fn chain(&self, item: &AXElement) -> Result<Vec<Link>, AdapterError> {
-        let mut chain = Vec::new();
-        let mut current = Some(item.clone());
-        while let Some(element) = current.take() {
-            if chain.len() >= MAX_ANCESTORS {
-                break;
-            }
-            chain.push(Link {
-                role: surface_read::string(&element, "AXRole", self.deadline)?,
-                subrole: surface_read::string(&element, "AXSubrole", self.deadline)?,
-                visible: surface_read::boolean(&element, "AXVisible", self.deadline)?,
-            });
-            current = surface_read::element(&element, "AXParent", self.deadline)?;
+fn ancestry(element: &AXElement, deadline: Deadline) -> Result<Vec<Link>, AdapterError> {
+    let mut chain = Vec::new();
+    let mut current = Some(element.clone());
+    while let Some(element) = current.take() {
+        if chain.len() >= MAX_ANCESTORS {
+            break;
         }
-        Ok(chain)
+        chain.push(Link {
+            role: surface_read::string(&element, "AXRole", deadline)?,
+            subrole: surface_read::string(&element, "AXSubrole", deadline)?,
+            visible: surface_read::boolean(&element, "AXVisible", deadline)?,
+        });
+        current = surface_read::element(&element, "AXParent", deadline)?;
     }
+    Ok(chain)
 }
 
 #[cfg(test)]

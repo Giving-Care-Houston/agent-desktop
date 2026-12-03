@@ -1,4 +1,4 @@
-use agent_desktop_core::{AdapterError, Deadline};
+use agent_desktop_core::{AdapterError, Deadline, DeliverySemantics};
 use std::time::{Duration, Instant};
 
 use super::select_menu::{menu_root, prepare};
@@ -9,6 +9,14 @@ const MENU_OPEN_GRACE: Duration = Duration::from_millis(1_000);
 const MENU_OPEN_POLL: Duration = Duration::from_millis(20);
 const CLEANUP_BUDGET_MS: u64 = 2_000;
 
+/// Outcome of trying `MENU_OPEN_LADDER` on a control.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum MenuOpenOutcome {
+    Opened,
+    NotDelivered,
+    DeliveredWithoutMenu,
+}
+
 /// Opens the control's menu with the first action of `MENU_OPEN_LADDER` that
 /// leaves a menu open. A rung that was delivered but left no menu is cleaned up
 /// before the next rung runs, so a menu of the wrong kind never survives it.
@@ -16,7 +24,7 @@ pub(super) fn open_menu(
     element: &AXElement,
     pid: i32,
     deadline: Deadline,
-) -> Result<bool, AdapterError> {
+) -> Result<MenuOpenOutcome, AdapterError> {
     run_ladder(
         &MENU_OPEN_LADDER,
         |action| {
@@ -28,24 +36,42 @@ pub(super) fn open_menu(
     )
 }
 
+fn delivered_error(delivered: bool) -> impl FnOnce(AdapterError) -> AdapterError {
+    move |error| {
+        if delivered {
+            error.with_disposition(DeliverySemantics::delivered_unverified())
+        } else {
+            error
+        }
+    }
+}
+
 fn run_ladder(
     rungs: &[&str],
     mut perform: impl FnMut(&str) -> Result<bool, AdapterError>,
     mut opened: impl FnMut() -> Result<bool, AdapterError>,
     mut cleanup: impl FnMut(),
-) -> Result<bool, AdapterError> {
+) -> Result<MenuOpenOutcome, AdapterError> {
+    let mut delivered = false;
     for rung in rungs {
-        if !perform(rung)? {
+        if !perform(rung).map_err(delivered_error(delivered))? {
             continue;
         }
+        delivered = true;
         let probe = opened();
         if matches!(probe, Ok(true)) {
-            return Ok(true);
+            return Ok(MenuOpenOutcome::Opened);
         }
         cleanup();
-        probe?;
+        if let Err(error) = probe {
+            return Err(delivered_error(delivered)(error));
+        }
     }
-    Ok(false)
+    if delivered {
+        Ok(MenuOpenOutcome::DeliveredWithoutMenu)
+    } else {
+        Ok(MenuOpenOutcome::NotDelivered)
+    }
 }
 
 fn wait_for_menu(pid: i32, deadline: Deadline) -> Result<bool, AdapterError> {

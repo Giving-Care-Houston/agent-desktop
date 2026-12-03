@@ -3,6 +3,7 @@ use agent_desktop_core::{
     ErrorCode, InteractionPolicy,
 };
 
+use super::menu_open::MenuOpenOutcome;
 use super::select_search::SelectSearch;
 use crate::tree::AXElement;
 
@@ -23,13 +24,26 @@ pub(crate) fn select_from_menu(
         || Ok(menu_root(pid, deadline)?.is_some()),
     )?;
     let exposes_value = crate::tree::copy_value_typed(element, deadline).is_some();
-    if needs_opening && !super::menu_open::open_menu(element, pid, deadline)? {
-        return Err(AdapterError::new(
-            ErrorCode::ActionNotSupported,
-            "The target did not open a menu with AXPress, AXShowMenu or AXOpen",
-        )
-        .with_disposition(DeliverySemantics::not_delivered())
-        .with_suggestion("Use click to open the control, then snapshot the menu."));
+    if needs_opening {
+        match super::menu_open::open_menu(element, pid, deadline)? {
+            MenuOpenOutcome::Opened => {}
+            MenuOpenOutcome::NotDelivered => {
+                return Err(AdapterError::new(
+                    ErrorCode::ActionNotSupported,
+                    "The target did not open a menu with AXPress, AXShowMenu or AXOpen",
+                )
+                .with_disposition(DeliverySemantics::not_delivered())
+                .with_suggestion("Use click to open the control, then snapshot the menu."));
+            }
+            MenuOpenOutcome::DeliveredWithoutMenu => {
+                return Err(AdapterError::new(
+                    ErrorCode::ActionFailed,
+                    "The control's menu action was delivered but no menu appeared",
+                )
+                .with_disposition(DeliverySemantics::delivered_unverified())
+                .with_suggestion("Use click to open the control, then snapshot the menu."));
+            }
+        }
     }
     let result = select_open_menu_item(pid, identity, value, deadline);
     match result {
