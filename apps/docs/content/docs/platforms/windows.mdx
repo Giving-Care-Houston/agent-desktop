@@ -49,7 +49,7 @@ Headless ref actions never move the user's foreground. The client turns off `Aut
 - `launch` takes an absolute path, or a bare name under System32 or the Windows directory, with or without `.exe` (`notepad` or `notepad.exe`). It does not resolve a display name such as "Google Chrome".
 - For a running app, pass the name `list-apps` prints to `--app`, such as `notepad.exe`.
 - Window ids are `w-` followed by the window handle. A hosted (UWP) app is reported through its `ApplicationFrameHost` frame.
-- A window behind another window is drivable. A minimized one is not: every element reports `offscreen`. Headless `restore` of a minimized window fails with `POLICY_DENIED` and nothing is sent, because some applications activate themselves when restored, whatever show command is used; `restore --headed` un-minimizes it and may take the user's foreground. Restoring a maximized window stays headless.
+- A window behind another window is drivable. A minimized one is not: a snapshot marks every element `offscreen`. Headless `restore` of a minimized window fails with `POLICY_DENIED` and nothing is sent, because some applications activate themselves when restored, whatever show command is used; `restore --headed` un-minimizes it and may take the user's foreground. Restoring a maximized window stays headless.
 
 ## Surfaces
 

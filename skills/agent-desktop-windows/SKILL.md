@@ -10,8 +10,7 @@ description: >
 
 # agent-desktop on Windows
 
-Use the core skill's headless observe, act, verify workflow. A platform capability
-never authorizes `--headed`; only the user's explicit request does.
+Use the core skill's headless observe, act, verify workflow. A platform capability never authorizes `--headed`; only the user's explicit request does.
 
 ## Setup and permissions
 
@@ -30,26 +29,22 @@ PowerShell appends a line ending to piped text, so `--stdin` keeps it; use `cmd 
 
 ## Platform behavior
 
-- A covered window can be driven headless; minimized controls report offscreen.
+- A covered window can be driven headless. A snapshot of a minimized window marks every element `offscreen`, so none of its controls can take a ref action.
   Headless `restore` of a minimized window is refused with `POLICY_DENIED` and nothing is sent, because some applications (the Management Console, Character Map) activate themselves when restored whatever show command is used. Stop on that refusal; restoring a maximized window stays headless.
-- UIPI (User Interface Privilege Isolation) blocks input into a higher-integrity
-  process. Ask the user to run the CLI at the target's integrity level when needed;
-  a working observation does not establish input permission.
+- UIPI (User Interface Privilege Isolation) blocks input into a higher-integrity process. Ask the user to run the CLI at the target's integrity level when needed; a working observation does not establish input permission.
 - Headless routes use UIA patterns, legacy accessibility and native control
   messages; none takes the foreground. `agent-desktop type`, `agent-desktop right-click`,
   `agent-desktop focus`, an expand that opens a popup (combo box, menu), `agent-desktop scroll-to`
   on an item of a Win32 tree view and physical input need headed mode; a semantic value write may work instead when it matches the user's task.
   Never retry a refusal headed.
-- A ref must be unique in its window, or inside its nearest unique ancestor (a
-  cell inside its row), at capture and resolution. A root drill cannot make
-  identical twins unique. Choose a distinct control.
+- A ref must be unique in its window, or inside its nearest unique ancestor (a cell inside its row), at capture and resolution.
+  A root drill cannot make identical twins unique. Choose a distinct control.
 - `press escape` with `--app` or `--window-id` on a window that is not in front is
   refused as before, unless that window shows an open menu, combo box or split
   button: then the innermost one is collapsed (`ExpandCollapsePattern.Collapse`),
   `delivered_verified` once read back closed. A tree item is never collapsed.
   `collapse` of an open combo box or menu item works headless, and reports `not_delivered` when it is already closed.
-- `press --app` or `--window-id` works headless only when that process owns the foreground window. Otherwise it sends nothing and returns
-  `ACTION_FAILED` (`details.check: process_focus`, `not_delivered`). There is no background key route.
+- `press --app` or `--window-id` works headless only when that process owns the foreground window. Otherwise it sends nothing and returns `ACTION_FAILED` (`details.check: process_focus`, `not_delivered`). There is no background key route.
 - `--trace PATH`: the file's folder must exist and have a private DACL (you, SYSTEM, Administrators). A folder that grants `Users` write gives `INVALID_ARGS`.
 - A grid reports `row_count` and `column_count`. A row is a record: find it by its own name, and its cells through it. `agent-desktop click` on a grid cell that lists `Click` selects the row that holds it. A cell carries no grid position.
 - A virtualized list builds only the rows near the screen. `agent-desktop select @list "<name>"` reaches a far row by name when the list exposes the item container pattern. A ref to a row that scrolled out of the built set answers `STALE_REF`; select it by name again.
@@ -97,4 +92,5 @@ Read the disposition before applying a fix. Match both the code and message.
 | `STALE_REF`: `Stored ref does not match any live element` (`resolve_no_candidate`) | The adapter could not land the ref. Take a fresh snapshot in the same session; do not infer delivery from the missing target. |
 | `ACTION_FAILED`: post-action verification or requested value mismatch | Delivery occurred but readback differs, possibly because the app reformatted the value. Inspect live state and `details.post_state`; do not repeat the write. |
 | `PERM_DENIED`: `private file DACL grants an untrusted principal` | The state folder grants access beyond trusted principals. Keep only the user, SYSTEM, and Administrators on the folder, or point `AGENT_DESKTOP_HOME` at a new folder under the user profile and let the tool create it. |
+| `INTERNAL`: `lock directory is not trustworthy` with `details.kind` `lease_directory_untrusted` | The per-user lock folder under `C:\ProgramData\agent-desktop` was created by another account or elevation, or an access check on it was refused. `details.path` names the folder and `details.step` the failed call. Nothing was sent (`not_delivered`). Remove that folder as an administrator so the tool creates it again; do not edit its permissions. |
 | `PERM_DENIED`: `private file parent is owned by a foreign principal` | The state folder's owner is not eligible for this process. Point `AGENT_DESKTOP_HOME` at a new folder under the user profile and let the tool create it; do not take over another principal's folder. |

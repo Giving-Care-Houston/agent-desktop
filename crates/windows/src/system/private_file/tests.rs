@@ -13,6 +13,8 @@ mod owner_token_tests;
 mod path_tests;
 #[path = "replace_tests.rs"]
 mod replace_tests;
+#[path = "state_root_owner_tests.rs"]
+mod state_root_owner_tests;
 
 static SCRATCH_COUNTER: AtomicU64 = AtomicU64::new(0);
 

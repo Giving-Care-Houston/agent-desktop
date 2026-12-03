@@ -10,8 +10,7 @@ description: >
 
 # agent-desktop on macOS
 
-Use the core skill's headless observe, act, verify workflow. A platform capability
-never authorizes `--headed`; only the user's explicit request does.
+Use the core skill's headless observe, act, verify workflow. A platform capability never authorizes `--headed`; only the user's explicit request does.
 
 ## Setup and permissions
 
@@ -19,20 +18,20 @@ The sandbox provider on macOS is `macos`: a macOS VM that needs an Apple Silicon
 
 `agent-desktop status` reports `permissions` and `supported_surfaces`. Accessibility must be `granted` for observation and actions; Screen Recording must be `granted` for screenshots, including session screenshot artifacts. Grant access to the app that launches the CLI and to the binary if listed separately. Ask the user to change the relevant privacy permissions, then confirm with `agent-desktop permissions`. A new CLI call sees a new grant; a batch retains its process's cached report.
 
-`permissions` does not prompt. Requests use a bounded isolated helper.
-The permission guide opens a visible settings page and guide panel, so ask the
-user before starting it. It offers the app that started agent-desktop's process
-tree: under tmux, the app that started the tmux server, which can differ from
-the terminal you attach from; under SSH, the `agent-desktop` binary. Automation
-may report `unknown` when consent would require a prompt.
+`permissions` does not prompt. Requests use a bounded isolated helper. The permission guide opens a visible settings page and guide panel, so ask the user before starting it. It offers the app that started agent-desktop's process tree: under tmux, the app that started the tmux server, which can differ from the terminal you attach from; under SSH, the `agent-desktop` binary. Automation may report `unknown` when consent would require a prompt.
 
 ## Platform behavior
 
-- Native AX element tokens identify individual controls, including twins. A stale
-  token never falls back to a look-alike search. Elements without a token follow
-  the uniqueness rule of the core skill.
+- Native AX element tokens identify individual controls, including twins, and name the
+  process that owns the element, so a hosted control such as a permission password field
+  works while its owner runs. A stale token never falls back to a look-alike search; refs from
+  older binaries keep the host check. Elements without a token follow the core skill's uniqueness rule.
 - `list-windows` also lists a floating or panel window an app raises above the
   normal level, as accessory apps do with settings and panels, while it is on screen.
+- `list-windows` also lists a window on another Space or in full screen. `snapshot` and ref actions
+  reach it without switching Spaces; `screenshot` returns `ACTION_FAILED` until its Space is active.
+- `move-window` and `resize-window` report a window the system holds short of the request as
+  `delivered_unverified` with `details.position_held` or `details.size_held`.
 - `menu` and `menubar` observations are application-owned and can omit `data.window`.
   An app without an ordinary window may still expose process-owned surfaces.
   Inspect `supported_surfaces` rather than assuming every surface exists.

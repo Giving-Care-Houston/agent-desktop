@@ -1,5 +1,6 @@
 mod adapter;
 pub(crate) mod app_menu;
+pub(crate) mod application_windows;
 pub(crate) mod ax_element;
 pub(crate) mod build_context;
 pub(crate) mod child_labels;
@@ -10,6 +11,7 @@ pub(crate) mod hit_test;
 pub(crate) mod locator_deadline;
 pub(crate) mod native_menu;
 pub(crate) mod observation_usage;
+pub(crate) mod off_space_windows;
 pub(crate) mod properties;
 pub(crate) mod query;
 #[cfg(target_os = "macos")]
