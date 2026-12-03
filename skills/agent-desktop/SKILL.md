@@ -89,7 +89,7 @@ Request `--cdp` only for the step that needs it. `close-app` ends the exposure. 
 - Targeting: use `find` when the role or name is known; explore a large window with
   a skeleton snapshot and a `--root` drill.
 - Tables: a table node reports `row_count` and `column_count` when the platform reports them (macOS: when the app answers `AXRowCount`); a skeleton keeps it as one node, so drill it with `--root`. `set-value` on a cell that lists `SetValue` writes the cell; read it again to verify. The platform skill says how cells are addressed. A cell ref records the cell's text, so it returns `STALE_REF` once that text changes, your own write included, and after rows move; find the cell again.
-- MCP: `agent-desktop mcp` serves every command as an MCP tool over stdio, named `desktop_<command>`. Global flags given to `mcp`, such as `--session`, apply to every call; do not start `mcp --headed` unless the user asked for headed mode.
+- MCP: `agent-desktop mcp` serves every command as an MCP tool over stdio, named `desktop_<command>`. Global flags given to `mcp`, such as `--session`, apply to every call, and a session that `desktop_session_start` creates is the one later calls use until `desktop_session_end`; do not start `mcp --headed` unless the user asked for headed mode.
 - Focus: `focus-window` returns `POLICY_DENIED` headless on every platform, before anything is sent. Use `--headed focus-window` only when the user asks for a visible focus change.
 - Parallel tasks: create a session per task with `session start` and pass `--session`
   or `AGENT_DESKTOP_SESSION` to every command. Each agent uses refs from its own snapshots.

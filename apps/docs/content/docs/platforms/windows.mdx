@@ -9,6 +9,7 @@ agent-desktop reads Windows apps through UI Automation (UIA). The loop, refs, JS
 ## Requirements
 
 - Windows 10 1809 or later, or Windows Server 2019 or later, on x64 or ARM64.
+- The executable links the Microsoft C runtime statically, so it does not need the Visual C++ Redistributable.
 - The interactive desktop session of the signed-in user. Session 0 (services and SYSTEM tasks), Server Core, the secure desktop (UAC prompts and the sign-in screen), a locked desktop, and another user's session are not supported.
 - The binary is unsigned. SmartScreen can warn on a browser download, antivirus can quarantine it, and Smart App Control on a clean Windows 11 install blocks it.
 
@@ -45,7 +46,8 @@ Headless ref actions never move the user's foreground. The client turns off `Aut
 
 ## App naming
 
-- `launch` takes an absolute path, or a bare name under System32 or the Windows directory, with or without `.exe` (`notepad` or `notepad.exe`). It does not resolve a display name such as "Google Chrome".
+- `launch` takes an absolute path, a bare name under System32 or the Windows directory, or a name registered under the `App Paths` registry key (`chrome`, `wordpad`), with or without `.exe`. It also takes the application user model id of a packaged app, such as `Microsoft.WindowsCalculator_8wekyb3d8bbwe!App`, with or without a `shell:AppsFolder\` prefix. It does not resolve a display name such as "Google Chrome".
+- Helper processes of one program count as a single running instance for `launch`. A running instance that shows no window, such as an app in the tray, cannot be attached to, so `launch` starts the program again and a single-instance app shows its window.
 - For a running app, pass the name `list-apps` prints to `--app`, such as `notepad.exe`.
 - Window ids are `w-` followed by the window handle. A hosted (UWP) app is reported through its `ApplicationFrameHost` frame.
 - A window behind another window is drivable. A minimized one is not: a snapshot marks every element `offscreen`. Headless `restore` of a minimized window fails with `POLICY_DENIED` and nothing is sent, because some applications activate themselves when restored, whatever show command is used; `restore --headed` un-minimizes it and may take the user's foreground. Restoring a maximized window stays headless.
@@ -105,6 +107,8 @@ Chromium 138 and later exposes a full UIA tree with no flag, but the first read 
     <tr><td><code>POLICY_DENIED</code> with <code>details.foreground_effect</code> from a ref action</td><td>The route sets focus or opens a popup over the user's window</td><td>Pass <code>--headed</code>; <code>details.mechanisms</code> names the route</td></tr>
     <tr><td><code>POLICY_DENIED</code> from <code>open-system-surface</code> or a notification command</td><td>The command raises shell chrome, which takes the foreground</td><td>Pass <code>--headed</code>, or open the surface yourself first</td></tr>
     <tr><td><code>wait --notification</code> times out while toasts are posted</td><td>The Action Center collects a toast only while open</td><td>Hold the center open, or confirm with <code>list-notifications</code> while it is open</td></tr>
+    <tr><td><code>INTERNAL</code>: <code>EnumWindows failed to enumerate top-level windows</code></td><td>The caller runs on a window station or desktop it cannot read: a sandbox, a service or an ssh login</td><td>Run in the user's interactive session. <code>details</code> names <code>window_station</code>, <code>desktop</code>, <code>session_id</code> and the Win32 codes</td></tr>
+    <tr><td><code>close-app</code> returns <code>TIMEOUT</code> with <code>details.cause: dialog_pending</code></td><td>The app is waiting on a dialog, such as a save prompt, and has not exited</td><td>Answer the sheet in <code>details.sheets</code>; <code>--force</code> discards unsaved work</td></tr>
     <tr><td>A hosted app reads as <code>ApplicationFrameHost</code></td><td>The app is suspended</td><td>Activate the app so it resumes, then list again</td></tr>
     <tr><td>The binary will not start</td><td>SmartScreen, antivirus quarantine, or Smart App Control</td><td>Choose <strong>More info</strong>, then <strong>Run anyway</strong>; restore a quarantined file after checking its SHA-256 checksum</td></tr>
     <tr><td>Headed coordinates land offset on a scaled display</td><td>A host process locked an incompatible DPI awareness</td><td>Run from a plain terminal and prefer refs to <code>--xy</code></td></tr>

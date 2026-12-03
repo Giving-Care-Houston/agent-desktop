@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use agent_desktop_core::{
@@ -6,9 +7,10 @@ use agent_desktop_core::{
     system::launch_result::LaunchResult,
 };
 
-use super::super::app_ops::{ProcessRow, process_snapshot};
 use super::super::launch_path::{image_file_name, resolve_executable};
 use super::super::process_identity;
+use super::super::process_table::{ProcessRow, process_snapshot};
+use super::launch_roots::{same_image_roots, started_ms_of};
 
 pub(super) fn prepare(
     id: &str,
@@ -16,7 +18,7 @@ pub(super) fn prepare(
     deadline: Deadline,
     lease: &InteractionLease,
 ) -> Result<(PathBuf, Option<LaunchResult>), AdapterError> {
-    let matches = matching_processes(image_file_name(id))?;
+    let matches = same_image_roots(matching_processes(image_file_name(id))?, started_ms_of);
     if !options.attach_if_running {
         if !matches.is_empty() {
             let pids: Vec<ProcessId> = matches.iter().map(|row| row.pid).collect();
@@ -29,6 +31,11 @@ pub(super) fn prepare(
     if !options.args.is_empty() {
         return Ok((executable, None));
     }
+    let windowed = if matches.is_empty() {
+        None
+    } else {
+        super::launch_watch::windowed_pids(deadline)
+    };
     let mut exact_matches = Vec::new();
     for row in matches {
         let Some(process) = ProcessPin::open(row.pid) else {
@@ -48,19 +55,27 @@ pub(super) fn prepare(
             exact_matches.push((row, identity, process));
         }
     }
-    match attach_plan(exact_matches.len()) {
+    let owns_window: Vec<bool> = exact_matches
+        .iter()
+        .map(|(row, _, _)| {
+            windowed
+                .as_ref()
+                .is_none_or(|pids| pids.contains(&row.pid.get()))
+        })
+        .collect();
+    match attach_plan(&owns_window) {
         AttachPlan::Ambiguous => {
-            let rows = exact_matches
+            let pids = exact_matches
                 .iter()
-                .map(|(row, _, _)| row.clone())
+                .zip(&owns_window)
+                .filter(|(_, owns)| **owns)
+                .map(|((row, _, _), _)| row.pid)
                 .collect::<Vec<_>>();
-            return Err(super::ambiguous_apps(&rows));
+            return Err(super::ambiguous_apps(&pids));
         }
         AttachPlan::Spawn => {}
-        AttachPlan::Attach => {
-            let Some((row, identity, _process)) = exact_matches.pop() else {
-                return Ok((executable, None));
-            };
+        AttachPlan::Attach(index) => {
+            let (row, identity, _process) = exact_matches.swap_remove(index);
             let token = identity.token();
             let target = super::launch_watch::Target {
                 pid: row.pid,
@@ -95,6 +110,65 @@ pub(super) fn prepare(
         }
     }
     Ok((executable, None))
+}
+
+/// What a packaged launch does about instances of the id that already run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Start {
+    Attach(ProcessId),
+    Activate,
+}
+
+/// Chooses between attaching to a running instance of a packaged application
+/// and activating the id.
+///
+/// The activation manager has no way to start a packaged application without
+/// raising it, so a launch that asked for no activation attaches to the one
+/// instance that shows a window and never calls it. A launch that carries
+/// arguments or asked for activation needs the activation manager, which
+/// forwards the arguments and raises the instance, and one that may not attach
+/// refuses while an instance runs. Only a windowed instance can be attached
+/// to, the way [`attach_plan`] decides it for a classic launch: one kept in the
+/// tray is activated so it brings its own window forward, and several windowed
+/// instances make a bare attach ambiguous. An unreadable window list is no
+/// reason to raise the app either, so it counts every instance as windowed.
+pub(super) fn start_decision(
+    id: &str,
+    options: &LaunchOptions,
+    running: impl FnOnce(&str) -> Result<Vec<ProcessId>, AdapterError>,
+    windowed: impl FnOnce() -> Option<HashSet<u32>>,
+) -> Result<Start, AdapterError> {
+    if !options.attach_if_running {
+        refuse_if_running(id, &running(id)?)?;
+        return Ok(Start::Activate);
+    }
+    if options.activate || !options.args.is_empty() {
+        return Ok(Start::Activate);
+    }
+    let running = running(id)?;
+    if running.is_empty() {
+        return Ok(Start::Activate);
+    }
+    let shown = windowed();
+    let owning: Vec<ProcessId> = running
+        .into_iter()
+        .filter(|pid| shown.as_ref().is_none_or(|pids| pids.contains(&pid.get())))
+        .collect();
+    match owning.as_slice() {
+        [] => Ok(Start::Activate),
+        [pid] => Ok(Start::Attach(*pid)),
+        several => Err(super::ambiguous_apps(several)),
+    }
+}
+
+/// The refusal a launch that may not attach gives while an instance of the id
+/// runs.
+pub(super) fn refuse_if_running(id: &str, running: &[ProcessId]) -> Result<(), AdapterError> {
+    if running.is_empty() {
+        Ok(())
+    } else {
+        Err(agent_desktop_core::launch_already_running(id, running))
+    }
 }
 
 /// What the raise of a running instance's window answered the launch. A window
@@ -132,20 +206,30 @@ pub(super) fn activation_outcome(
 /// What a launch without arguments does about the running instances of its
 /// program. A launch that carries arguments never gets here: attaching would
 /// drop them, so it always spawns and the program forwards them the way the
-/// system does, however many instances run. Several instances make only a bare
+/// system does, however many instances run. Only an instance that shows a
+/// window can be attached to: a program that runs without one, such as an
+/// application kept in the tray, is spawned again so that it can bring its
+/// window forward itself. Several instances with a window make only a bare
 /// attach ambiguous, because only a bare attach has to choose one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum AttachPlan {
     Spawn,
-    Attach,
+    Attach(usize),
     Ambiguous,
 }
 
-pub(super) fn attach_plan(instances: usize) -> AttachPlan {
-    match instances {
-        0 => AttachPlan::Spawn,
-        1 => AttachPlan::Attach,
-        _ => AttachPlan::Ambiguous,
+/// `owns_window` holds one entry per running instance: whether it owns an
+/// agent-facing window.
+pub(super) fn attach_plan(owns_window: &[bool]) -> AttachPlan {
+    let mut windowed = owns_window
+        .iter()
+        .enumerate()
+        .filter(|(_, owns)| **owns)
+        .map(|(index, _)| index);
+    match (windowed.next(), windowed.next()) {
+        (None, _) => AttachPlan::Spawn,
+        (Some(index), None) => AttachPlan::Attach(index),
+        (Some(_), Some(_)) => AttachPlan::Ambiguous,
     }
 }
 

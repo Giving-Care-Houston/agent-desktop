@@ -10,9 +10,9 @@ use crate::input::x11::key_settle::{self, AnnouncedClient};
 use crate::system::bus::bus_deadline::within;
 use crate::system::bus::bus_fault::BusFault;
 use crate::system::bus::bus_stage::Stage;
-use crate::system::bus::client_lifecycle::{ClientAction, ClientEvent, ClientState, next};
+use crate::system::bus::client_lifecycle::{ClientEvent, ClientState, next};
 use crate::system::bus::opening::{connect, connect_probe};
-use crate::system::context::cached_connection::{self, CachedConnection};
+use crate::system::context::cached_connection::{self, CachedConnection, SlotState};
 use crate::system::context::service_owner::ServiceOwner;
 
 pub(crate) const REGISTRY_SERVICE: &str = "org.a11y.atspi.Registry";
@@ -43,6 +43,19 @@ pub(crate) fn classify_at(stage: Stage, error: &zbus::Error) -> AdapterError {
         .with_suggestion("Retry the command; report the platform detail if it persists")
         .with_platform_detail(error.to_string()),
     }
+}
+
+/// The one mapping from an unavailable bus to the error a reconnect reports. A
+/// caller that already had a connection lost it, which is not the same as a
+/// session that never offered one, so both `get` and `probe` report it as
+/// internal rather than as an unsupported platform.
+fn lost_bus_error(reconnect: bool, error: AdapterError) -> AdapterError {
+    if !reconnect || error.code != ErrorCode::PlatformNotSupported {
+        return error;
+    }
+    AdapterError::internal("The established accessibility bus was lost")
+        .with_suggestion("Retry after the application's accessibility connection recovers")
+        .with_platform_detail(error.platform_detail.unwrap_or(error.message))
 }
 
 pub(super) fn announce_if(
@@ -143,27 +156,9 @@ impl SharedBus {
         cached_connection::get(&self.slot, deadline, |reconnect| {
             connect(self, deadline, reconnect)
                 .map(|connection| connection.inner().clone())
-                .map_err(|error| {
-                    if reconnect && error.code == ErrorCode::PlatformNotSupported {
-                        AdapterError::internal("The established accessibility bus was lost")
-                            .with_suggestion(
-                                "Retry after the application's accessibility connection recovers",
-                            )
-                            .with_platform_detail(error.platform_detail.unwrap_or(error.message))
-                    } else {
-                        error
-                    }
-                })
+                .map_err(|error| lost_bus_error(reconnect, error))
         })
         .map(Into::into)
-    }
-
-    fn client_state(&self) -> ClientState {
-        if cached_connection::peek(&self.slot).is_some() {
-            ClientState::Listening
-        } else {
-            ClientState::Closed
-        }
     }
 
     fn record_announcement(&self) {
@@ -196,14 +191,18 @@ impl SharedBus {
     }
 
     /// A connection for a read that only checks the registry answers. A live
-    /// announced connection is reused; otherwise a transient connection is
-    /// opened without announcing and is not cached.
+    /// announced connection is reused. A session that never opened one gets a
+    /// transient silent connection. One whose connection was lost reconnects
+    /// without activating a bus the session no longer runs, and reports the loss
+    /// if the bus is still gone.
     pub(crate) fn probe(&self, deadline: Deadline) -> Result<Connection, AdapterError> {
         deadline.ensure_remaining()?;
-        let (action, _) = next(self.client_state(), ClientEvent::Probe);
-        match (action, cached_connection::peek(&self.slot)) {
-            (ClientAction::None, Some(connection)) => Ok(connection.into()),
-            _ => connect_probe(self, deadline),
+        match cached_connection::state(&self.slot) {
+            SlotState::Live(connection) => Ok(connection.into()),
+            SlotState::NeverOpened => connect_probe(self, deadline, false),
+            SlotState::Lost => {
+                connect_probe(self, deadline, true).map_err(|error| lost_bus_error(true, error))
+            }
         }
     }
 
@@ -263,6 +262,9 @@ impl SharedBus {
 #[cfg(test)]
 #[path = "bus_tests.rs"]
 pub(crate) mod tests;
+
+#[cfg(test)]
+mod recovery_fixture;
 
 #[cfg(test)]
 mod recovery_tests;

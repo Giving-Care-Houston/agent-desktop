@@ -69,7 +69,7 @@ mod imp {
 
     unsafe impl Send for MtaCall {}
 
-    fn visible_windows_of(pid: u32) -> HashSet<isize> {
+    fn visible_windows_of(pid: u32) -> Result<HashSet<isize>, AdapterError> {
         let mut found = HashSet::new();
         enumerate_handles(|window| {
             let mut owner = 0_u32;
@@ -78,8 +78,8 @@ mod imp {
                 found.insert(window as isize);
             }
             true
-        });
-        found
+        })?;
+        Ok(found)
     }
 
     pub(crate) fn invoke_bounded(
@@ -121,7 +121,10 @@ mod imp {
         call: MtaCall,
     ) -> Result<DeliveryOutcome, AdapterError> {
         let pid = element.0.get_process_id().ok();
-        let before = pid.map(visible_windows_of).unwrap_or_default();
+        let before = match pid {
+            Some(pid) => visible_windows_of(pid)?,
+            None => HashSet::new(),
+        };
         let (sender, receiver) = sync_channel(1);
         let spawned = std::thread::Builder::new()
             .name("agent-desktop-press".into())
@@ -150,7 +153,9 @@ mod imp {
                     );
                 }
                 Err(RecvTimeoutError::Timeout) => {
-                    if pid.is_some_and(|pid| !visible_windows_of(pid).is_subset(&before)) {
+                    if pid.is_some_and(|pid| {
+                        visible_windows_of(pid).is_ok_and(|now| !now.is_subset(&before))
+                    }) {
                         InvokeEvent::WindowAppeared
                     } else if deadline.is_expired() {
                         InvokeEvent::DeadlineExpired
