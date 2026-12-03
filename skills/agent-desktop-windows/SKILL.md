@@ -27,24 +27,12 @@ PowerShell appends a line ending to piped text, so `--stdin` keeps it; use `cmd 
 
 ## Platform behavior
 
-- A covered window can be driven headless. A snapshot of a minimized window marks every element `offscreen`, so none of its
-  controls can take a ref action. Headless `restore` of a minimized window is refused with `POLICY_DENIED` and nothing is
-  sent, because some applications (the Management Console, Character Map) activate themselves when restored whatever show
-  command is used. Stop on that refusal; restoring a maximized window stays headless.
-- UIPI (User Interface Privilege Isolation) blocks input into a higher-integrity process. Ask the user to run the CLI at the
-  target's integrity level when needed; a working observation does not establish input permission.
-- Headless routes use UIA patterns, legacy accessibility and native control messages; none takes the foreground.
-  `agent-desktop type`, `agent-desktop right-click`, `agent-desktop focus`, an expand that opens a popup (combo box, menu),
-  `agent-desktop scroll-to` on an item of a Win32 tree view and physical input need headed mode; a semantic value write may
-  work instead when it matches the user's task. Never retry a refusal headed.
-- A ref must be unique in its window, or inside its nearest unique ancestor (a cell inside its row), at capture and
-  resolution. A root drill cannot make identical twins unique. Choose a distinct control.
-- `press escape` with `--app` or `--window-id` on a window that is not in front is refused as before, unless that window
-  shows an open menu, combo box or split button: then the innermost one is collapsed (`ExpandCollapsePattern.Collapse`),
-  `delivered_verified` once read back closed. A tree item is never collapsed. `collapse` of an open combo box or menu item
-  works headless, and reports `not_delivered` when it is already closed.
-- `press --app` or `--window-id` works headless only when that process owns the foreground window. Otherwise it sends nothing
-  and returns `ACTION_FAILED` (`details.check: process_focus`, `not_delivered`). There is no background key route.
+- A covered window can be driven headless. A snapshot of a minimized window marks every element `offscreen`, so none of its controls can take a ref action. Headless `restore` of a minimized window is refused with `POLICY_DENIED` and nothing is sent, because some applications (the Management Console, Character Map) activate themselves when restored whatever show command is used. Stop on that refusal; restoring a maximized window stays headless.
+- UIPI (User Interface Privilege Isolation) blocks input into a higher-integrity process. Ask the user to run the CLI at the target's integrity level when needed; a working observation does not establish input permission.
+- Headless routes use UIA patterns, legacy accessibility and native control messages; none takes the foreground. `agent-desktop type`, `agent-desktop right-click`, `agent-desktop focus`, an expand that opens a popup (combo box, menu), `agent-desktop scroll-to` on an item of a Win32 tree view and physical input need headed mode; a semantic value write may work instead when it matches the user's task. Never retry a refusal headed.
+- A ref must be unique in its window, or inside its nearest unique ancestor (a cell inside its row), at capture and resolution. A root drill cannot make identical twins unique. Choose a distinct control.
+- `press escape` with `--app` or `--window-id` on a window that is not in front is refused as before, unless that window shows an open menu, combo box or split button: then the innermost one is collapsed (`ExpandCollapsePattern.Collapse`), `delivered_verified` once read back closed. A tree item is never collapsed. `collapse` of an open combo box or menu item works headless, and reports `not_delivered` when it is already closed.
+- `press --app` or `--window-id` works headless only when that process owns the foreground window. Otherwise it sends nothing and returns `ACTION_FAILED` (`details.check: process_focus`, `not_delivered`). There is no background key route.
 - `--trace PATH`: the file's folder must exist and have a private DACL (you, SYSTEM, Administrators). A folder that grants `Users` write gives `INVALID_ARGS`.
 - A grid reports `row_count` and `column_count`. A row is a record: find it by its own name, and its cells through it. `agent-desktop click` on a grid cell that lists `Click` selects the row that holds it. A cell carries no grid position.
 - A virtualized list builds only the rows near the screen. `agent-desktop select @list "<name>"` reaches a far row by name when the list exposes the item container pattern. A ref to a row that scrolled out of the built set answers `STALE_REF`; select it by name again.
@@ -60,18 +48,10 @@ PowerShell appends a line ending to piped text, so `--stdin` keeps it; use `cmd 
   foreground or the top of the window order is sent back below the window that had it, and the result reports
   `focus_returned: true`, or `false` with a suggestion. A window you switched to is never touched.
 - Chromium/Electron trees can be thin while accessibility settles. Finish a bounded observation before concluding content is absent.
-- An open application menu is the `menu` surface; there is no `menubar` surface. An owned popup window of the app (a ribbon
-  drop-down) is a `popover`: `list-surfaces` lists it, `snapshot --surface popover` reads it. When several popovers are open,
-  name one with `--app <app> --window-id <its w-id from list-surfaces>`; without a name the read is refused with
-  `AMBIGUOUS_TARGET` rather than reading a different popover. Shell surfaces are separate from ordinary window inventory.
-  `quick-settings` refuses with `INVALID_ARGS` naming `action-center`.
-- Notification reads adopt an already-open Action Center headless; opening it and notification mutations require headed
-  permission. Indices can reorder: copy the expected app and title from a fresh listing before a single-item action.
-- `agent-desktop wait --notification` opens and closes the center per poll when it was closed on entry, but leaves an
-  already-open center open. Budget for the measured 1254.2 ms per poll median plus the polling interval; transient toasts can
-  be missed.
-- `agent-desktop cursor-overlay enable` reports `rendered: true` only after renderer acknowledgement. It does not move the
-  physical pointer, and headed actions skip its travel animation.
+- An open application menu is the `menu` surface; there is no `menubar` surface. An owned popup window of the app (a ribbon drop-down) is a `popover`: `list-surfaces` lists it, `snapshot --surface popover` reads it. When several popovers are open, name one with `--app <app> --window-id <its w-id from list-surfaces>`; without a name the read is refused with `AMBIGUOUS_TARGET` rather than reading a different popover. Shell surfaces are separate from ordinary window inventory. `quick-settings` refuses with `INVALID_ARGS` naming `action-center`.
+- Notification reads adopt an already-open Action Center headless; opening it and notification mutations require headed permission. Indices can reorder: copy the expected app and title from a fresh listing before a single-item action.
+- `agent-desktop wait --notification` opens and closes the center per poll when it was closed on entry, but leaves an already-open center open. Budget for the measured 1254.2 ms per poll median plus the polling interval; transient toasts can be missed.
+- `agent-desktop cursor-overlay enable` reports `rendered: true` only after renderer acknowledgement. The renderer starts from `agent-desktop.exe` or the npm `agent-desktop-win32-<x64|arm64>.exe`. It does not move the physical pointer, and headed actions skip its travel animation.
 - Sandboxes are not available on Windows yet; for your own container see `agent-browser.dev/desktop/guides/docker-container`.
 
 Value verification is not application commit: `delivered_verified` with `element_value` confirms only the field.

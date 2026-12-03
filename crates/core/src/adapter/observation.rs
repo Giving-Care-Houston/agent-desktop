@@ -328,6 +328,25 @@ pub trait ObservationOps: Send + Sync {
         let _ = (handle, point, deadline);
         Ok(())
     }
+
+    /// Whether the interactive session can be observed and driven. `None`
+    /// means the platform has no session state to report.
+    fn session_availability(&self) -> Option<crate::SessionAvailability> {
+        None
+    }
+
+    /// The one place a platform names the real cause of a failure that its
+    /// session state explains, such as a locked screen. Runs only on a failed
+    /// command, so a successful command never pays for the session read.
+    fn explain_failure(&self, error: AdapterError) -> AdapterError {
+        error
+    }
+
+    /// Whether the application owning `pid` is the active application.
+    /// `None` when the platform cannot tell.
+    fn app_is_frontmost(&self, _pid: u32, _deadline: Deadline) -> Option<bool> {
+        None
+    }
 }
 
 #[cfg(test)]
