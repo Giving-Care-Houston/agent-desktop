@@ -9,7 +9,7 @@ use crate::tree::name_evidence::LabelOutcome;
 use crate::tree::properties::property_ids::TreeProperty;
 use crate::tree::properties::{ElementProperties, PropertyOutcome};
 use crate::tree::walk::walker::{
-    NodeKey, TreeSource, WalkBudget, WalkOutcome, walk_from_root, walk_vocabulary,
+    NodeKey, TreeSource, WalkBudget, WalkOutcome, walk_from_root, walk_node_evidence,
 };
 
 /// The benign end-of-list pair A14-3 measured: `code() == 0` with `result()`
@@ -33,6 +33,13 @@ struct EnumerationFaults {
     refresh_failing: HashSet<i32>,
 }
 
+/// What each node reads, and whether the walk's owning window is minimized.
+#[derive(Default)]
+struct NodeReads {
+    by_node: HashMap<i32, Vec<(TreeProperty, PropertyOutcome)>>,
+    owner_minimized: bool,
+}
+
 /// An in-memory enumerator that answers on the same trait the live UI
 /// Automation walker implements, so the correctness branches these tests drive
 /// are the branches that ship.
@@ -44,10 +51,15 @@ pub(crate) struct FakeTree {
     unkeyed: HashSet<i32>,
     wrappers: HashSet<i32>,
     faults: EnumerationFaults,
-    reads: HashMap<i32, Vec<(TreeProperty, PropertyOutcome)>>,
+    reads: NodeReads,
 }
 
 impl FakeTree {
+    pub(crate) fn in_minimized_window(mut self) -> Self {
+        self.reads.owner_minimized = true;
+        self
+    }
+
     pub(crate) fn with_children(mut self, parent: i32, children: &[i32]) -> Self {
         if let Some(first) = children.first() {
             self.first.insert(parent, *first);
@@ -90,7 +102,7 @@ impl FakeTree {
     /// Without this the fake answered every node with an empty read set, which
     /// is why `states` could not be asserted through the walk at all.
     pub(crate) fn reading(mut self, node: i32, reads: &[(TreeProperty, PropertyOutcome)]) -> Self {
-        self.reads.insert(node, reads.to_vec());
+        self.reads.by_node.insert(node, reads.to_vec());
         self
     }
 
@@ -174,14 +186,15 @@ impl TreeSource for FakeTree {
     }
 
     fn evidence(&self, node: &i32) -> (ElementProperties, LocatorEvidence, u64) {
-        let properties =
-            ElementProperties::from_reads(self.reads.get(node).cloned().unwrap_or_default());
-        let vocabulary = walk_vocabulary(&properties, &LabelOutcome::Unlabelled);
-        (
-            properties.clone(),
-            properties.locator_evidence(vocabulary),
-            0,
-        )
+        let properties = ElementProperties::from_reads(
+            self.reads.by_node.get(node).cloned().unwrap_or_default(),
+        );
+        let (properties, evidence) = walk_node_evidence(
+            properties,
+            &LabelOutcome::Unlabelled,
+            self.reads.owner_minimized,
+        );
+        (properties, evidence, 0)
     }
 
     fn is_web_wrapper(&self, node: &i32, _properties: &ElementProperties) -> bool {
