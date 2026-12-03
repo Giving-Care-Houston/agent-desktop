@@ -49,10 +49,10 @@ pub(crate) fn type_text_steps(
     policy: InteractionPolicy,
     deadline: Deadline,
 ) -> Result<Vec<ActionStep>, AdapterError> {
-    preflight_text(text, deadline)?;
     let background = !policy.allow_focus_steal;
     let edit = native_edit(element);
-    let offer = type_routes(background, edit.is_some(), value_writable(element));
+    let appendable = value_writable(element) && append_target(read_text(element).as_deref());
+    let offer = type_routes(background, edit.is_some(), appendable);
     let mut insert = || {
         let Some(edit) = &edit else {
             return Ok(DeliveryOutcome::NotDelivered);
@@ -80,6 +80,7 @@ pub(crate) fn type_text_steps(
         Ok(DeliveryOutcome::from_delivery(true, seen))
     };
     let mut physical = || {
+        preflight_text(text, deadline)?;
         let focus_ready = ensure_keyboard_delivery_ready(element, deadline)?;
         type_text_from_gate(text, focus_ready, deadline, |deadline| {
             match ensure_keyboard_delivery_ready(element, deadline)? {
@@ -118,6 +119,15 @@ pub(crate) fn type_routes(background: bool, native_edit: bool, writable_value: b
         insert: background && native_edit,
         append: background && !native_edit && writable_value,
     }
+}
+
+/// Whether a value read allows an append. Core predicts typed text as a splice
+/// at the selection, which is the whole value only for an empty field, and it
+/// cannot judge a value that was not read, so only a readable empty value is
+/// offered the append.
+#[cfg(target_os = "windows")]
+pub(crate) fn append_target(value: Option<&str>) -> bool {
+    value.is_some_and(str::is_empty)
 }
 
 /// The value of `element`, or `None` when it is secure or has no `ValuePattern`.

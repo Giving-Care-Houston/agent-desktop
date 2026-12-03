@@ -176,3 +176,14 @@ fn insertion_is_seen_only_when_the_value_changed_and_holds_the_text() {
     assert!(!inserted("abc", "abc", "b"));
     assert!(!inserted("ab", "ac", "zz"));
 }
+
+#[test]
+fn a_prefilled_value_is_not_appended_because_core_expects_a_splice_at_the_caret() {
+    assert!(super::append_target(Some("")));
+    assert!(!super::append_target(Some("abc")));
+}
+
+#[test]
+fn an_unreadable_value_is_not_appended_so_headless_type_refuses_honestly() {
+    assert!(!super::append_target(None));
+}
