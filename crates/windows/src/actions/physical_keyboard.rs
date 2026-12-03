@@ -92,7 +92,7 @@ pub(crate) fn type_text_steps(
     };
     execute_chain(
         &mut offered([
-            synthetic(rung(INSERT_LABEL, offer.insert, false, &mut insert)),
+            rung(INSERT_LABEL, offer.insert, false, &mut insert),
             rung(APPEND_LABEL, offer.append, false, &mut append),
             synthetic(rung(TYPE_TEXT_LABEL, true, true, &mut physical)),
         ]),
