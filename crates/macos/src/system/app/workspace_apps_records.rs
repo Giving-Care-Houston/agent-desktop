@@ -1,5 +1,5 @@
 use super::{BridgedWorkspaceSnapshot, MAX_FIELD_BYTES, MAX_SNAPSHOT_BYTES, inventory_error};
-use agent_desktop_core::AdapterError;
+use agent_desktop_core::{AdapterError, AppInventoryQuery};
 use serde_json::{Value, json};
 
 pub(super) fn bridged_snapshot(bytes: &[u8]) -> Result<BridgedWorkspaceSnapshot, AdapterError> {
@@ -108,4 +108,53 @@ pub(super) fn with_skipped(mut error: AdapterError, skipped: &[Value]) -> Adapte
         details["skipped"] = json!(skipped);
     }
     error
+}
+
+pub(crate) fn require_complete(skipped: &[Value]) -> Result<(), AdapterError> {
+    if skipped.is_empty() {
+        return Ok(());
+    }
+    Err(with_skipped(
+        inventory_error("AppKit application inventory skipped records"),
+        skipped,
+    ))
+}
+
+/// Completeness for a lookup of one app. A skipped record whose reported
+/// identity matches none of the lookup's name, bundle ID or executable cannot be
+/// the app, so it does not leave the lookup in doubt. A record with no identity
+/// could be any app and still does. A bundle pin is compared only when the record
+/// has a bundle id; without one the name and executable decide.
+pub(crate) fn require_complete_for(
+    skipped: &[Value],
+    query: AppInventoryQuery<'_>,
+) -> Result<(), AdapterError> {
+    let (identifier, pin) = match query {
+        AppInventoryQuery::All => return require_complete(skipped),
+        AppInventoryQuery::NameOrAlias(name) => (name, None),
+        AppInventoryQuery::Exact { name, bundle_id } => (name, bundle_id),
+    };
+    if skipped
+        .iter()
+        .any(|record| could_be_wanted(record, identifier, pin))
+    {
+        return require_complete(skipped);
+    }
+    Ok(())
+}
+
+fn could_be_wanted(record: &Value, identifier: &str, pin: Option<&str>) -> bool {
+    let field = |key: &str| record[key].as_str().filter(|text| !text.is_empty());
+    let (name, bundle, executable) = (field("name"), field("bundle_id"), field("executable"));
+    if name.is_none() && bundle.is_none() && executable.is_none() {
+        return true;
+    }
+    if let (Some(pin), Some(bundle)) = (pin, bundle) {
+        return bundle.eq_ignore_ascii_case(pin);
+    }
+    name.is_some_and(|name| agent_desktop_core::app_name_matches(name, identifier))
+        || [bundle, executable]
+            .into_iter()
+            .flatten()
+            .any(|alias| alias.eq_ignore_ascii_case(identifier))
 }

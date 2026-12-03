@@ -76,6 +76,39 @@ pub(crate) fn list_windows_until(
     })
 }
 
+/// One window by id: the id's own record names its application, and only that
+/// application's windows are read. An id with no readable record, or an
+/// application scope that fails, falls back to every window; a scope that
+/// answers without the window is the answer.
+pub(crate) fn window_by_id_until(
+    id: &str,
+    deadline: Deadline,
+) -> Result<Option<WindowInfo>, AdapterError> {
+    let record =
+        crate::system::window::window_resolve::parse_window_number(id).and_then(|number| {
+            crate::system::window::cg_window_exact::exact_window_record_until(number, deadline)
+                .ok()
+                .flatten()
+        });
+    if let Some(record) = record {
+        let filter = WindowFilter {
+            focused_only: false,
+            app: Some(record.app_name),
+        };
+        if let Ok(scoped) = list_windows_until(&filter, deadline) {
+            return Ok(scoped.into_iter().find(|window| {
+                window.id == id
+                    && crate::system::window::window_inventory_global::is_real_global_window(window)
+            }));
+        }
+    }
+    Ok(
+        crate::system::window::window_inventory_global::list_windows_until(false, deadline)?
+            .into_iter()
+            .find(|window| window.id == id),
+    )
+}
+
 #[cfg(target_os = "macos")]
 pub(crate) fn focused_window_until(deadline: Deadline) -> Result<Option<WindowInfo>, AdapterError> {
     let Some(pid) = focused_application_pid(deadline)? else {

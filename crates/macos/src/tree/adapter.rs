@@ -84,6 +84,14 @@ impl ObservationOps for MacOSAdapter {
         crate::system::app::app_inventory::list_windows_until(filter, deadline)
     }
 
+    fn window_by_id(
+        &self,
+        id: &str,
+        deadline: Deadline,
+    ) -> Result<Option<WindowInfo>, AdapterError> {
+        crate::system::window::window_inventory::window_by_id_until(id, deadline)
+    }
+
     fn query_app_inventory(
         &self,
         query: agent_desktop_core::AppInventoryQuery<'_>,

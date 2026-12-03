@@ -84,6 +84,74 @@ static BOOL isStringArray(id value) {
     return YES;
 }
 
+static BOOL isLocalizedName(NSString *candidate, NSString *requested) {
+    return [candidate isKindOfClass:[NSString class]] && candidate.length > 0 &&
+        [candidate compare:requested
+                   options:NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch] == NSOrderedSame;
+}
+
+static BOOL bundleIsShownAs(NSBundle *bundle, NSString *requested) {
+    NSString *tablePath = [bundle pathForResource:@"InfoPlist" ofType:@"loctable"];
+    NSDictionary *table = tablePath == nil ? nil : [NSDictionary dictionaryWithContentsOfFile:tablePath];
+    NSArray<NSString *> *localizations =
+        [NSBundle preferredLocalizationsFromArray:bundle.localizations
+                                   forPreferences:[NSLocale preferredLanguages]];
+    for (NSString *localization in localizations) {
+        NSDictionary *strings = table[localization];
+        if (![strings isKindOfClass:[NSDictionary class]]) {
+            NSString *file = [bundle pathForResource:@"InfoPlist"
+                                              ofType:@"strings"
+                                         inDirectory:nil
+                                     forLocalization:localization];
+            strings = file == nil ? nil : [NSDictionary dictionaryWithContentsOfFile:file];
+        }
+        if (![strings isKindOfClass:[NSDictionary class]]) {
+            continue;
+        }
+        for (NSString *key in @[@"CFBundleDisplayName", @"CFBundleName"]) {
+            if (isLocalizedName(strings[key], requested)) {
+                return YES;
+            }
+        }
+    }
+    return NO;
+}
+
+/// The application the user knows by `requested` in their own language, such as
+/// `Calculadora` for `Calculator.app`. `fullPathForApplication:` knows only the
+/// bundle file name, and a command-line process gets no localized display names
+/// from AppKit, so the translated names are read from each bundle's `InfoPlist`. Two applications that share the name resolve to nothing.
+static NSString *applicationPathForDisplayName(NSString *requested) {
+    NSFileManager *files = [NSFileManager defaultManager];
+    NSString *found = nil;
+    NSArray<NSString *> *directories = @[
+        [NSHomeDirectory() stringByAppendingPathComponent:@"Applications"],
+        @"/Applications",
+        @"/Applications/Utilities",
+        @"/System/Applications",
+        @"/System/Applications/Utilities",
+    ];
+    for (NSString *directory in directories) {
+        NSArray<NSString *> *entries = [[files contentsOfDirectoryAtPath:directory error:nil]
+            sortedArrayUsingSelector:@selector(compare:)];
+        for (NSString *entry in entries) {
+            if ([entry.pathExtension caseInsensitiveCompare:@"app"] != NSOrderedSame) {
+                continue;
+            }
+            NSString *path = [directory stringByAppendingPathComponent:entry];
+            NSBundle *bundle = [NSBundle bundleWithPath:path];
+            if (bundle == nil || !bundleIsShownAs(bundle, requested)) {
+                continue;
+            }
+            if (found != nil && ![found isEqualToString:path]) {
+                return nil;
+            }
+            found = path;
+        }
+    }
+    return found;
+}
+
 static BOOL isStringDictionary(id value) {
     if (![value isKindOfClass:[NSDictionary class]]) {
         return NO;
@@ -144,7 +212,8 @@ bool agent_desktop_open_application(
         if ([request[@"bundle_id"] boolValue]) {
             url = [workspace URLForApplicationWithBundleIdentifier:identifier];
         } else {
-            NSString *path = [workspace fullPathForApplication:identifier];
+            NSString *path = [workspace fullPathForApplication:identifier]
+                ?: applicationPathForDisplayName(identifier);
             if (path != nil) {
                 url = [NSURL fileURLWithPath:path];
             }
