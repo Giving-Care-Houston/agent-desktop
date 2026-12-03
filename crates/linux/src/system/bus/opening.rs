@@ -55,12 +55,15 @@ pub(super) fn connect(
 /// A connection that never announces this process as an event listener, for
 /// callers that only need to know the registry answers. Chromium-family
 /// applications deliver accessibility events to announced listeners and can
-/// crash when one leaves mid-event, so a probe must not look like one.
+/// crash when one leaves mid-event, so a probe must not look like one. A probe
+/// of a connection this process already lost must not activate a replacement
+/// bus, so it asks for the address the same way a reconnect does.
 pub(super) fn connect_probe(
     bus: &SharedBus,
     deadline: Deadline,
+    reconnect: bool,
 ) -> Result<Connection, AdapterError> {
-    let connection = open(deadline, false)?;
+    let connection = open(deadline, reconnect)?;
     announce_if(
         bus,
         ClientState::Closed,
