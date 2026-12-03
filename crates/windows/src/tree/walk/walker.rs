@@ -237,6 +237,24 @@ pub fn walk_vocabulary(
     }
 }
 
+/// One node's read set and locator evidence for a walk that reads states.
+///
+/// A minimized owner window reports its whole subtree offscreen: the flag is
+/// stamped before the vocabulary is resolved, so every projection of the read
+/// set carries it, exactly as a live read of the same element does.
+pub fn walk_node_evidence(
+    mut properties: ElementProperties,
+    label: &crate::tree::name_evidence::LabelOutcome,
+    owner_minimized: bool,
+) -> (ElementProperties, LocatorEvidence) {
+    if owner_minimized {
+        crate::tree::minimized::stamp_minimized_offscreen(&mut properties);
+    }
+    let vocabulary = walk_vocabulary(&properties, label);
+    let evidence = properties.locator_evidence(vocabulary);
+    (properties, evidence)
+}
+
 /// The vocabulary of a walk that read identity properties only.
 ///
 /// Role, name and description come out as in a full walk. Actions and states

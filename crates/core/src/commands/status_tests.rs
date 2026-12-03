@@ -150,3 +150,50 @@ fn status_surfaces_artifacts_mode_for_active_session() {
 
     assert_eq!(value["artifacts"], "full");
 }
+
+fn granted_report() -> PermissionReport {
+    PermissionReport {
+        accessibility: PermissionState::Granted,
+        screen_recording: PermissionState::Granted,
+        automation: PermissionState::NotRequired,
+    }
+}
+
+#[test]
+fn status_reports_null_snapshot_fields_when_the_latest_snapshot_was_deleted() {
+    let _guard = crate::refs::refs_test_support::HomeGuard::new();
+    let store = RefStore::new().unwrap();
+    let id = store.save_new_snapshot(&crate::RefMap::new()).unwrap();
+    std::fs::remove_dir_all(store.base_dir().join("snapshots").join(&id)).unwrap();
+
+    let value = execute_with_report_with_context(
+        &DeniedAdapter,
+        &granted_report(),
+        &CommandContext::default(),
+    )
+    .unwrap();
+
+    assert!(value["snapshot_id"].is_null());
+    assert!(value["ref_count"].is_null());
+}
+
+#[test]
+fn status_surfaces_a_corrupt_latest_snapshot_instead_of_hiding_it() {
+    let _guard = crate::refs::refs_test_support::HomeGuard::new();
+    let store = RefStore::new().unwrap();
+    let id = store.save_new_snapshot(&crate::RefMap::new()).unwrap();
+    let file = store
+        .base_dir()
+        .join("snapshots")
+        .join(&id)
+        .join("refmap.json");
+    std::fs::write(file, b"{ not json").unwrap();
+
+    let result = execute_with_report_with_context(
+        &DeniedAdapter,
+        &granted_report(),
+        &CommandContext::default(),
+    );
+
+    assert!(result.is_err());
+}

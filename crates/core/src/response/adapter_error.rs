@@ -1,7 +1,6 @@
+use crate::{DeliverySemantics, ErrorCode, InteractionPolicy};
 use serde_json::Value;
 use thiserror::Error;
-
-use crate::{DeliverySemantics, ErrorCode, InteractionPolicy};
 
 #[derive(Debug, Error, Clone)]
 #[error("{message}")]
@@ -380,6 +379,7 @@ mod tests {
             ErrorCode::SandboxNotFound,
             ErrorCode::PolicyDenied,
             ErrorCode::AppUnresponsive,
+            ErrorCode::TreeTooLarge,
             ErrorCode::Internal,
         ];
         let retryable = [

@@ -22,6 +22,7 @@ fn ensure_window_capability(
 #[cfg(target_os = "macos")]
 mod imp {
     use super::*;
+    use crate::system::window::window_geometry_watch::GeometryAxis;
     use accessibility_sys::{
         kAXPositionAttribute, kAXSizeAttribute, kAXValueTypeCGPoint, kAXValueTypeCGSize,
     };
@@ -44,13 +45,14 @@ mod imp {
     ) -> Result<Option<Rect>, AdapterError> {
         tracing::debug!(operation = ?op, "system: window operation");
         deadline.ensure_remaining()?;
-        let win_el = crate::system::window::window_resolve::window_element_for_info(win, deadline)?;
+        let win_el =
+            crate::system::window::window_resolve::window_element_for_command(win, deadline)?;
         match op {
             WindowOp::Resize { width, height } => {
                 require_settable(&win_el, kAXSizeAttribute, "resized", deadline)?;
                 set_size(&win_el, width, height, deadline)
             }
-            WindowOp::Move { x, y } => set_position(&win_el, x, y, deadline).map(|()| None),
+            WindowOp::Move { x, y } => set_position(&win_el, x, y, deadline),
             WindowOp::Minimize => {
                 require_settable(&win_el, "AXMinimized", "minimized", deadline)?;
                 set_minimized(&win_el, true, deadline).map(|()| None)
@@ -94,9 +96,6 @@ mod imp {
     ) -> Result<Option<Rect>, AdapterError> {
         validate_size(width, height)?;
         prepare(el, deadline)?;
-        let before = crate::tree::element_bounds::read_bounds_with_deadline(el, deadline)
-            .ok()
-            .flatten();
         let size = CGSize::new(width, height);
         let ax_value =
             unsafe { AXValueCreate(kAXValueTypeCGSize, &size as *const _ as *const c_void) };
@@ -112,15 +111,15 @@ mod imp {
             deadline,
         )?;
         finish(el, err, "resize window", deadline)?;
-        crate::system::window::window_postcondition::wait_for_size(
+        crate::system::window::window_postcondition::wait_for_geometry(
             el,
+            GeometryAxis::Size,
             Rect {
                 x: 0.0,
                 y: 0.0,
                 width,
                 height,
             },
-            before,
             deadline,
         )
     }
@@ -130,7 +129,7 @@ mod imp {
         x: f64,
         y: f64,
         deadline: Deadline,
-    ) -> Result<(), AdapterError> {
+    ) -> Result<Option<Rect>, AdapterError> {
         validate_position(x, y)?;
         prepare(el, deadline)?;
         let point = CGPoint::new(x, y);
@@ -152,13 +151,13 @@ mod imp {
         finish(el, err, "move window", deadline)?;
         crate::system::window::window_postcondition::wait_for_geometry(
             el,
-            agent_desktop_core::Rect {
+            GeometryAxis::Position,
+            Rect {
                 x,
                 y,
                 width: 0.0,
                 height: 0.0,
             },
-            true,
             deadline,
         )
     }

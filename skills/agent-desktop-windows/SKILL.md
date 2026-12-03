@@ -29,7 +29,7 @@ PowerShell appends a line ending to piped text, so `--stdin` keeps it; use `cmd 
 
 ## Platform behavior
 
-- A covered window can be driven headless; minimized controls report offscreen.
+- A covered window can be driven headless. A snapshot of a minimized window marks every element `offscreen`, so none of its controls can take a ref action.
   Headless `restore` of a minimized window is refused with `POLICY_DENIED` and nothing is sent, because some applications (the Management Console, Character Map) activate themselves when restored whatever show command is used. Stop on that refusal; restoring a maximized window stays headless.
 - UIPI (User Interface Privilege Isolation) blocks input into a higher-integrity
   process. Ask the user to run the CLI at the target's integrity level when needed;
@@ -39,9 +39,8 @@ PowerShell appends a line ending to piped text, so `--stdin` keeps it; use `cmd 
   `agent-desktop focus`, an expand that opens a popup (combo box, menu), `agent-desktop scroll-to`
   on an item of a Win32 tree view and physical input need headed mode; a semantic value write may work instead when it matches the user's task.
   Never retry a refusal headed.
-- A ref must be unique in its window, or inside its nearest unique ancestor (a
-  cell inside its row), at capture and resolution. A root drill cannot make
-  identical twins unique. Choose a distinct control.
+- A ref must be unique in its window, or inside its nearest unique ancestor (a cell inside its row),
+  at capture and resolution. A root drill cannot make identical twins unique. Choose a distinct control.
 - `press escape` with `--app` or `--window-id` on a window that is not in front is
   refused as before, unless that window shows an open menu, combo box or split
   button: then the innermost one is collapsed (`ExpandCollapsePattern.Collapse`),
@@ -54,12 +53,11 @@ PowerShell appends a line ending to piped text, so `--stdin` keeps it; use `cmd 
 - A virtualized list builds only the rows near the screen. `agent-desktop select @list "<name>"` reaches a far row by name when the list exposes the item container pattern. A ref to a row that scrolled out of the built set answers `STALE_REF`; select it by name again.
 - `set-value` and `clear` on a native Edit or RichEdit control replace the text as an edit (select all, then `EM_REPLACESEL`), so the app sees a change and asks to save on close. The step is `Win32.EM_REPLACESEL`. No focus moves.
 - A field whose text is longer than 2048 characters cannot be read: `get` returns `ACTION_FAILED` with `details.kind: "value_exceeds_read_limit"` and the length. Do not retry it. `clear`, `set-value`, `focus` and `click` on its ref still work.
-- `agent-desktop launch` takes an absolute executable path or a bare program name in the
-  Windows or System32 directory, not an arbitrary display name or a PATH search.
-  Without `--activate` the process starts with a show-window hint that asks for no
-  activation. A window that takes the foreground or the top of the window order is
-  sent back below the window that had it, and the result reports `focus_returned: true`,
-  or `false` with a suggestion. A window you switched to is never touched.
+- `agent-desktop launch` takes an absolute executable path or a bare program name in the Windows or
+  System32 directory, not an arbitrary display name or a PATH search. Without `--activate` the process
+  starts with a show-window hint that asks for no activation. A window that takes the foreground or
+  the top of the window order is sent back below the window that had it, and the result reports
+  `focus_returned: true`, or `false` with a suggestion. A window you switched to is never touched.
 - Chromium/Electron trees can be thin while accessibility settles. Finish a bounded observation before concluding content is absent.
 - An open application menu is the `menu` surface; there is no `menubar` surface. An owned popup window
   of the app (a ribbon drop-down) is a `popover`: `list-surfaces` lists it, `snapshot --surface popover` reads it.
@@ -78,12 +76,11 @@ PowerShell appends a line ending to piped text, so `--stdin` keeps it; use `cmd 
   It does not move the physical pointer, and headed actions skip its travel animation.
 - Sandboxes are not available on Windows yet; for your own container see `agent-browser.dev/desktop/guides/docker-container`.
 
-Value verification is not application commit: `delivered_verified` with
-`element_value` confirms only the field. `unavailable` means readback evidence
-was missing, not that delivery failed. `post_action_verification` means the
-readback contradicted the request after delivery, so inspect `post_state` without
-retrying. Only `slider`, `incrementor`, `scrollbar`, and `handle` compare numeric
-values with tolerance; a `textfield` compares exactly, even if the app reformats it.
+Value verification is not application commit: `delivered_verified` with `element_value` confirms
+only the field. `unavailable` means readback evidence was missing, not that delivery failed.
+`post_action_verification` means the readback contradicted the request after delivery, so inspect
+`post_state` without retrying. Only `slider`, `incrementor`, `scrollbar`, and `handle` compare
+numeric values with tolerance; a `textfield` compares exactly, even if the app reformats it.
 
 ## Troubleshooting
 
@@ -97,4 +94,5 @@ Read the disposition before applying a fix. Match both the code and message.
 | `STALE_REF`: `Stored ref does not match any live element` (`resolve_no_candidate`) | The adapter could not land the ref. Take a fresh snapshot in the same session; do not infer delivery from the missing target. |
 | `ACTION_FAILED`: post-action verification or requested value mismatch | Delivery occurred but readback differs, possibly because the app reformatted the value. Inspect live state and `details.post_state`; do not repeat the write. |
 | `PERM_DENIED`: `private file DACL grants an untrusted principal` | The state folder grants access beyond trusted principals. Keep only the user, SYSTEM, and Administrators on the folder, or point `AGENT_DESKTOP_HOME` at a new folder under the user profile and let the tool create it. |
+| `INTERNAL`: `lock directory is not trustworthy` with `details.kind` `lease_directory_untrusted` | The per-user lock folder under `C:\ProgramData\agent-desktop` was created by another account or elevation, or an access check on it was refused. `details.path` names the folder and `details.step` the failed call. Nothing was sent (`not_delivered`). Remove that folder as an administrator so the tool creates it again; do not edit its permissions. |
 | `PERM_DENIED`: `private file parent is owned by a foreign principal` | The state folder's owner is not eligible for this process. Point `AGENT_DESKTOP_HOME` at a new folder under the user profile and let the tool create it; do not take over another principal's folder. |

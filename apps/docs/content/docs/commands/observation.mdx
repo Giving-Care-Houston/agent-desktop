@@ -185,7 +185,7 @@ agent-desktop screenshot [PATH] [--app NAME] [--window-id ID] [--screen N]
   <tbody>
     <tr><td><code>PATH</code></td><td>none</td><td>Save the image to this file. Without it, the image returns base64-encoded in <code>data.data</code>.</td></tr>
     <tr><td><code>--app NAME</code></td><td>none</td><td>Capture this app's window.</td></tr>
-    <tr><td><code>--window-id ID</code></td><td>none</td><td>Capture one window by id.</td></tr>
+    <tr><td><code>--window-id ID</code></td><td>none</td><td>Capture one window by id. The id is looked up first. With <code>--app</code>, the window must belong to a running instance of that app.</td></tr>
     <tr><td><code>--screen N</code></td><td>none</td><td>Capture the display at index <code>N</code> of <code>list-displays</code>, where <code>0</code> is the primary. Cannot combine with <code>--app</code> or <code>--window-id</code>.</td></tr>
   </tbody>
 </table>
@@ -202,6 +202,8 @@ agent-desktop screenshot --screen 0 screen.png
   "data": { "format": "png", "height": 900, "path": "/tmp/screen.png", "scale_factor": 1.0, "width": 1440 }
 }
 ```
+
+`screenshot --app`, `snapshot --app` and `list-windows --app` read the same window inventory, but only `screenshot` needs a window. For an app with no listed window, such as one whose only windows are hidden helpers, `list-windows --app` returns an empty list and `screenshot --app` returns `WINDOW_NOT_FOUND`; `snapshot --app` on the default `window` surface returns a process-owned snapshot for a background app, with no `data.window`, and `WINDOW_NOT_FOUND` for any other app. When several running instances share an app name, `list-windows --app` lists the windows of every instance and `--window-id` selects the window and its instance. `screenshot --app` needs one instance, so it returns `AMBIGUOUS_TARGET`; pass `--window-id` instead. `snapshot --app` on the `window` surface chooses one window from every matching instance by the order in [Choose the window](/desktop/snapshots-and-refs#choose-the-window): the only window, then the visible ones, then the single focused one, then the accessible ones. It succeeds when one instance's window is the only one in play, such as when that instance is frontmost, and returns `AMBIGUOUS_TARGET` only when several windows survive that order. An app that lists no window is resolved to one instance before the choice, so `snapshot --app` there returns `AMBIGUOUS_TARGET` when instances share its name. On macOS, `snapshot --app` for the `menu` or `menubar` surface resolves the application itself, which is ambiguous in the same way.
 
 Errors specific to `screenshot`: `PERM_DENIED` without screen-capture permission; `INVALID_ARGS` for `--screen` with a window selector, an out-of-range index, or an unwritable `PATH`; `WINDOW_NOT_FOUND` or `APP_NOT_FOUND` for an unknown target. On Linux, a covered window on a non-compositing window manager fails with `ACTION_FAILED` and `details.reason: "covered"`, and a display capture under a compositing one returns `PLATFORM_NOT_SUPPORTED`.
 
