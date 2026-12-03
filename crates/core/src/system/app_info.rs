@@ -86,6 +86,8 @@ mod tests {
         assert!(app_name_matches("Caf\u{e9}", "Cafe\u{301}"));
         assert!(app_name_matches("Caf\u{e9}.exe", "cafe"));
         assert!(!app_name_matches("Micro-soft", "Microsoft"));
+        assert!(!app_name_matches("Łódź", "Lodz"));
+        assert!(!app_name_matches("Søren", "Soren"));
     }
 
     #[test]
