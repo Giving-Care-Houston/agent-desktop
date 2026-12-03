@@ -228,6 +228,8 @@ fn writable_value_availability_produces_set_value() {
     reads.retain(|(property, _)| *property != TreeProperty::ValueAvailable);
     reads.push((TreeProperty::ValueAvailable, known_flag(true)));
     reads.push((TreeProperty::ValueIsReadOnly, known_flag(false)));
+    let mut secure_reads = reads.clone();
+    secure_reads.push((TreeProperty::IsPassword, known_flag(true)));
     let properties = ElementProperties::from_reads(reads);
 
     let actions = resolve_actions(&properties);
@@ -236,8 +238,6 @@ fn writable_value_availability_produces_set_value() {
     assert!(known_actions(&actions).contains(&capability::TYPE_TEXT.to_string()));
     assert!(!properties.is_true(TreeProperty::TextAvailable));
 
-    let mut secure_reads = reads.clone();
-    secure_reads.push((TreeProperty::IsPassword, known_flag(true)));
     let secure_actions = resolve_actions(&ElementProperties::from_reads(secure_reads));
 
     assert!(!known_actions(&secure_actions).contains(&capability::TYPE_TEXT.to_string()));
