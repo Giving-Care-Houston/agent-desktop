@@ -12,8 +12,6 @@ const MENU_BAR_EXTRAS_HOSTS: [&str; 3] = [
     "com.apple.systemuiserver",
 ];
 
-const GROUPING_ROLE_FAMILY: [&str; 3] = ["AXGroup", "AXGenericElement", "AXSplitGroup"];
-
 /// Whether a status item is directly under its extras bar or inside a group.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum StatusItemPlacement {
@@ -52,8 +50,8 @@ pub(crate) fn extras_menu_bars(deadline: Deadline) -> Result<Vec<AXElement>, Ada
     Ok(bars)
 }
 
-/// Finds a unique status item by identifier across the extras menu bars.
-/// An incomplete or ambiguous search fails before a caller can act.
+/// The one status item carrying `identifier`, from the first extras bar in
+/// host order that holds it; two matches there or a read error fail closed.
 pub(crate) fn find_status_item(
     identifier: &str,
     deadline: Deadline,
@@ -68,7 +66,8 @@ pub(crate) fn find_status_item(
     )
 }
 
-/// Searches the first layer of items and the children of groups, without walking into submenus.
+/// Collects what one bar holds, its children plus a grouping wrapper's
+/// children, never a submenu. The first bar with a match wins.
 fn unique_status_item<T, Children, Identifier, Wrapper>(
     bars: &[T],
     wanted: &str,
@@ -81,8 +80,8 @@ where
     Identifier: Fn(&T) -> Result<Option<String>, AdapterError>,
     Wrapper: Fn(&T) -> Result<bool, AdapterError>,
 {
-    let mut found: Vec<(T, StatusItemPlacement)> = Vec::new();
     for bar in bars {
+        let mut found: Vec<(T, StatusItemPlacement)> = Vec::new();
         for child in children(bar)? {
             if is_wrapper(&child)? {
                 for item in children(&child)? {
@@ -96,12 +95,13 @@ where
                 found.push((child, StatusItemPlacement::Direct));
             }
         }
+        match found.len() {
+            0 => {}
+            1 => return Ok(found.pop()),
+            count => return Err(ambiguous_status_item(wanted, count)),
+        }
     }
-    match found.len() {
-        0 => Ok(None),
-        1 => Ok(found.pop()),
-        count => Err(ambiguous_status_item(wanted, count)),
-    }
+    Ok(None)
 }
 
 fn reads_as_grouping_wrapper(
@@ -114,15 +114,13 @@ fn reads_as_grouping_wrapper(
 }
 
 fn is_grouping_wrapper(role: Option<&str>) -> bool {
-    role.is_some_and(|role| GROUPING_ROLE_FAMILY.contains(&role))
+    matches!(role, Some("AXGroup" | "AXGenericElement" | "AXSplitGroup"))
 }
 
 fn ambiguous_status_item(identifier: &str, candidate_count: usize) -> AdapterError {
     AdapterError::new(
         ErrorCode::AmbiguousTarget,
-        format!(
-            "{candidate_count} status items carry the identifier '{identifier}' in the menu bar extras"
-        ),
+        format!("{candidate_count} status items carry '{identifier}' in the menu bar extras"),
     )
     .with_details(serde_json::json!({
         "kind": "status_item_ambiguous",
