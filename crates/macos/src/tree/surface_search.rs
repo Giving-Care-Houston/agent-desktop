@@ -92,9 +92,8 @@ pub(super) fn find_surface_descendant_with<T: Clone, H: Into<Hit>>(
         }));
     }
     match (popup, incomplete) {
-        (Some(found), _) => Ok(Some(found)),
-        (None, Some(error)) => Err(error),
-        (None, None) => Ok(None),
+        (_, Some(error)) => Err(error),
+        (found, None) => Ok(found),
     }
 }
 

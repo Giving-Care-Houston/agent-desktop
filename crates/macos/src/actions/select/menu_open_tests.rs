@@ -5,15 +5,17 @@ enum Outcome {
     Unsupported,
     OpensMenu,
     LeavesNoMenu,
+    ProbeFails,
 }
 
-const OUTCOMES: [Outcome; 3] = [
+const OUTCOMES: [Outcome; 4] = [
     Outcome::Unsupported,
     Outcome::OpensMenu,
     Outcome::LeavesNoMenu,
+    Outcome::ProbeFails,
 ];
 
-fn run(script: [Outcome; 3]) -> (bool, Vec<String>) {
+fn run(script: [Outcome; 3]) -> (Result<bool, AdapterError>, Vec<String>) {
     let log = std::cell::RefCell::new(Vec::new());
     let current = std::cell::Cell::new(Outcome::Unsupported);
     let result = run_ladder(
@@ -27,10 +29,12 @@ fn run(script: [Outcome; 3]) -> (bool, Vec<String>) {
             current.set(script[index]);
             Ok(script[index] != Outcome::Unsupported)
         },
-        || Ok(current.get() == Outcome::OpensMenu),
+        || match current.get() {
+            Outcome::ProbeFails => Err(AdapterError::timeout("probe")),
+            outcome => Ok(outcome == Outcome::OpensMenu),
+        },
         || log.borrow_mut().push("cleanup".into()),
-    )
-    .unwrap();
+    );
     (result, log.into_inner())
 }
 
@@ -44,24 +48,29 @@ fn every_rung_outcome_sequence_follows_the_ladder_rules() {
                 let script = [first, second, third];
                 let (opened, log) = run(script);
                 let mut expected = Vec::new();
-                let mut expected_opened = false;
+                let mut expected_opened = Some(false);
                 for (index, action) in ["AXPress", "AXShowMenu", "AXOpen"].iter().enumerate() {
                     expected.push(format!("do {action}"));
                     match script[index] {
                         Outcome::Unsupported => {}
                         Outcome::OpensMenu => {
-                            expected_opened = true;
+                            expected_opened = Some(true);
                             break;
                         }
                         Outcome::LeavesNoMenu => expected.push("cleanup".into()),
+                        Outcome::ProbeFails => {
+                            expected.push("cleanup".into());
+                            expected_opened = None;
+                            break;
+                        }
                     }
                 }
-                assert_eq!(opened, expected_opened, "{script:?}");
+                assert_eq!(opened.ok(), expected_opened, "{script:?}");
                 assert_eq!(log, expected, "{script:?}");
             }
         }
     }
-    assert_eq!(sequences, 27);
+    assert_eq!(sequences, 64);
 }
 
 #[test]

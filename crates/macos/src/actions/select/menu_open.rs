@@ -38,10 +38,12 @@ fn run_ladder(
         if !perform(rung)? {
             continue;
         }
-        if opened()? {
+        let probe = opened();
+        if matches!(probe, Ok(true)) {
             return Ok(true);
         }
         cleanup();
+        probe?;
     }
     Ok(false)
 }

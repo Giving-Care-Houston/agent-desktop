@@ -41,8 +41,7 @@ symlink resolves to the file macOS records the grant against). Automation may re
   `details.position_held` or `details.size_held`.
 - `menu` and `menubar` observations are application-owned and can omit `data.window`. An app without an ordinary window
   may still expose process-owned surfaces. Inspect `supported_surfaces` rather than assuming every surface exists.
-- A web popup of `menuitem` nodes with no menu container is a `context_menu` surface, unless a landmark holds it. Menu
-  clicks and `select` try `AXPress`, then `AXShowMenu`, then `AXOpen`, and `select` closes a menu a failed try left open.
+- A web popup of `menuitem` nodes with no menu container is a `context_menu` surface, unless a landmark holds it. `click` stops at the first delivered action; only `select` goes on to `AXShowMenu` and `AXOpen`, and it closes a menu a failed try left open.
 - `click` never runs `AXOpen` on a member of a selectable collection: an element that reports `AXSelected`, or one below
   an element that reports `AXSelectedChildren`, `AXSelectedRows` or `AXSelectedCells`, such as a file icon. It selects
   the member. Use `double-click` to open it.
