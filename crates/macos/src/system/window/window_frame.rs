@@ -11,6 +11,7 @@ use serde_json::json;
 use crate::system::display_work_area;
 use crate::system::window::{
     window_frame_place::{FramePlace, refreshed, same_frame},
+    window_geometry_watch::GeometryAxis,
     window_ops,
     window_postcondition::TOLERANCE,
     window_report, window_resolve,
@@ -39,15 +40,16 @@ fn dispatch(
     deadline: Deadline,
 ) -> Result<OperationReport, AdapterError> {
     match window_ops::execute(win, op.clone(), deadline) {
-        Ok(Some(held)) => size_held_report(win, op, held),
+        Ok(Some(held)) => held_report(win, op, GeometryAxis::of(op), held),
         Ok(None) => OperationReport::from_window_dispatch(win, op, readback, Ok(())),
         Err(error) => OperationReport::from_window_dispatch(win, op, readback, Err(error)),
     }
 }
 
-fn size_held_report(
+fn held_report(
     win: &WindowInfo,
     op: &WindowOp,
+    axis: GeometryAxis,
     held: Rect,
 ) -> Result<OperationReport, AdapterError> {
     let mut report = OperationReport::from_window_dispatch(win, op, None, Ok(()))?;
@@ -55,12 +57,24 @@ fn size_held_report(
         Some(serde_json::Value::Object(map)) => map,
         _ => serde_json::Map::new(),
     };
-    details.insert("verification_scope".into(), json!("window_size"));
-    details.insert(
-        "observed_size".into(),
-        json!({ "width": held.width, "height": held.height }),
-    );
-    details.insert("size_held".into(), json!(true));
+    match axis {
+        GeometryAxis::Position => {
+            details.insert("verification_scope".into(), json!("window_position"));
+            details.insert(
+                "observed_position".into(),
+                json!({ "x": held.x, "y": held.y }),
+            );
+            details.insert("position_held".into(), json!(true));
+        }
+        GeometryAxis::Size => {
+            details.insert("verification_scope".into(), json!("window_size"));
+            details.insert(
+                "observed_size".into(),
+                json!({ "width": held.width, "height": held.height }),
+            );
+            details.insert("size_held".into(), json!(true));
+        }
+    }
     report.result.details = Some(serde_json::Value::Object(details));
     Ok(report)
 }
@@ -168,11 +182,11 @@ fn restore(
 fn finish_frame_restore(
     win: &WindowInfo,
     frame: Rect,
-    clamped: Option<Rect>,
+    clamped: Option<(GeometryAxis, Rect)>,
     forget: impl FnOnce() -> Result<(), AdapterError>,
 ) -> Result<OperationReport, AdapterError> {
-    if let Some(held) = clamped {
-        return size_held_report(win, &WindowOp::Restore, held);
+    if let Some((axis, held)) = clamped {
+        return held_report(win, &WindowOp::Restore, axis, held);
     }
     forget()?;
     let size = WindowOp::Resize {
@@ -206,7 +220,7 @@ fn set_frame(
     win: &WindowInfo,
     frame: Rect,
     deadline: Deadline,
-) -> Result<Option<Rect>, AdapterError> {
+) -> Result<Option<(GeometryAxis, Rect)>, AdapterError> {
     let place = WindowOp::Move {
         x: frame.x,
         y: frame.y,
@@ -215,12 +229,21 @@ fn set_frame(
         width: frame.width,
         height: frame.height,
     };
-    window_ops::execute(win, place, deadline)?;
-    window_ops::execute(win, size, deadline)
+    let placed = window_ops::execute(win, place, deadline)?;
+    let sized = window_ops::execute(win, size, deadline)?;
+    Ok(first_held(placed, sized))
+}
+
+/// What the system held short of a restore: the position if it stopped the
+/// move, otherwise the size if it stopped the resize.
+fn first_held(placed: Option<Rect>, sized: Option<Rect>) -> Option<(GeometryAxis, Rect)> {
+    placed
+        .map(|held| (GeometryAxis::Position, held))
+        .or_else(|| sized.map(|held| (GeometryAxis::Size, held)))
 }
 
 fn current_frame(win: &WindowInfo, deadline: Deadline) -> Result<Rect, AdapterError> {
-    let element = window_resolve::window_element_for_info(win, deadline)?;
+    let element = window_resolve::window_element_for_command(win, deadline)?;
     crate::tree::element_bounds::read_bounds_with_deadline(&element, deadline)?
         .ok_or_else(|| AdapterError::internal("window frame is unreadable"))
 }

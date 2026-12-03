@@ -29,53 +29,55 @@ symlink resolves to the file macOS records the grant against). Automation may re
 
 ## Platform behavior
 
-- Native AX element tokens identify individual controls, including twins. A stale
-  token never falls back to a look-alike search. Elements without a token follow
-  the uniqueness rule of the core skill.
-- `list-windows` also lists a floating or panel window an app raises above the
-  normal level, as accessory apps do with settings and panels, while it is on screen.
-- `menu` and `menubar` observations are application-owned and can omit `data.window`.
-  An app without an ordinary window may still expose process-owned surfaces.
-  Inspect `supported_surfaces` rather than assuming every surface exists.
-- `click` never runs `AXOpen` on a member of a selectable collection: an element that reports `AXSelected`, or one below an element that reports `AXSelectedChildren`, `AXSelectedRows` or `AXSelectedCells`, such as a file icon. It selects the member. Use `double-click` to open it.
-- `press --app` headless: `return` and `escape` run as accessibility actions on the focused element. Any other key needs a focused element in the
-  app (`ACTION_FAILED`, `details.check: process_focus`, `not_delivered` otherwise). A modifier shortcut never runs a menu item: `click` the item.
-- `agent-desktop press escape --app <app>` closes an open menu or popover with its
-  cancel action when no focused element takes Escape, and reads that it closed;
-  with `--window-id <id>` it closes the surface that window or the app shows. A
-  popover can appear a moment after the click that opens it: read it with
-  `snapshot --app <app> --surface popover`.
-- `list-surfaces` lists the sheets, alerts and popovers of every window, not only the focused one. A modal dialog and a system service panel, such as AirDrop from a share, are `alert` surfaces; there is no `dialog` kind.
-- Notifications read Notification Center. `list-notifications` refuses with `POLICY_DENIED` while Notification Center is closed because opening it takes focus, and works headless once the panel is open. `dismiss-notification`, `dismiss-all-notifications` and `notification-action` always require `--headed`; use `--headed` only when the user asks.
-- Headless menu-opening and dialog-opening actions can refuse before delivery.
-  A label ending in an ellipsis predicts a dialog; it does not prove one exists.
-  A click on a button inside a popover refuses with `kind: popover_command`: a
-  share item starts a service whose window takes the front. Stop on a headed-only
-  refusal rather than changing mode. Headless `restore` of a minimized window and headless `minimize` of the focused window refuse with `POLICY_DENIED`; the system raises or moves focus.
-- A file-name text field is not a file-system rename interface. Value-write
-  actions refuse it because a changed field could falsely imply a renamed file.
-- A tab button (`AXRadioButton`, subrole `AXTabButton`) is selected by press
-  rather than writing `AXValue` (which crashes Chromium); if a web tab ignores
-  that press, report it and use `click --headed` only when the user asked.
-- Chromium accessibility is enabled by the adapter when needed. A sparse or
-  incomplete read still needs another observation, not an assumption of absence.
-- A table cell carries its grid address in `native_id` (kind `grid_cell`, for
-  example `B7`), or its own identifier when it has one; the address finds it
-  either way.
-  Get one cell with `find --role cell --native-id B7 --root '<table ref>'`.
+- Native AX element tokens identify individual controls, including twins, and name the process that owns the element, so
+  a hosted control such as a permission password field works while its owner runs. A stale token never falls back to a
+  look-alike search; refs from older binaries keep the host check. Elements without a token follow the core skill's
+  uniqueness rule.
+- `list-windows` also lists a floating or panel window an app raises above the normal level, as accessory apps do with
+  settings and panels, while it is on screen.
+- `list-windows` also lists a window on another Space or in full screen. `snapshot` and ref actions reach it without
+  switching Spaces; `screenshot` returns `ACTION_FAILED` until its Space is active.
+- `move-window` and `resize-window` report a window the system holds short of the request as `delivered_unverified` with
+  `details.position_held` or `details.size_held`.
+- `menu` and `menubar` observations are application-owned and can omit `data.window`. An app without an ordinary window
+  may still expose process-owned surfaces. Inspect `supported_surfaces` rather than assuming every surface exists.
+- `click` never runs `AXOpen` on a member of a selectable collection: an element that reports `AXSelected`, or one below
+  an element that reports `AXSelectedChildren`, `AXSelectedRows` or `AXSelectedCells`, such as a file icon. It selects
+  the member. Use `double-click` to open it.
+- `press --app` headless: `return` and `escape` run as accessibility actions on the focused element. Any other key needs
+  a focused element in the app (`ACTION_FAILED`, `details.check: process_focus`, `not_delivered` otherwise). A modifier
+  shortcut never runs a menu item: `click` the item.
+- `agent-desktop press escape --app <app>` closes an open menu or popover with its cancel action when no focused element
+  takes Escape, and reads that it closed; with `--window-id <id>` it closes the surface that window or the app shows. A
+  popover can appear a moment after the click that opens it: read it with `snapshot --app <app> --surface popover`.
+- `list-surfaces` lists the sheets, alerts and popovers of every window, not only the focused one. A modal dialog and a
+  system service panel, such as AirDrop from a share, are `alert` surfaces; there is no `dialog` kind.
+- Notifications read Notification Center. `list-notifications` refuses with `POLICY_DENIED` while Notification Center is
+  closed because opening it takes focus, and works headless once the panel is open. `dismiss-notification`,
+  `dismiss-all-notifications` and `notification-action` always require `--headed`; use `--headed` only when the user
+  asks.
+- Headless menu-opening and dialog-opening actions can refuse before delivery. A label ending in an ellipsis predicts a
+  dialog; it does not prove one exists. A click on a button inside a popover refuses with `kind: popover_command`: a
+  share item starts a service whose window takes the front. Stop on a headed-only refusal rather than changing mode.
+  Headless `restore` of a minimized window and headless `minimize` of the focused window refuse with `POLICY_DENIED`;
+  the system raises or moves focus.
+- A file-name text field is not a file-system rename interface. Value-write actions refuse it because a changed field
+  could falsely imply a renamed file.
+- A tab button (`AXRadioButton`, subrole `AXTabButton`) is selected by press rather than writing `AXValue` (which
+  crashes Chromium); if a web tab ignores that press, report it and use `click --headed` only when the user asked.
+- Chromium accessibility is enabled by the adapter when needed. A sparse or incomplete read still needs another
+  observation, not an assumption of absence.
+- A table cell carries its grid address in `native_id` (kind `grid_cell`, for example `B7`), or its own identifier when
+  it has one; the address finds it either way. Get one cell with `find --role cell --native-id B7 --root '<table ref>'`.
   A cell that spans several rows or columns has no address.
-- `set-value` and `clear` on a table cell that lists `SetValue` write its value
-  directly when the cell takes one. Any other cell is written through its own
-  editor and committed with Return, without activating the app. Text and
-  Return go only to that editor. An application that moves a value into an editor of
-  its own, as a spreadsheet does with a formula that starts with `=`, leaves it typed
-  and open, and the write fails as `delivered_unverified`: commit it with
-  `press return --app <app>`. The cell is read after the commit: a cell that still
-  shows nothing fails as `ACTION_FAILED` with `delivered_unverified`, and one that
-  shows another value stays `delivered_unverified`. An application that gives its
-  cell editor no keyboard input from a press always takes that failure; type there
-  with `--headed` only if the user explicitly asked for that. The write also commits
-  an edit that is open in another cell.
+- `set-value` and `clear` on a table cell that lists `SetValue` write its value directly when the cell takes one. Any
+  other cell is written through its own editor and committed with Return, without activating the app. Text and Return go
+  only to that editor. An application that moves a value into an editor of its own, as a spreadsheet does with a formula
+  that starts with `=`, leaves it typed and open, and the write fails as `delivered_unverified`: commit it with
+  `press return --app <app>`. The cell is read after the commit: a cell that still shows nothing fails as
+  `ACTION_FAILED` with `delivered_unverified`, and one that shows another value stays `delivered_unverified`. An
+  application that gives its cell editor no keyboard input from a press always takes that failure; type there with
+  `--headed` only if the user explicitly asked for that. The write also commits an edit that is open in another cell.
 - AX success alone does not prove an application effect. Verify the result independently, especially after a menu action or value write. `expand` on an `AXComboBox` that offers neither `AXExpand` nor a settable `AXExpanded` tries `AXShowMenu`, then `AXPress`, and reads the expanded state after each; a pop-up or menu button opens through its menu child. A click that `AXOpen`s a file in a sheet is `delivered_verified` once the owning window no longer lists the sheet. A headless scroll that sets the bar value is verified only when the content moved (`scroll_content_unmoved` otherwise). A disabled target in a background app fails after 1 second with `target_disabled_app_inactive`: report it, and use `--headed` only when the user asked.
 
 ## Troubleshooting

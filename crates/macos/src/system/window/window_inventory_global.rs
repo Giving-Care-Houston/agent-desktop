@@ -58,10 +58,7 @@ fn capture_global_once(
         },
         |pid| crate::system::window::window_ax_state::read_frontmost_until(pid, deadline),
     )?;
-    crate::system::window::window_ax_state::label_accessibility(&mut windows, |pid| {
-        let probe_deadline = deadline.capped(std::time::Duration::from_millis(50));
-        crate::system::window::window_ax_state::accessible_window_ids_until(pid, probe_deadline)
-    });
+    crate::system::window::window_ax_state::label_accessibility_until(&mut windows, deadline);
     narrow_to_real_global_windows(&mut windows);
     Ok(windows)
 }

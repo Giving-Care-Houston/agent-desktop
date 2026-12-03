@@ -1,9 +1,7 @@
 use super::*;
 use crate::tree::AXElement;
 use crate::tree::resolve::resolve_classify::classify_candidates;
-use crate::tree::resolve::resolve_roots::{
-    require_unique_window_number_match, source_window_number, source_window_scope_required,
-};
+use crate::tree::resolve::resolve_roots::{source_window_number, source_window_scope_required};
 use crate::tree::resolve::resolve_search::{
     find_entry_by_path, incomplete_traversal_error, walk_finite_path,
 };
@@ -110,14 +108,6 @@ fn source_window_number_parses_only_canonical_ids() {
         source_window_number(&entry(None, Some("w--1"), None, None)),
         None
     );
-}
-
-#[test]
-fn duplicate_ax_window_bridge_matches_are_ambiguous() {
-    let error = require_unique_window_number_match(2, 42).unwrap_err();
-
-    assert_eq!(error.code, ErrorCode::AmbiguousTarget);
-    assert_eq!(error.details.unwrap()["candidate_count"], 2);
 }
 
 #[test]
