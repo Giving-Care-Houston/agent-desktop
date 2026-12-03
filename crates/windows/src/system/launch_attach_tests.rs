@@ -1,11 +1,17 @@
 use super::*;
 
 #[test]
-fn no_instance_spawns_one_instance_attaches_and_several_are_ambiguous() {
-    assert_eq!(attach_plan(0), AttachPlan::Spawn);
-    assert_eq!(attach_plan(1), AttachPlan::Attach);
-    assert_eq!(attach_plan(2), AttachPlan::Ambiguous);
-    assert_eq!(attach_plan(5), AttachPlan::Ambiguous);
+fn every_window_ownership_pattern_of_four_instances_has_one_plan() {
+    for bits in 0..16u32 {
+        let owns: Vec<bool> = (0..4).map(|bit| bits & (1 << bit) != 0).collect();
+        let windowed = owns.iter().filter(|owns| **owns).count();
+        let expected = match windowed {
+            0 => AttachPlan::Spawn,
+            1 => AttachPlan::Attach(owns.iter().position(|owns| *owns).unwrap_or(0)),
+            _ => AttachPlan::Ambiguous,
+        };
+        assert_eq!(attach_plan(&owns), expected, "{owns:?}");
+    }
 }
 
 fn attached() -> LaunchFacts {
