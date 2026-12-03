@@ -50,14 +50,15 @@ PowerShell appends a line ending to piped text, so `--stdin` keeps it; use `cmd 
 - A virtualized list builds only the rows near the screen. `agent-desktop select @list "<name>"` reaches a far row by name when the list exposes the item container pattern. A ref to a row that scrolled out of the built set answers `STALE_REF`; select it by name again.
 - `set-value` and `clear` on a native Edit or RichEdit control replace the text as an edit (select all, then `EM_REPLACESEL`), so the app sees a change and asks to save on close. The step is `Win32.EM_REPLACESEL`. No focus moves.
 - A field whose text is longer than 2048 characters cannot be read: `get` returns `ACTION_FAILED` with `details.kind: "value_exceeds_read_limit"` and the length. Do not retry it. `clear`, `set-value`, `focus` and `click` on its ref still work.
-- `agent-desktop launch` takes an absolute path, a bare name in System32 or the Windows directory, a name under the
+- `agent-desktop launch` takes an absolute path, a bare name in System32 or the Windows directory, a name registered under the
   `App Paths` registry key (`chrome`), or a packaged app's id from `Get-StartApps` (`<family>!<app>`, or
   `shell:AppsFolder\<id>`); not a display name or PATH search. Helpers of one program count as one instance. An instance
   with no window (a tray app) cannot be attached to, so the launch starts the program again. Without `--activate` the
-  process starts with a show-window hint that asks for no activation, and a packaged app, which the activation manager
-  always raises, is put back the same way. A window that takes the foreground or the top of the window order is sent back
-  below the window that had it, and the result reports `focus_returned: true`, or `false` with a suggestion. A window you
-  switched to is never touched.
+  process starts with a show-window hint that asks for no activation, and a packaged app is attached to the one running
+  instance that shows a window; it goes to the activation manager, which always raises it, only when it has no window,
+  carries arguments, or asks to activate, and the guard puts the user's window back the same way. A window that takes the
+  foreground or the top of the window order is sent back below the window that had it, and the result reports
+  `focus_returned: true`, or `false` with a suggestion. A window you switched to is never touched.
 - Chromium/Electron trees can be thin while accessibility settles. Finish a bounded observation before concluding content is absent.
 - An open application menu is the `menu` surface; there is no `menubar` surface. An owned popup window of the app (a ribbon
   drop-down) is a `popover`: `list-surfaces` lists it, `snapshot --surface popover` reads it. When several popovers are open,

@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use super::*;
 
 #[test]
@@ -134,6 +136,8 @@ fn no_attach() -> LaunchOptions {
 
 #[test]
 fn a_running_packaged_app_refuses_a_launch_that_required_a_fresh_instance() {
+    use super::super::launch_attach::refuse_if_running;
+
     let error = refuse_if_running("Pkg_1234567890abc!App", &[ProcessId::new(7)])
         .expect_err("running instance refuses");
     assert_eq!(error.code, ErrorCode::ActionFailed);
@@ -146,8 +150,8 @@ fn a_running_packaged_app_refuses_a_launch_that_required_a_fresh_instance() {
 
 #[test]
 fn a_process_table_read_failure_fails_closed_instead_of_activating() {
-    let mut activated = false;
-    let error = activate_when_permitted(
+    let mut listed = false;
+    let error = start_decision(
         "Pkg_1234567890abc!App",
         &no_attach(),
         |_| {
@@ -155,17 +159,17 @@ fn a_process_table_read_failure_fails_closed_instead_of_activating() {
                 "The process table could not be read",
             ))
         },
-        |_, _| {
-            activated = true;
-            Ok(ProcessId::new(9))
+        || {
+            listed = true;
+            None
         },
     )
     .expect_err("a launch that may not attach refuses when the table is unreadable");
 
     assert_eq!(error.code, ErrorCode::Internal);
     assert!(
-        !activated,
-        "activation must not run after a failed table read"
+        !listed,
+        "the window list is not read after a failed table read"
     );
     assert_eq!(
         before_launch(error).disposition,
@@ -175,25 +179,83 @@ fn a_process_table_read_failure_fails_closed_instead_of_activating() {
 }
 
 #[test]
-fn a_launch_that_may_attach_never_reads_the_table() {
-    let mut launch = options();
-    launch.attach_if_running = true;
-    let mut read = false;
-    let pid = activate_when_permitted(
+fn a_process_table_read_failure_fails_closed_when_an_attach_was_allowed() {
+    let error = start_decision(
         "Pkg_1234567890abc!App",
-        &launch,
+        &options(),
         |_| {
-            read = true;
             Err(AdapterError::internal(
                 "The process table could not be read",
             ))
         },
-        |_, _| Ok(ProcessId::new(11)),
+        || None,
     )
-    .expect("a launch that may attach activates");
+    .expect_err("the launch cannot decide without the table");
 
-    assert_eq!(pid, ProcessId::new(11));
-    assert!(!read, "an attach-allowed launch never needs the table");
+    assert_eq!(error.code, ErrorCode::Internal);
+}
+
+#[test]
+fn a_launch_the_activation_manager_must_serve_never_reads_the_table() {
+    let mut asks_to_activate = options();
+    asks_to_activate.activate = true;
+    let mut carries_arguments = options();
+    carries_arguments.args = vec!["--flag".to_string()];
+    for launch in [asks_to_activate, carries_arguments] {
+        let mut read = false;
+        let start = start_decision(
+            "Pkg_1234567890abc!App",
+            &launch,
+            |_| {
+                read = true;
+                Ok(vec![ProcessId::new(7)])
+            },
+            || None,
+        )
+        .expect("the activation manager serves the launch");
+
+        assert_eq!(start, Start::Activate);
+        assert!(!read, "only a bare attach needs the process table");
+    }
+}
+
+#[test]
+fn a_running_instance_that_shows_a_window_is_attached_without_activation() {
+    let start = start_decision(
+        "Pkg_1234567890abc!App",
+        &options(),
+        |_| Ok(vec![ProcessId::new(7)]),
+        || Some([7].into_iter().collect()),
+    )
+    .expect("one windowed instance is attached to");
+
+    assert_eq!(start, Start::Attach(ProcessId::new(7)));
+}
+
+#[test]
+fn a_running_instance_with_no_window_is_activated_so_it_can_show_one() {
+    let start = start_decision(
+        "Pkg_1234567890abc!App",
+        &options(),
+        |_| Ok(vec![ProcessId::new(7)]),
+        || Some(HashSet::new()),
+    )
+    .expect("an instance without a window cannot be attached to");
+
+    assert_eq!(start, Start::Activate);
+}
+
+#[test]
+fn several_running_instances_that_show_windows_are_ambiguous() {
+    let error = start_decision(
+        "Pkg_1234567890abc!App",
+        &options(),
+        |_| Ok(vec![ProcessId::new(7), ProcessId::new(8)]),
+        || Some([7, 8].into_iter().collect()),
+    )
+    .expect_err("a bare attach has to choose one instance");
+
+    assert_eq!(error.code, ErrorCode::AmbiguousTarget);
 }
 
 #[test]

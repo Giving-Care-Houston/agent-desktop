@@ -6,12 +6,15 @@
 //! the top: a window that did not exist before the command and that the target
 //! owns, or a window of the target process. Every other window is the user's:
 //! one the user switched to, and one the user opened during the command. The
-//! machine never touches those. Only a switch to a window that existed before
-//! ends the watch for good: a new window nobody owns yet may still turn out to
-//! be the target's (its owner is learned when a launch returns, or when a helper
-//! is listed), so the watch keeps looking at it and gives back only once it is
-//! owned. Whether a new window is the target's is the
-//! owner's answer; the machine decides only from it and from window ids.
+//! machine never touches those. Only a switch to a window the target cannot own
+//! ends the watch for good, and the owner has three answers, not two. A window
+//! it owns is an intruder. A window that is not the target's ends the watch.
+//! A window that may still turn out to be the target's does neither: a launch
+//! names its program first and the process it acted on only when it returns,
+//! and raising a window that instance already had is what such a launch does,
+//! so the watch keeps looking at it and gives back only once the owner settles.
+//! Whether a window is the target's is the owner's answer; the machine decides
+//! only from it and from window ids.
 
 use super::front_guard_state::FrontGuardState;
 use super::front_view::FrontView;
@@ -38,9 +41,20 @@ enum Verdict {
     Intruder(FrontWindow),
 }
 
-/// Says whether a window is the command target's, given whether it is new:
+/// What a window is to the command target.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Ownership {
+    Ours,
+    NotOurs,
+    /// A launch has not yet named the process it acted on, so a window that
+    /// existed before the command may still turn out to be its running
+    /// instance.
+    Unattributed,
+}
+
+/// Says what a window is to the command target, given whether it is new:
 /// absent from the view read before the command.
-pub(crate) type Owner = Box<dyn Fn(&FrontWindow, bool) -> bool + Send>;
+pub(crate) type Owner = Box<dyn Fn(&FrontWindow, bool) -> Ownership + Send>;
 
 pub(crate) struct FrontGuardMachine {
     prior: FrontView,
@@ -163,7 +177,7 @@ impl FrontGuardMachine {
         if !now.windows.is_empty() && !now.has_window(&prior_focus.id) {
             return Verdict::Yielded;
         }
-        let ours = |window: &FrontWindow| (self.owner)(window, !self.prior.has_window(&window.id));
+        let owner = |window: &FrontWindow| (self.owner)(window, !self.prior.has_window(&window.id));
         let displaced = |window: &&FrontWindow| {
             window.id != prior_focus.id
                 && self
@@ -171,14 +185,16 @@ impl FrontGuardMachine {
                     .top
                     .as_ref()
                     .is_none_or(|top| top.id != window.id)
-                && ours(window)
+                && owner(window) == Ownership::Ours
         };
         let intruder = [now.focused.as_ref(), now.top.as_ref()]
             .into_iter()
             .flatten()
             .find(displaced);
         let user_moved_focus = now.focused.as_ref().is_some_and(|focused| {
-            focused.id != prior_focus.id && self.prior.has_window(&focused.id) && !ours(focused)
+            focused.id != prior_focus.id
+                && self.prior.has_window(&focused.id)
+                && owner(focused) == Ownership::NotOurs
         });
         match intruder {
             Some(_) if user_moved_focus => Verdict::Yielded,

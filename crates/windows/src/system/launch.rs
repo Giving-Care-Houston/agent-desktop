@@ -19,7 +19,6 @@ use super::launch_path::{
 #[cfg(target_os = "windows")]
 use super::launch_path::{to_wide, to_wide_str};
 use super::process_identity;
-use super::process_table::ProcessRow;
 #[cfg(target_os = "windows")]
 use super::runtime::hresult::win32_last_error;
 
@@ -355,10 +354,10 @@ fn environment_block(overrides: &BTreeMap<String, String>) -> Result<Vec<u16>, A
     super::launch_path::environment_block(overrides)
 }
 
-fn ambiguous_apps(matches: &[ProcessRow]) -> AdapterError {
+fn ambiguous_apps(pids: &[ProcessId]) -> AdapterError {
     AdapterError::ambiguous_process_target(
         "More than one application instance matches the launch target",
-        &matches.iter().map(|row| row.pid).collect::<Vec<_>>(),
+        pids,
     )
 }
 

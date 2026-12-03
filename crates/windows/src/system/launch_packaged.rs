@@ -11,7 +11,8 @@ use agent_desktop_core::{
 
 use super::super::process_identity::ProcessIdentity;
 use super::super::process_table::{ProcessRow, process_snapshot};
-use super::launch_watch::{Target, observe_window};
+use super::launch_attach::{Start, start_decision};
+use super::launch_watch::{Sighting, Target, observe_window, windowed_pids};
 use super::{after_launch, before_launch, spawned_result};
 
 #[cfg(target_os = "windows")]
@@ -100,15 +101,57 @@ pub(super) fn launch_packaged(
 ) -> Result<LaunchResult, AdapterError> {
     deadline.ensure_remaining().map_err(before_launch)?;
     let begun_ms = unix_now_ms();
-    let pid =
-        activate_when_permitted(id, options, running_pids, activate).map_err(before_launch)?;
+    let arguments = activation_arguments(options).map_err(before_launch)?;
+    let start = start_decision(id, options, running_pids, || windowed_pids(deadline))
+        .map_err(before_launch)?;
+    let pid = match start {
+        Start::Attach(pid) => pid,
+        Start::Activate => activate(id, arguments.as_deref()).map_err(before_launch)?,
+    };
+    let Observed {
+        token,
+        started_ms,
+        sighting,
+    } = observe_instance(pid, options, deadline)?;
+    drop(lease);
+    if matches!(start, Start::Attach(_)) {
+        let window = sighting.seen.map(|seen| seen.window);
+        return Ok(super::launch_result(super::Reported {
+            id,
+            pid,
+            process_instance: token,
+            window,
+            arrival: LaunchArrival::Attached,
+            suggestion: None,
+        }));
+    }
+    let mut result = spawned_result(id, pid, token, sighting);
+    if started_ms < begun_ms && result.window.is_some() {
+        result.disposition = LaunchArrival::Forwarded.facts().disposition();
+    }
+    Ok(result)
+}
+
+struct Observed {
+    token: String,
+    started_ms: u64,
+    sighting: Sighting,
+}
+
+/// Reads the exact instance token of the process the launch acts on and
+/// watches for the window it owns.
+fn observe_instance(
+    pid: ProcessId,
+    options: &LaunchOptions,
+    deadline: Deadline,
+) -> Result<Observed, AdapterError> {
     let identity = ProcessIdentity::capture(pid)
         .map_err(after_launch)?
         .ok_or_else(|| {
             after_launch(
                 AdapterError::new(
                     ErrorCode::AppUnresponsive,
-                    "Activated process has no exact process instance token",
+                    "The launch target has no exact process instance token",
                 )
                 .with_details(serde_json::json!({ "pid": pid, "complete": false })),
             )
@@ -121,32 +164,11 @@ pub(super) fn launch_packaged(
         resident: None,
     };
     let sighting = observe_window(&target, options, deadline)?;
-    drop(lease);
-    let mut result = spawned_result(id, pid, token, sighting);
-    if identity.started_unix_ms() < begun_ms && result.window.is_some() {
-        result.disposition = LaunchArrival::Forwarded.facts().disposition();
-    }
-    Ok(result)
-}
-
-/// Starts the packaged application after the checks the activation manager
-/// cannot make for itself.
-///
-/// A launch without `--attach` refuses while an instance of the id runs, and a
-/// process table that cannot be read fails that check closed instead of leaving
-/// an empty table behind: the same answer the classic launch gives when its own
-/// table read fails, and never an activation it cannot justify.
-fn activate_when_permitted(
-    id: &str,
-    options: &LaunchOptions,
-    running: impl FnOnce(&str) -> Result<Vec<ProcessId>, AdapterError>,
-    activate: impl FnOnce(&str, Option<&str>) -> Result<ProcessId, AdapterError>,
-) -> Result<ProcessId, AdapterError> {
-    let arguments = activation_arguments(options)?;
-    if !options.attach_if_running {
-        refuse_if_running(id, &running(id)?)?;
-    }
-    activate(id, arguments.as_deref())
+    Ok(Observed {
+        token,
+        started_ms: identity.started_unix_ms(),
+        sighting,
+    })
 }
 
 /// The argument string a packaged activation carries, or `INVALID_ARGS` for
@@ -170,20 +192,12 @@ fn activation_arguments(options: &LaunchOptions) -> Result<Option<String>, Adapt
     Ok(Some(quoted.join(" ")))
 }
 
-fn refuse_if_running(id: &str, running: &[ProcessId]) -> Result<(), AdapterError> {
-    if running.is_empty() {
-        Ok(())
-    } else {
-        Err(agent_desktop_core::launch_already_running(id, running))
-    }
-}
-
 /// The pids whose application user model id is `id`, from a complete table
 /// read.
 ///
-/// The read is part of the result: a launch that may not attach has to see the
-/// instances it refuses, so a table that cannot be read is an error instead of
-/// an empty answer that activates anyway.
+/// The read is part of the result: a launch has to see the instances it
+/// refuses, or the one it attaches to, so a table that cannot be read is an
+/// error instead of an empty answer that activates anyway.
 fn running_pids(id: &str) -> Result<Vec<ProcessId>, AdapterError> {
     running_pids_with(id, process_snapshot)
 }
@@ -250,9 +264,10 @@ unsafe fn activation_vtable(instance: *mut c_void) -> *const ActivationManagerVt
 /// Activates the packaged application and returns the pid it started.
 ///
 /// The activation manager has no flag that starts a packaged application
-/// without raising it, so this always takes the foreground. A launch that did
-/// not ask to activate runs under the front guard, which puts the user's
-/// window back.
+/// without raising it, so this always takes the foreground. It is reached only
+/// when the launch asked for activation, carries arguments, or found no
+/// windowed instance to attach to. A launch that did not ask to activate runs
+/// under the front guard, which puts the user's window back.
 #[cfg(target_os = "windows")]
 fn activate(id: &str, arguments: Option<&str>) -> Result<ProcessId, AdapterError> {
     use windows::Win32::System::Com::{
