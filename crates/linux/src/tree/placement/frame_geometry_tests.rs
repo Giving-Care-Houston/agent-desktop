@@ -170,3 +170,76 @@ fn drifted_window_origin_reaches_only_inside_the_client_with_a_self_hit() {
     assert_eq!(recorded.window_origin, (66, 104));
     assert!(recorded.screen_only);
 }
+
+fn size(width: i32, height: i32) -> Extents {
+    Extents {
+        x: 0,
+        y: 0,
+        width,
+        height,
+    }
+}
+
+#[test]
+fn a_window_drawn_at_a_whole_factor_has_that_scale_for_every_size_and_shadow() {
+    for scale in 1..=4 {
+        for logical in [(80, 60), (411, 490), (1000, 700)] {
+            for edge in [0, 12, 40] {
+                let shadow = (edge, edge, edge, edge);
+                let client = size(logical.0 * scale + 2 * edge, logical.1 * scale + 2 * edge);
+                assert_eq!(
+                    frame_scale(size(logical.0, logical.1), client, shadow),
+                    scale,
+                    "{logical:?} at {scale} with a shadow of {edge}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_ratio_that_is_not_a_whole_factor_is_no_evidence_of_a_scale() {
+    let frame = size(400, 300);
+    for (width, height) in [
+        (600, 450),
+        (1000, 750),
+        (800, 450),
+        (400, 600),
+        (1700, 1275),
+    ] {
+        assert_eq!(
+            frame_scale(frame, size(width, height), (0, 0, 0, 0)),
+            1,
+            "{width}x{height}"
+        );
+    }
+}
+
+#[test]
+fn an_unsized_frame_or_client_is_no_evidence_of_a_scale() {
+    assert_eq!(frame_scale(size(0, 0), size(800, 600), (0, 0, 0, 0)), 1);
+    assert_eq!(frame_scale(size(400, 300), size(0, 0), (0, 0, 0, 0)), 1);
+    assert_eq!(frame_scale(size(-4, 300), size(800, 600), (0, 0, 0, 0)), 1);
+}
+
+#[test]
+fn scaling_by_one_changes_nothing_and_scaling_round_trips_a_point() {
+    let rect = Extents {
+        x: -5,
+        y: 7,
+        width: 30,
+        height: 20,
+    };
+    assert_eq!(scaled(rect, 1), Some(rect));
+    for scale in 1..=4 {
+        for point in [(0, 0), (1, 1), (-3, 9), (151, 95)] {
+            let physical = (point.0 * scale, point.1 * scale);
+            assert_eq!(unscaled_point(physical, scale), point);
+        }
+    }
+    let huge = Extents {
+        x: i32::MAX,
+        ..rect
+    };
+    assert_eq!(scaled(huge, 2), None);
+}

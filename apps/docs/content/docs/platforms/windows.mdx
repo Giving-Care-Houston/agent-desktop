@@ -49,7 +49,7 @@ Headless ref actions never move the user's foreground. The client turns off `Aut
 - Helper processes of one program count as a single running instance for `launch`. A running instance that shows no window, such as an app in the tray, cannot be attached to, so `launch` starts the program again and a single-instance app shows its window.
 - For a running app, pass the name `list-apps` prints to `--app`, such as `notepad.exe`.
 - Window ids are `w-` followed by the window handle. A hosted (UWP) app is reported through its `ApplicationFrameHost` frame.
-- A window behind another window is drivable. A minimized one is not: every element reports `offscreen`. Headless `restore` of a minimized window fails with `POLICY_DENIED` and nothing is sent, because some applications activate themselves when restored, whatever show command is used; `restore --headed` un-minimizes it and may take the user's foreground. Restoring a maximized window stays headless.
+- A window behind another window is drivable. A minimized one is not: a snapshot marks every element `offscreen`. Headless `restore` of a minimized window fails with `POLICY_DENIED` and nothing is sent, because some applications activate themselves when restored, whatever show command is used; `restore --headed` un-minimizes it and may take the user's foreground. Restoring a maximized window stays headless.
 
 ## Surfaces
 

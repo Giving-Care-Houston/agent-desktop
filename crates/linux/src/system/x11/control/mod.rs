@@ -40,6 +40,26 @@ pub(crate) fn toplevels_of(pid: u32, deadline: Deadline) -> ControlRead<Vec<Topl
     route(deadline, move |display| read_toplevels(&display, pid))
 }
 
+/// Whether the X11 display of the session is an Xwayland, which names the
+/// extension only an Xwayland serves. A read that does not answer is not a
+/// proof, so the display is then taken for a plain X11 one.
+pub(crate) fn is_xwayland(deadline: Deadline) -> bool {
+    route(deadline, |display| read_xwayland(&display)).ready() == Some(true)
+}
+
+fn read_xwayland(display: &str) -> ControlRead<bool> {
+    let Some((connection, _)) = open(display) else {
+        return ControlRead::Unavailable;
+    };
+    connection
+        .query_extension(b"XWAYLAND")
+        .ok()
+        .and_then(|cookie| cookie.reply().ok())
+        .map_or(ControlRead::Unavailable, |reply| {
+            ControlRead::Ready(reply.present)
+        })
+}
+
 /// Asks the window manager to close one window.
 pub(crate) fn request_close(
     window: u32,
