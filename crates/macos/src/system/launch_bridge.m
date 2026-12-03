@@ -84,12 +84,6 @@ static BOOL isStringArray(id value) {
     return YES;
 }
 
-static BOOL isLocalizedName(NSString *candidate, NSString *requested) {
-    return [candidate isKindOfClass:[NSString class]] && candidate.length > 0 &&
-        [candidate compare:requested
-                   options:NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch] == NSOrderedSame;
-}
-
 static BOOL bundleIsShownAs(NSBundle *bundle, NSString *requested) {
     NSString *tablePath = [bundle pathForResource:@"InfoPlist" ofType:@"loctable"];
     NSDictionary *table = tablePath == nil ? nil : [NSDictionary dictionaryWithContentsOfFile:tablePath];
@@ -109,7 +103,11 @@ static BOOL bundleIsShownAs(NSBundle *bundle, NSString *requested) {
             continue;
         }
         for (NSString *key in @[@"CFBundleDisplayName", @"CFBundleName"]) {
-            if (isLocalizedName(strings[key], requested)) {
+            NSString *shown = strings[key];
+            if ([shown isKindOfClass:[NSString class]] && shown.length > 0 &&
+                [shown compare:requested
+                       options:NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch] ==
+                    NSOrderedSame) {
                 return YES;
             }
         }
@@ -118,35 +116,34 @@ static BOOL bundleIsShownAs(NSBundle *bundle, NSString *requested) {
 }
 
 /// The application the user knows by `requested` in their own language, such as
-/// `Calculadora` for `Calculator.app`. `fullPathForApplication:` knows only the
-/// bundle file name, and a command-line process gets no localized display names
-/// from AppKit, so the translated names are read from each bundle's `InfoPlist`. Two applications that share the name resolve to nothing.
+/// `Calculadora` for `Calculator.app`: `fullPathForApplication:` knows only the
+/// bundle file name, so translated names are read from each bundle's `InfoPlist`.
+/// Two distinct bundles that share the name resolve to nothing; a symlink to the same bundle resolves to it.
 static NSString *applicationPathForDisplayName(NSString *requested) {
     NSFileManager *files = [NSFileManager defaultManager];
     NSString *found = nil;
-    NSArray<NSString *> *directories = @[
-        [NSHomeDirectory() stringByAppendingPathComponent:@"Applications"],
-        @"/Applications",
-        @"/Applications/Utilities",
-        @"/System/Applications",
-        @"/System/Applications/Utilities",
-    ];
-    for (NSString *directory in directories) {
-        NSArray<NSString *> *entries = [[files contentsOfDirectoryAtPath:directory error:nil]
-            sortedArrayUsingSelector:@selector(compare:)];
-        for (NSString *entry in entries) {
-            if ([entry.pathExtension caseInsensitiveCompare:@"app"] != NSOrderedSame) {
-                continue;
+    for (NSString *directory in @[
+             [NSHomeDirectory() stringByAppendingPathComponent:@"Applications"],
+             @"/Applications", @"/Applications/Utilities", @"/System/Applications",
+             @"/System/Applications/Utilities",
+         ]) {
+        for (NSString *entry in [[files contentsOfDirectoryAtPath:directory error:nil]
+                 sortedArrayUsingSelector:@selector(compare:)]) {
+            @autoreleasepool {
+                if ([entry.pathExtension caseInsensitiveCompare:@"app"] != NSOrderedSame) {
+                    continue;
+                }
+                NSString *path = [directory stringByAppendingPathComponent:entry];
+                NSBundle *bundle = [NSBundle bundleWithPath:path];
+                if (bundle == nil || !bundleIsShownAs(bundle, requested)) {
+                    continue;
+                }
+                NSString *resolved = bundle.bundleURL.URLByResolvingSymlinksInPath.path ?: path;
+                if (found != nil && ![found isEqualToString:resolved]) {
+                    return nil;
+                }
+                found = resolved;
             }
-            NSString *path = [directory stringByAppendingPathComponent:entry];
-            NSBundle *bundle = [NSBundle bundleWithPath:path];
-            if (bundle == nil || !bundleIsShownAs(bundle, requested)) {
-                continue;
-            }
-            if (found != nil && ![found isEqualToString:path]) {
-                return nil;
-            }
-            found = path;
         }
     }
     return found;
@@ -221,6 +218,16 @@ bool agent_desktop_open_application(
         if (url == nil) {
             completeError(holder, @"Application bundle was not found", 1, 0);
             return true;
+        }
+        NSString *resolvedId = [NSBundle bundleWithURL:url].bundleIdentifier;
+        if ([request[@"require_fresh"] boolValue] && resolvedId.length > 0) {
+            for (NSRunningApplication *app in
+                 [NSRunningApplication runningApplicationsWithBundleIdentifier:resolvedId]) {
+                if (!app.terminated) {
+                    completeError(holder, @"Application bundle is already running", 5, 0);
+                    return true;
+                }
+            }
         }
         NSWorkspaceOpenConfiguration *configuration =
             [NSWorkspaceOpenConfiguration configuration];

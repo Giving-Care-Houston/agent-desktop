@@ -168,21 +168,12 @@ fn every_combination_of_inputs_never_attaches_with_process_inputs_it_cannot_deli
                             if plain { &["--flag"] } else { &[] },
                         );
                         let planned = plan(running, &launch, &classified);
-                        let reaches_running_process = running == 1
-                            && attach
-                            && !matches!(planned, LaunchPlan::RefuseProcessInputs);
-                        let sends_inputs_to_running = reaches_running_process
-                            && (plain || env)
-                            && matches!(
-                                planned,
-                                LaunchPlan::Attach | LaunchPlan::Activate | LaunchPlan::Forward
-                            );
-                        assert!(
-                            !sends_inputs_to_running,
-                            "running={running} attach={attach} activate={activate} documents={documents} plain={plain} env={env} planned={planned:?}"
-                        );
                         if running == 1 && attach && (plain || env) {
-                            assert_eq!(planned, LaunchPlan::RefuseProcessInputs);
+                            assert_eq!(
+                                planned,
+                                LaunchPlan::RefuseProcessInputs,
+                                "running={running} attach={attach} activate={activate} documents={documents} plain={plain} env={env}"
+                            );
                         }
                     }
                 }

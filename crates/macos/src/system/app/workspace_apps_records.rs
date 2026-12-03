@@ -120,30 +120,27 @@ pub(crate) fn require_complete(skipped: &[Value]) -> Result<(), AdapterError> {
     ))
 }
 
-/// Completeness for a lookup of one app. A skipped record whose reported
-/// identity matches none of the lookup's name, bundle ID or executable cannot be
-/// the app, so it does not leave the lookup in doubt. A record with no identity
-/// could be any app and still does. A bundle pin is compared only when the record
-/// has a bundle id; without one the name and executable decide.
+/// Completeness for a lookup of one app. A skipped record the query would never
+/// admit cannot be the app it names, so it does not leave the lookup in doubt. A
+/// record with no identity could be any app and still does. A bundle pin is
+/// compared only when the record has a bundle id; without one the name and
+/// executable decide.
 pub(crate) fn require_complete_for(
     skipped: &[Value],
     query: AppInventoryQuery<'_>,
 ) -> Result<(), AdapterError> {
-    let (identifier, pin) = match query {
-        AppInventoryQuery::All => return require_complete(skipped),
-        AppInventoryQuery::NameOrAlias(name) => (name, None),
-        AppInventoryQuery::Exact { name, bundle_id } => (name, bundle_id),
-    };
-    if skipped
-        .iter()
-        .any(|record| could_be_wanted(record, identifier, pin))
-    {
+    if skipped.iter().any(|record| could_be_wanted(record, query)) {
         return require_complete(skipped);
     }
     Ok(())
 }
 
-fn could_be_wanted(record: &Value, identifier: &str, pin: Option<&str>) -> bool {
+fn could_be_wanted(record: &Value, query: AppInventoryQuery<'_>) -> bool {
+    let (identifier, pin) = match query {
+        AppInventoryQuery::All => return true,
+        AppInventoryQuery::NameOrAlias(name) => (name, None),
+        AppInventoryQuery::Exact { name, bundle_id } => (name, bundle_id),
+    };
     let field = |key: &str| record[key].as_str().filter(|text| !text.is_empty());
     let (name, bundle, executable) = (field("name"), field("bundle_id"), field("executable"));
     if name.is_none() && bundle.is_none() && executable.is_none() {
@@ -152,7 +149,7 @@ fn could_be_wanted(record: &Value, identifier: &str, pin: Option<&str>) -> bool 
     if let (Some(pin), Some(bundle)) = (pin, bundle) {
         return bundle.eq_ignore_ascii_case(pin);
     }
-    name.is_some_and(|name| agent_desktop_core::app_name_matches(name, identifier))
+    name.is_some_and(|name| query.matches_display_name(name))
         || [bundle, executable]
             .into_iter()
             .flatten()
