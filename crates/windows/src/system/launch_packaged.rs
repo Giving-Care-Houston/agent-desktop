@@ -306,30 +306,50 @@ fn activate(_id: &str, _arguments: Option<&str>) -> Result<ProcessId, AdapterErr
     Err(AdapterError::not_supported("launch_app"))
 }
 
+/// The HRESULT a Win32 error code carries, as the `HRESULT_FROM_WIN32` macro in
+/// `winerror.h` builds it: facility 7 with the low word of the code.
+#[cfg(target_os = "windows")]
+const fn hresult_from_win32(code: u32) -> i32 {
+    if code <= 0xFFFF {
+        ((code & 0x0000_FFFF) | (7 << 16) | 0x8000_0000) as i32
+    } else {
+        code as i32
+    }
+}
+
 #[cfg(target_os = "windows")]
 fn activation_error(id: &str, hresult: i32) -> AdapterError {
-    const E_APPLICATION_NOT_REGISTERED: i32 = 0x8027_0254_u32 as i32;
-    const E_INVALID_APPLICATION_ID: i32 = 0x8027_0250_u32 as i32;
-    let not_found = matches!(
-        hresult,
-        E_APPLICATION_NOT_REGISTERED | E_INVALID_APPLICATION_ID
-    );
-    let mut error = super::super::runtime::hresult::hresult_error(
-        "ApplicationActivationManager",
-        hresult,
-        "activate the packaged application",
-    );
-    if not_found {
-        error = AdapterError::new(
+    use windows_sys::Win32::Foundation::{
+        E_APPLICATION_NOT_REGISTERED, E_MONITOR_RESOLUTION_TOO_LOW, ERROR_INSTALL_PACKAGE_NOT_FOUND,
+    };
+
+    const E_INSTALL_PACKAGE_NOT_FOUND: i32 = hresult_from_win32(ERROR_INSTALL_PACKAGE_NOT_FOUND);
+    let detail = super::super::runtime::hresult::com_hresult_detail(hresult);
+    let mut error = match hresult {
+        E_INSTALL_PACKAGE_NOT_FOUND | E_APPLICATION_NOT_REGISTERED => AdapterError::new(
             ErrorCode::AppNotFound,
             "No installed packaged application has this application user model id",
         )
-        .with_platform_detail(super::super::runtime::hresult::com_hresult_detail(hresult))
+        .with_platform_detail(detail)
         .with_suggestion(
             "Pass an id from Get-StartApps (`<package family>!<application>`), optionally as `shell:AppsFolder\\<id>`.",
-        );
-    }
-    error.with_details(serde_json::json!({ "app_name": id }))
+        ),
+        E_MONITOR_RESOLUTION_TOO_LOW => AdapterError::new(
+            ErrorCode::ActionFailed,
+            "The display resolution is too low to activate this packaged application",
+        )
+        .with_platform_detail(detail)
+        .with_suggestion(
+            "Raise the display resolution or the display scale, then launch the application again.",
+        ),
+        _ => super::super::runtime::hresult::hresult_error(
+            "ApplicationActivationManager",
+            hresult,
+            "activate the packaged application",
+        ),
+    };
+    error = error.with_details(serde_json::json!({ "app_name": id }));
+    error
 }
 
 #[cfg(test)]

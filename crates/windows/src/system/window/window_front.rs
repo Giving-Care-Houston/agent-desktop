@@ -25,6 +25,18 @@ pub(crate) fn can_be_front(window: &EnumeratedWindow) -> bool {
 /// one qualifies.
 #[cfg(target_os = "windows")]
 pub(crate) fn read_front(_deadline: Deadline) -> Result<FrontView, AdapterError> {
+    read_front_over(|visit| super::window_enum::enumerate_handles(visit))
+}
+
+/// The front view over one enumeration pass, which is the sweep the caller
+/// supplies so the phases can be driven without a private desktop.
+///
+/// A pass that could not recover is an error, never a desktop with no windows:
+/// a guard that cannot see the foreground refuses instead of running unguarded.
+#[cfg(target_os = "windows")]
+fn read_front_over(
+    sweep: impl FnOnce(&mut dyn FnMut(WindowHandle) -> bool) -> Result<(), AdapterError>,
+) -> Result<FrontView, AdapterError> {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         GetForegroundWindow, GetWindowThreadProcessId, IsWindowVisible,
     };
@@ -32,7 +44,7 @@ pub(crate) fn read_front(_deadline: Deadline) -> Result<FrontView, AdapterError>
     let mut windows = Vec::new();
     let mut owners = Vec::new();
     let mut top = None;
-    super::window_enum::enumerate_handles(|handle| {
+    sweep(&mut |handle| {
         if unsafe { IsWindowVisible(handle) } == 0 {
             return true;
         }
@@ -46,7 +58,7 @@ pub(crate) fn read_front(_deadline: Deadline) -> Result<FrontView, AdapterError>
             top = Some(handle);
         }
         true
-    });
+    })?;
     let foreground = unsafe { GetForegroundWindow() };
     let front_window = |handle: WindowHandle| {
         let pid = super::frame_identity::application_pid(handle)?;

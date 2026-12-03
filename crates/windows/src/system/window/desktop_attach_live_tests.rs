@@ -65,6 +65,19 @@ fn a_thread_on_a_desktop_it_cannot_read_attaches_to_default_or_reports_why_it_co
         );
         println!("raw failure last error: {}", unsafe { GetLastError() });
 
+        let front = crate::system::window::window_front::read_front(
+            agent_desktop_core::Deadline::detached_after(1_000).expect("deadline"),
+        );
+        if openable {
+            front.expect("the front read recovers on the Default desktop");
+        } else {
+            let error = front.expect_err("no Default desktop to read the front from");
+            println!(
+                "front diagnostic: {}",
+                error.platform_detail.unwrap_or_default()
+            );
+        }
+
         let outcome = enumerate_top_level(|_| true);
         if openable {
             outcome.expect("the enumeration recovers on the Default desktop");

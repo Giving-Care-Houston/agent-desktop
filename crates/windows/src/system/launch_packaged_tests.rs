@@ -72,9 +72,54 @@ fn an_unregistered_application_id_is_refused_and_a_registered_miss_is_app_not_fo
     let error = activate("Missing.Package_0000000000000!App", None).expect_err("not installed");
     let detail = error.platform_detail.clone().unwrap_or_default();
     println!("activation refusal: {:?} {detail}", error.code);
-    if detail.contains("80270254") || detail.contains("80270250") {
+    if detail.contains("80073CF1") || detail.contains("80270254") {
         assert_eq!(error.code, ErrorCode::AppNotFound, "{error:?}");
     }
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn a_missing_package_and_a_low_resolution_display_map_to_their_win32_meanings() {
+    use windows_sys::Win32::Foundation::{
+        E_APPLICATION_NOT_REGISTERED, E_MONITOR_RESOLUTION_TOO_LOW,
+    };
+
+    assert_eq!(
+        hresult_from_win32(15601),
+        0x8007_3CF1_u32 as i32,
+        "ERROR_INSTALL_PACKAGE_NOT_FOUND is 15601, and its HRESULT is 0x80073CF1"
+    );
+
+    let missing = activation_error("Missing.Package_0000000000000!App", 0x8007_3CF1_u32 as i32);
+    assert_eq!(missing.code, ErrorCode::AppNotFound, "{missing:?}");
+    assert!(
+        missing
+            .platform_detail
+            .unwrap_or_default()
+            .contains("80073CF1"),
+        "the detail keeps the code activation answered with"
+    );
+
+    let unregistered = activation_error(
+        "Missing.Package_0000000000000!App",
+        E_APPLICATION_NOT_REGISTERED,
+    );
+    assert_eq!(unregistered.code, ErrorCode::AppNotFound);
+
+    let low_resolution = activation_error(
+        "Missing.Package_0000000000000!App",
+        E_MONITOR_RESOLUTION_TOO_LOW,
+    );
+    assert_eq!(low_resolution.code, ErrorCode::ActionFailed);
+    assert!(
+        low_resolution.message.contains("resolution"),
+        "the message names the display resolution: {}",
+        low_resolution.message
+    );
+    assert_eq!(
+        low_resolution.details,
+        Some(serde_json::json!({ "app_name": "Missing.Package_0000000000000!App" }))
+    );
 }
 
 fn options() -> LaunchOptions {

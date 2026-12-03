@@ -57,6 +57,30 @@ impl EnumPhase {
     }
 }
 
+/// Runs the enumeration once on the calling desktop and, when that sweep
+/// fails, once more after attaching the thread to the `Default` desktop.
+///
+/// Every `EnumWindows` pass in the crate runs through this, so a failed sweep
+/// is never read as an empty desktop. A sweep that fails both times, or an
+/// attach the platform refuses, returns the codes of each attempt.
+pub(crate) fn drive_enumeration(
+    mut sweep: impl FnMut() -> EnumEvent,
+    mut attach: impl FnMut() -> Result<(), u32>,
+) -> Result<(), EnumFailure> {
+    let mut phase = EnumPhase::Own;
+    loop {
+        phase = match phase {
+            EnumPhase::Own | EnumPhase::Default { .. } => phase.advance(sweep()),
+            EnumPhase::Attaching { .. } => phase.advance(match attach() {
+                Ok(()) => EnumEvent::Attached,
+                Err(code) => EnumEvent::AttachRefused(code),
+            }),
+            EnumPhase::Done => return Ok(()),
+            EnumPhase::Failed(failure) => return Err(failure),
+        };
+    }
+}
+
 /// The window station, desktop and session a failed enumeration ran on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct DesktopContext {

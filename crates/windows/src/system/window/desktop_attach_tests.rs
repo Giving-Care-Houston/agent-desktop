@@ -100,6 +100,75 @@ fn every_phase_and_event_pair_has_the_designed_next_phase() {
 }
 
 #[test]
+fn a_failed_first_sweep_succeeds_once_the_default_desktop_attaches() {
+    let sweeps = std::cell::Cell::new(0);
+    let attaches = std::cell::Cell::new(0);
+    let outcome = drive_enumeration(
+        || {
+            sweeps.set(sweeps.get() + 1);
+            if sweeps.get() == 1 {
+                EnumEvent::SweepFailed(5)
+            } else {
+                EnumEvent::Swept
+            }
+        },
+        || {
+            attaches.set(attaches.get() + 1);
+            Ok(())
+        },
+    );
+
+    assert_eq!(
+        outcome,
+        Ok(()),
+        "the second sweep reads the Default desktop"
+    );
+    assert_eq!(sweeps.get(), 2);
+    assert_eq!(attaches.get(), 1);
+}
+
+#[test]
+fn a_sweep_that_fails_after_the_attach_is_an_error_carrying_both_codes() {
+    let failure = drive_enumeration(|| EnumEvent::SweepFailed(6), || Ok(()))
+        .expect_err("a second failed sweep is not a desktop without windows");
+
+    assert_eq!(
+        failure,
+        EnumFailure {
+            first_error: 6,
+            attach_error: None,
+            retry_error: Some(6),
+        }
+    );
+}
+
+#[test]
+fn a_clean_sweep_never_attaches_and_a_refused_attach_is_an_error() {
+    let mut attached = false;
+    let clean = drive_enumeration(
+        || EnumEvent::Swept,
+        || {
+            attached = true;
+            Ok(())
+        },
+    );
+    assert_eq!(clean, Ok(()));
+    assert!(!attached, "a readable desktop is never reattached");
+
+    let failure = drive_enumeration(|| EnumEvent::SweepFailed(5), || Err(1_400))
+        .expect_err("a refused attach leaves the failure to report");
+
+    assert_eq!(
+        failure,
+        EnumFailure {
+            first_error: 5,
+            attach_error: Some(1_400),
+            retry_error: None,
+        }
+    );
+}
+
+#[test]
 fn a_clean_first_sweep_never_attaches_and_attach_happens_only_after_a_failed_sweep() {
     let mut attached_without_failure = 0;
     for first in events() {
