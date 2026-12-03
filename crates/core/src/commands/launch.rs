@@ -1,8 +1,8 @@
 use std::time::Duration;
 
 use crate::{
-    AdapterError, AppError, DeliverySemantics, ErrorCode, adapter::PlatformAdapter,
-    system::cdp_endpoint, system::launch_options::LaunchOptions,
+    AdapterError, AppError, DeliverySemantics, ErrorCode, InteractionPolicy,
+    adapter::PlatformAdapter, system::cdp_endpoint, system::launch_options::LaunchOptions,
     system::launch_result::LaunchResult, tree::renderer_kind::RendererKind,
 };
 use serde_json::Value;
@@ -56,7 +56,7 @@ pub fn execute(
     let watching = lease.with_deadline(lease.deadline());
     let (launched, front, pending) = crate::system::front_guard::guarded_deferred(
         adapter,
-        policy,
+        guard_policy(policy, &options),
         &watching,
         crate::system::front_guard::FrontWatch {
             target: crate::system::front_target::FrontTarget::program(&app),
@@ -107,6 +107,21 @@ pub fn execute(
         launched.guidance.suggestion = launch_suggestion(requested_cdp_port.is_some(), &launched);
     }
     Ok(serde_json::to_value(launched)?)
+}
+
+/// The policy the front guard runs under. A launch without `--activate` asked
+/// for no activation, so it runs guarded whatever the caller's policy allows:
+/// some launches cannot suppress the activation their platform performs, and
+/// the guard is what returns the foreground such a launch takes.
+fn guard_policy(policy: InteractionPolicy, options: &LaunchOptions) -> InteractionPolicy {
+    if options.activate {
+        policy
+    } else {
+        InteractionPolicy {
+            allow_focus_steal: false,
+            ..policy
+        }
+    }
 }
 
 /// The window state a launch read while the new window still held the focus
