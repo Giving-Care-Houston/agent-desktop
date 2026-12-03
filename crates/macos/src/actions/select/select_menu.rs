@@ -23,10 +23,10 @@ pub(crate) fn select_from_menu(
         || Ok(menu_root(pid, deadline)?.is_some()),
     )?;
     let exposes_value = crate::tree::copy_value_typed(element, deadline).is_some();
-    if needs_opening && !open_menu(element, deadline)? {
+    if needs_opening && !super::menu_open::open_menu(element, pid, deadline)? {
         return Err(AdapterError::new(
             ErrorCode::ActionNotSupported,
-            "The target did not support AXShowMenu or AXPress",
+            "The target did not open a menu with AXPress, AXShowMenu or AXOpen",
         )
         .with_disposition(DeliverySemantics::not_delivered())
         .with_suggestion("Use click to open the control, then snapshot the menu."));
@@ -38,7 +38,7 @@ pub(crate) fn select_from_menu(
         }
         Ok(verified) => Ok(verified),
         Err(error) => {
-            let _ = crate::actions::ax_helpers::try_ax_action_or_err(element, "AXCancel", deadline);
+            super::menu_open::dismiss_open_menu(element, pid);
             Err(failed_selection(needs_opening, error))
         }
     }
@@ -139,15 +139,6 @@ pub(crate) fn select_collection_item(
         .with_disposition(DeliverySemantics::not_delivered()));
     };
     select_collection_candidate(&candidate, deadline)
-}
-
-fn open_menu(element: &AXElement, deadline: Deadline) -> Result<bool, AdapterError> {
-    prepare(element, deadline)?;
-    if crate::actions::ax_helpers::try_ax_action_or_err(element, "AXShowMenu", deadline)? {
-        return Ok(true);
-    }
-    prepare(element, deadline)?;
-    crate::actions::ax_helpers::try_ax_action_or_err(element, "AXPress", deadline)
 }
 
 fn select_open_menu_item(
@@ -356,7 +347,7 @@ fn menu_closed_after_press(
     }
 }
 
-fn menu_root(pid: i32, deadline: Deadline) -> Result<Option<AXElement>, AdapterError> {
+pub(super) fn menu_root(pid: i32, deadline: Deadline) -> Result<Option<AXElement>, AdapterError> {
     let instant = deadline;
     crate::tree::surfaces::menu_element_for_pid(pid, instant)
 }
@@ -381,7 +372,7 @@ fn require_identity(
     })
 }
 
-fn prepare(element: &AXElement, deadline: Deadline) -> Result<(), AdapterError> {
+pub(super) fn prepare(element: &AXElement, deadline: Deadline) -> Result<(), AdapterError> {
     crate::tree::properties::attributes::set_messaging_timeout(element, deadline)
 }
 

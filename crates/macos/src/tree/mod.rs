@@ -25,6 +25,7 @@ pub(crate) mod state_reader;
 pub(crate) mod surface_ids;
 pub(crate) mod surface_inventory;
 pub(crate) mod surface_read;
+pub(crate) mod surface_search;
 pub(crate) mod surfaces;
 pub(crate) mod window_surface;
 

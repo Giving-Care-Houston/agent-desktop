@@ -1,7 +1,10 @@
-use super::{AXElement, properties::element::element_for_pid, surface_read};
+use super::{
+    AXElement,
+    properties::element::element_for_pid,
+    surface_read,
+    surface_search::{ChildExpansion, Hit, PopupJudge, find_surface_descendant_with},
+};
 use agent_desktop_core::{AdapterError, Deadline, ErrorCode, SnapshotSurface};
-
-const MAX_SURFACE_NODES: usize = 2_048;
 
 pub(crate) fn observe<T>(
     identity: crate::system::process::process_identity::ProcessIdentity,
@@ -62,7 +65,7 @@ fn reacquire_once<T>(
     }
 }
 
-fn invalidated(error: &AdapterError) -> bool {
+pub(super) fn invalidated(error: &AdapterError) -> bool {
     error
         .details
         .as_ref()
@@ -225,29 +228,6 @@ fn surface_from_app(
     Ok(None)
 }
 
-/// How far a surface search opens the elements below its root.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum ChildExpansion {
-    /// A menu hangs directly below the element that shows it, so an element
-    /// with more than `ANCHOR_CHILD_LIMIT` children is a content container and
-    /// stays closed: reading its items made the search grow with the content
-    /// of every window.
-    AnchorsOnly,
-    /// A popover can hang below a control inside a list or a table row, so
-    /// every element is opened. `MAX_SURFACE_NODES` and the deadline still
-    /// bound the search, and reaching the limit is reported as incomplete.
-    EveryNode,
-}
-
-impl ChildExpansion {
-    fn opens(self, children: usize) -> bool {
-        match self {
-            Self::AnchorsOnly => children <= super::surface_inventory::ANCHOR_CHILD_LIMIT,
-            Self::EveryNode => true,
-        }
-    }
-}
-
 #[cfg(target_os = "macos")]
 pub(super) fn find_transient_surface(
     root: AXElement,
@@ -267,74 +247,37 @@ fn find_menu_descendant(
         Transient::Menu => ChildExpansion::AnchorsOnly,
         Transient::MenuOrPopover => ChildExpansion::EveryNode,
     };
+    let mut judge = PopupJudge::new(deadline);
     find_surface_descendant_with(root, source, expansion, deadline, |element, expand| {
         let role = surface_read::string(element, "AXRole", deadline)?;
         if role.as_deref() == Some("AXMenuBar") {
-            return Ok((false, Vec::new()));
+            return Ok((Hit::Other, Vec::new()));
         }
         if accept == Transient::MenuOrPopover
             && (role.as_deref() == Some("AXPopover")
                 || surface_read::string(element, "AXSubrole", deadline)?.as_deref()
                     == Some("AXPopover"))
         {
-            return Ok((true, Vec::new()));
+            return Ok((Hit::Surface, Vec::new()));
         }
         if role.as_deref() == Some("AXMenu")
             && surface_read::boolean(element, "AXVisible", deadline)? != Some(false)
         {
-            return Ok((true, Vec::new()));
+            return Ok((Hit::Surface, Vec::new()));
         }
+        let hit = if role.as_deref() == Some("AXMenuItem") && judge.item_is_popup(element)? {
+            Hit::PopupItem
+        } else {
+            Hit::Other
+        };
         if !expand {
-            return Ok((false, Vec::new()));
+            return Ok((hit, Vec::new()));
         }
         Ok((
-            false,
+            hit,
             surface_read::elements(element, "AXChildren", deadline)?,
         ))
     })
-}
-
-/// Breadth-first search below `root` for a transient surface: a menu, or a
-/// popover. `expansion` decides how far the search opens the tree, because a
-/// menu and a popover hang differently: a menu sits directly below its anchor,
-/// while a popover can sit below a control inside a list or a table row.
-/// `inspect` gets whether it may return the element's children.
-pub(super) fn find_surface_descendant_with<T>(
-    root: T,
-    source: String,
-    expansion: ChildExpansion,
-    deadline: Deadline,
-    mut inspect: impl FnMut(&T, bool) -> Result<(bool, Vec<T>), AdapterError>,
-) -> Result<Option<(String, T)>, AdapterError> {
-    let mut pending = std::collections::VecDeque::from([(source, root, true)]);
-    let mut incomplete = None;
-    let mut visited = 0_usize;
-    while let Some((path, element, expand)) = pending.pop_front() {
-        surface_read::ensure_before_deadline(deadline)?;
-        visited += 1;
-        if visited > MAX_SURFACE_NODES {
-            return Err(surface_limit_error());
-        }
-        let (is_menu, children) = match inspect(&element, expand) {
-            Ok(observed) => observed,
-            Err(error) if error.code == ErrorCode::AppUnresponsive && !invalidated(&error) => {
-                incomplete.get_or_insert(error);
-                continue;
-            }
-            Err(error) => return Err(error),
-        };
-        if is_menu {
-            return Ok(Some((path, element)));
-        }
-        let expand_children = expansion.opens(children.len());
-        pending.extend(
-            children
-                .into_iter()
-                .enumerate()
-                .map(|(index, child)| (format!("{path}/children/{index}"), child, expand_children)),
-        );
-    }
-    incomplete.map_or(Ok(None), Err)
 }
 
 #[cfg(target_os = "macos")]
@@ -357,29 +300,6 @@ fn invalid_root_error() -> AdapterError {
         "kind": "surface_root_invalid", "surface": "menubar", "complete": false,
         "retryable": false,
     }))
-}
-
-/// Whether a surface search stopped at its node budget, which means a surface
-/// may still sit below the cut rather than being absent.
-pub(crate) fn is_surface_search_limit(error: &AdapterError) -> bool {
-    error
-        .details
-        .as_ref()
-        .is_some_and(|details| details["kind"] == "surface_search_limit")
-}
-
-fn surface_limit_error() -> AdapterError {
-    AdapterError::new(
-        ErrorCode::AppUnresponsive,
-        "Accessibility surface search exceeded its node budget",
-    )
-    .with_details(serde_json::json!({
-        "kind": "surface_search_limit",
-        "limit": MAX_SURFACE_NODES,
-        "complete": false,
-        "retryable": false,
-    }))
-    .with_suggestion("Retry with the target application in a more stable UI state")
 }
 
 #[cfg(test)]

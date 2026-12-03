@@ -1,5 +1,7 @@
 use agent_desktop_core::{AdapterError, Deadline};
 
+pub(crate) const MENU_OPEN_LADDER: [&str; 3] = ["AXPress", "AXShowMenu", "AXOpen"];
+
 #[cfg(target_os = "macos")]
 mod imp {
     use super::*;

@@ -1,4 +1,5 @@
 use super::*;
+use crate::tree::surface_search::{MAX_SURFACE_NODES, surface_limit_error};
 use agent_desktop_core::Deadline;
 
 #[test]
@@ -45,7 +46,7 @@ fn cyclic_menu_search_remains_bounded_and_explicitly_incomplete() {
 
 #[test]
 fn expired_menu_search_never_reads_a_node() {
-    let result = find_surface_descendant_with::<()>(
+    let result = find_surface_descendant_with::<(), bool>(
         (),
         "app".into(),
         ChildExpansion::AnchorsOnly,

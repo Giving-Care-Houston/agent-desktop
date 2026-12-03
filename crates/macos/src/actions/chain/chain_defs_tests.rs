@@ -53,13 +53,13 @@ fn a_click_tries_the_physical_click_first_and_declares_the_foreground_it_takes()
 }
 
 #[test]
-fn a_native_menu_click_is_the_single_semantic_press() {
+fn a_native_menu_click_presses_then_shows_the_menu_then_opens() {
     let element = AXElement(std::ptr::null_mut());
     let ctx = context();
 
     let rungs = click_rungs(&element, &ctx, true);
 
-    assert_eq!(labels(&rungs), ["AXPress"]);
+    assert_eq!(labels(&rungs), ["AXPress", "AXShowMenu", "AXOpen"]);
     assert_semantic(&rungs);
 }
 

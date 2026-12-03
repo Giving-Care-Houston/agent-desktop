@@ -232,3 +232,18 @@ fn a_poll_reads_once_even_from_an_expired_deadline() {
 
     assert_eq!(reads, 1);
 }
+
+#[test]
+fn a_slice_ends_at_its_own_budget_or_at_the_deadline_it_came_from() {
+    let _clock = VirtualClock::freeze();
+    let wait = Deadline::after(1_000).unwrap();
+
+    assert_eq!(
+        wait.slice(200).unwrap().remaining(),
+        Duration::from_millis(200)
+    );
+    assert_eq!(
+        wait.slice(5_000).unwrap().remaining(),
+        Duration::from_millis(1_000)
+    );
+}
