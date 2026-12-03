@@ -6,8 +6,10 @@ fn only_an_unbroken_run_inside_the_table_has_an_offset() {
         for first in 0..8 {
             for last in 0..8 {
                 for shown in 0..8 {
-                    let consistent =
-                        shown > 0 && last + 1 == first + shown && first + shown <= total;
+                    let consistent = shown > 0
+                        && last + 1 == first + shown
+                        && shown < total
+                        && first + shown <= total;
                     let expected = consistent.then_some(first);
                     assert_eq!(
                         window_offset(first, last, shown, total),

@@ -1,6 +1,6 @@
-//! A snapshot of a long table or outline reads the rows on screen, not every
-//! row. The total comes from `AXRows` and each row keeps its native index, so
-//! the tree reports exactly how much it left out.
+//! A snapshot of a long table or outline reads only the rows on screen plus any
+//! `AXHeader`, keeping each row's native index. Tables whose rows all fit on
+//! screen are read through normal children instead.
 
 use super::{child_read::ChildRead, child_read_budget::ChildReadBudget};
 use crate::tree::AXElement;
@@ -8,8 +8,8 @@ use agent_desktop_core::Deadline;
 
 const ROW_CONTAINERS: [&str; 2] = ["AXTable", "AXOutline"];
 
-/// The table index of the first shown row, when the shown rows are one
-/// unbroken run of the rows the table reports.
+/// Table index of the first shown row when the shown rows form a strict subset
+/// run inside `total`. Returns `None` when every row is already visible.
 pub(crate) fn window_offset(
     first: usize,
     last: usize,
@@ -17,7 +17,8 @@ pub(crate) fn window_offset(
     total: usize,
 ) -> Option<usize> {
     let run = last.checked_sub(first)?.checked_add(1)?;
-    (shown > 0 && run == shown && first.checked_add(shown)? <= total).then_some(first)
+    (shown > 0 && run == shown && shown < total && first.checked_add(shown)? <= total)
+        .then_some(first)
 }
 
 #[cfg(target_os = "macos")]
@@ -56,6 +57,16 @@ pub(crate) fn read(
     shown.source_offset = window_offset(first, last, shown.elements.len(), rows.total_count)?;
     shown.total_count = rows.total_count;
     shown.status.attempts += rows.status.attempts + 2;
+    let header = crate::tree::properties::attributes::copy_element_attr_result(
+        element, "AXHeader", deadline,
+    )
+    .ok()?;
+    if let Some(header) = header {
+        if shown.elements.len() < budget.max_elements {
+            shown.elements.push(header);
+        }
+        shown.total_count = shown.total_count.saturating_add(1);
+    }
     Some(shown)
 }
 
