@@ -32,11 +32,11 @@ pub(crate) struct AppTarget {
 }
 
 impl AppTarget {
-    pub(crate) fn name(self) -> Option<String> {
-        self.app.or(self.app_flag)
+    pub(crate) fn name(&self) -> Option<String> {
+        self.app.clone().or_else(|| self.app_flag.clone())
     }
 
-    pub(crate) fn required(self, command: &str) -> Result<String, agent_desktop_core::AppError> {
+    pub(crate) fn required(&self, command: &str) -> Result<String, agent_desktop_core::AppError> {
         self.name().ok_or_else(|| {
             agent_desktop_core::AppError::invalid_input(format!(
                 "{command} needs an app: pass APP or --app APP"
