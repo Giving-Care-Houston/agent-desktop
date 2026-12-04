@@ -137,7 +137,7 @@ agent-desktop mouse-click --window-id <id> --window-xy 120,48 [--button left|rig
 
 ### Window-relative click
 
-`--window-id` with `--window-xy` needs no `--headed`. It never raises the window, changes the front app, or moves the pointer. The adapter reads the window's live bounds when the command runs, never from a snapshot, so the point stays correct after the window moves.
+`--window-id` with `--window-xy` needs no `--headed` unless the click would show the user a menu or open a dialog, which is listed below. It never raises the window, changes the front app, or moves the pointer. The adapter reads the window's live bounds when the command runs, never from a snapshot, so the point stays correct after the window moves.
 
 On macOS the click has two steps. First it presses the accessibility element under the point, searched only inside the target window's app, so a window that is covered or off screen still works. If nothing there can be pressed, or the click is not a plain left click, it posts a click to the window's process only. That second step needs the window on screen and no window of another process over the point, at any layer (Dock, menus and banners count).
 
@@ -149,6 +149,7 @@ Nothing is sent, with `disposition.delivery` of `not_delivered`, when:
 - the point is negative, not finite, or outside the window (`INVALID_ARGS`);
 - nothing at the point can be acted on (`ACTION_NOT_SUPPORTED`);
 - the window frame changed between the live read and delivery (`STALE_REF`);
+- the click would show the user a menu or open a dialog, and `--headed` was not passed (`POLICY_DENIED`, `not_delivered`). That covers a right click, a popup button, a menu button, a combo box, and a control whose label ends in an ellipsis;
 - on macOS, the second step is needed and a window of another process covers the point, a window of the same app above it would be reordered, or the window is not on screen (`ACTION_FAILED` or `ACTION_NOT_SUPPORTED`).
 
 A delivered click reports `delivered_verified` when the platform read the press back, otherwise `delivered_unverified`. Read the effect with a fresh `snapshot` or `get`. The response echoes `window_id`, `window_x`, `window_y`, and `count`. A batch entry uses the same fields: `{"command":"mouse-click","args":{"window_id":"w-4","window_xy":"120,48"}}`.

@@ -190,7 +190,7 @@ hold input across CLI calls until daemon-owned release exists. They return
 `ACTION_NOT_SUPPORTED`; headless mouse holds return `POLICY_DENIED` first.
 Use atomic input commands instead, subject to the same headless rule.
 
-`mouse-click --window-id <id> --window-xy X,Y` is headless and window-relative (macOS, Windows, Linux; Windows refuses a covered point, Linux does not check cover); it acts on the element at the point like `click`; macOS posts a click to the app when none is pressable, Windows and Linux return `ACTION_NOT_SUPPORTED`; an outside point is refused unsent. Side modifiers `lcmd rcmd lctrl rctrl lopt ropt lshift rshift` work in `press`.
+`mouse-click --window-id <id> --window-xy X,Y` is headless and window-relative (macOS, Windows, Linux; Windows refuses a covered point, Linux does not check cover); it acts on the element at the point like `click`, and a click that would show a menu or open a dialog is refused with `POLICY_DENIED` without `--headed`; macOS posts a click to the app when none is pressable, Windows and Linux return `ACTION_NOT_SUPPORTED`; an outside point is refused unsent. Side modifiers `lcmd rcmd lctrl rctrl lopt ropt lshift rshift` work in `press`.
 Do not bypass a blocked shortcut with `--force` unless the user authorized its
 effect. Notification indices are positions, not identities: list again and copy
 the expected app and title before a single-item mutation.

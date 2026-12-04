@@ -1,5 +1,6 @@
 use super::*;
 use crate::AdapterError;
+use crate::InteractionPolicy;
 use crate::adapter::{ActionOps, InputOps, ObservationOps, SystemOps};
 use std::sync::Mutex;
 
@@ -177,7 +178,7 @@ fn excessive_click_count_fails_before_dispatch() {
 }
 
 struct WindowClickAdapter {
-    window_calls: Mutex<Vec<(String, MouseEvent)>>,
+    window_calls: Mutex<Vec<(String, MouseEvent, InteractionPolicy)>>,
     pointer_calls: Mutex<u32>,
 }
 
@@ -201,12 +202,13 @@ impl InputOps for WindowClickAdapter {
         &self,
         window_id: &str,
         event: MouseEvent,
+        policy: InteractionPolicy,
         _lease: &crate::InteractionLease,
     ) -> Result<crate::OperationReport, AdapterError> {
         self.window_calls
             .lock()
             .unwrap()
-            .push((window_id.to_string(), event));
+            .push((window_id.to_string(), event, policy));
         Ok(crate::adapter::test_report())
     }
 }
@@ -243,13 +245,35 @@ fn window_click_needs_no_headed_policy_and_never_uses_the_pointer() {
     assert_eq!(*adapter.pointer_calls.lock().unwrap(), 0);
     let calls = adapter.window_calls.lock().unwrap();
     assert_eq!(calls.len(), 1);
-    let (window_id, event) = &calls[0];
+    let (window_id, event, _) = &calls[0];
     assert_eq!(window_id, "w-7");
     assert_eq!(event.point, Point { x: 12.5, y: 30.0 });
     assert!(matches!(event.button, MouseButton::Right));
     assert_eq!(event.modifiers, vec![Modifier::Shift]);
     assert!(matches!(event.kind, MouseEventKind::Click { count: 2 }));
     assert_eq!(response["window_id"], "w-7");
+}
+
+#[test]
+fn window_click_forwards_the_context_interaction_policy() {
+    let adapter = window_adapter();
+
+    for context in [
+        CommandContext::default(),
+        CommandContext::default().with_headed(true),
+    ] {
+        execute(window_args(5.0, 5.0, 1), &adapter, &context).unwrap();
+    }
+
+    let calls = adapter.window_calls.lock().unwrap();
+    let policies = calls
+        .iter()
+        .map(|(_, _, policy)| *policy)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        policies,
+        vec![InteractionPolicy::headless(), InteractionPolicy::headed()]
+    );
 }
 
 #[test]

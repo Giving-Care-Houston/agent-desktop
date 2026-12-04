@@ -8,9 +8,9 @@
 //! raised.
 
 use agent_desktop_core::{
-    ActionResult, AdapterError, Deadline, ErrorCode, InteractionLease, MouseEvent, OperationReport,
-    OperationTarget, WindowInfo, covered, find_actionable, local_in_frame, nothing_actionable,
-    require_plain_click, soft,
+    Action, ActionRequest, ActionResult, AdapterError, Deadline, DeclaredEffect, ErrorCode,
+    InteractionLease, InteractionPolicy, MouseEvent, OperationReport, OperationTarget, WindowInfo,
+    covered, find_actionable, local_in_frame, nothing_actionable, require_plain_click, soft,
 };
 
 use futures_util::future::join;
@@ -18,6 +18,7 @@ use zbus::Connection;
 
 use crate::actions::click::{can_click_view, click};
 use crate::actions::context::Target;
+use crate::actions::foreground::foreground_effect;
 use crate::system::window::window_id;
 use crate::system::window::window_ops::{require_complete_frames, windows_of_process};
 use crate::system::{REGISTRY_ROOT_PATH, SharedBus, owner_process_id, within};
@@ -118,10 +119,32 @@ fn press(
     click(&target)
 }
 
+/// Refuses unsent when the press would show the user a menu or a dialog and
+/// `policy` does not allow taking the foreground.
+fn require_no_foreground(
+    policy: InteractionPolicy,
+    declared: Option<DeclaredEffect>,
+) -> Result<(), AdapterError> {
+    let Some(declared) = declared else {
+        return Ok(());
+    };
+    policy
+        .require(declared.effect, "mouse-click")
+        .map_err(|error| {
+            error
+                .with_details(serde_json::json!({
+                    "foreground_effect": true,
+                    "kind": declared.kind,
+                }))
+                .unsent()
+        })
+}
+
 pub(crate) fn click_window(
     bus: &SharedBus,
     window_id: &str,
     event: &MouseEvent,
+    policy: InteractionPolicy,
     lease: &InteractionLease,
 ) -> Result<OperationReport, AdapterError> {
     require_plain_click(event)?;
@@ -186,6 +209,10 @@ pub(crate) fn click_window(
         },
     )?
     .ok_or_else(nothing_actionable)?;
+    let handle = element.clone().into_native_handle();
+    let mut request = ActionRequest::headless(Action::Click);
+    request.policy = policy;
+    require_no_foreground(policy, foreground_effect(bus, &handle, &request, deadline)?)?;
     let result = press(bus, &element, deadline)?;
     Ok(OperationReport::new(
         result,

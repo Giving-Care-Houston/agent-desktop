@@ -41,7 +41,12 @@ pub fn execute(
     };
     if let Some(window_id) = &args.window_id {
         let lease = crate::commands::helpers::acquire_interaction_lease(adapter)?;
-        let report = adapter.mouse_click_for_window(window_id, event, &lease)?;
+        let report = adapter.mouse_click_for_window(
+            window_id,
+            event,
+            context.physical_input_policy(),
+            &lease,
+        )?;
         return operation_response(
             &report,
             json!({ "window_id": window_id, "window_x": args.x, "window_y": args.y, "count": args.count }),

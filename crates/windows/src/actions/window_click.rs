@@ -4,21 +4,25 @@
 //! the target window's process and top-level window, and the element or a near
 //! ancestor takes the same click chain as `click <ref>`.
 
-use agent_desktop_core::{AdapterError, Deadline, ErrorCode, MouseEvent, OperationReport, covered};
+use agent_desktop_core::{
+    AdapterError, Deadline, ErrorCode, InteractionPolicy, MouseEvent, OperationReport, covered,
+};
 
 #[cfg(target_os = "windows")]
 pub(crate) fn click_window(
     window_id: &str,
     event: MouseEvent,
+    policy: InteractionPolicy,
     deadline: Deadline,
 ) -> Result<OperationReport, AdapterError> {
-    live::click(window_id, event, deadline)
+    live::click(window_id, event, policy, deadline)
 }
 
 #[cfg(not(target_os = "windows"))]
 pub(crate) fn click_window(
     _window_id: &str,
     _event: MouseEvent,
+    _policy: InteractionPolicy,
     _deadline: Deadline,
 ) -> Result<OperationReport, AdapterError> {
     Err(AdapterError::not_supported("mouse_click_for_window"))
@@ -90,10 +94,11 @@ mod live {
     pub(super) fn click(
         window_id: &str,
         event: MouseEvent,
+        policy: InteractionPolicy,
         deadline: Deadline,
     ) -> Result<OperationReport, AdapterError> {
         let (element, target) = locate(window_id, event, deadline).map_err(AdapterError::unsent)?;
-        let steps = click_steps(&element, InteractionPolicy::default(), deadline)?;
+        let steps = click_steps(&element, policy, deadline)?;
         Ok(OperationReport::new(
             ActionResult::from_execution(&Action::Click, steps),
             target,

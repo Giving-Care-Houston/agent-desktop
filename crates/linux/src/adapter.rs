@@ -1,9 +1,9 @@
 use agent_desktop_core::{
     AccessibilityNode, AdapterError, AppInventory, ClipboardContent, ClipboardFormat, Deadline,
-    DragParams, EffectWitness, ElementState, HitTestResult, InputOps, InteractionLease, KeyCombo,
-    LiveElement, MouseEvent, NativeHandle, ObservationOps, ObservationRequest, ObservationRoot,
-    ObservedTree, OperationReport, Point, ProcessIdentity, Rect, RefEntry, SnapshotSurface,
-    SurfaceInfo, TreeOptions, WindowFilter, WindowInfo,
+    DragParams, EffectWitness, ElementState, HitTestResult, InputOps, InteractionLease,
+    InteractionPolicy, KeyCombo, LiveElement, MouseEvent, NativeHandle, ObservationOps,
+    ObservationRequest, ObservationRoot, ObservedTree, OperationReport, Point, ProcessIdentity,
+    Rect, RefEntry, SnapshotSurface, SurfaceInfo, TreeOptions, WindowFilter, WindowInfo,
 };
 
 use crate::system::SharedBus;
@@ -283,9 +283,10 @@ impl InputOps for LinuxAdapter {
         &self,
         window_id: &str,
         event: MouseEvent,
+        policy: InteractionPolicy,
         lease: &InteractionLease,
     ) -> Result<OperationReport, AdapterError> {
-        crate::actions::window_click::click_window(self.bus(), window_id, &event, lease)
+        crate::actions::window_click::click_window(self.bus(), window_id, &event, policy, lease)
     }
 
     fn drag(

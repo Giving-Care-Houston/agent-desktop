@@ -3,18 +3,22 @@
 //! refuse a point outside it, press the accessibility element under the point,
 //! and only when nothing there can be pressed (or the click is not a plain left
 //! click) refuse a covered point and post a PID-targeted click stamped with the
-//! window.
+//! window. A click that would show a menu or open a dialog is refused unsent
+//! with `POLICY_DENIED` before either mechanism runs, unless the policy allows
+//! taking the foreground.
 
 use agent_desktop_core::{
     ActionResult, ActionStep, AdapterError, Deadline, DeliveryObservation, DeliveryOutcome,
-    DeliverySemantics, ErrorCode, MouseEvent, MouseEventKind, OperationReport, OperationTarget,
-    Point, Rect, StepMechanism, covered, find_actionable, is_plain_click, soft, to_screen,
+    DeliverySemantics, ErrorCode, InteractionPolicy, MouseEvent, MouseEventKind, OperationReport,
+    OperationTarget, Point, Rect, StepMechanism, covered, find_actionable, is_plain_click, soft,
+    to_screen,
 };
 use core_graphics::event::{CGEventType, EventField};
 use std::time::Duration;
 
 use super::DeliveryTracker;
 use super::ax_perform::{advertises_action, perform_observed_action};
+use super::window_click_policy::{ClickForeground, deliver_pid_click, refuse_press};
 use crate::input::mouse::window_click_pid::WindowClickRoute;
 use crate::input::mouse::{
     create_event_with_source, down_type, ensure_budget, event_flags, event_source, sleep_bounded,
@@ -50,15 +54,17 @@ pub(super) enum Landed {
 pub(crate) fn click_window(
     window_id: &str,
     event: MouseEvent,
+    policy: InteractionPolicy,
     deadline: Deadline,
 ) -> Result<OperationReport, AdapterError> {
-    click_resolved(window_id, event, deadline)
+    click_resolved(window_id, event, policy, deadline)
         .map_err(|error| DeliveryTracker::default().annotate(error))
 }
 
 fn click_resolved(
     window_id: &str,
     event: MouseEvent,
+    policy: InteractionPolicy,
     deadline: Deadline,
 ) -> Result<OperationReport, AdapterError> {
     let record = live_record(window_id, deadline)?;
@@ -66,15 +72,20 @@ fn click_resolved(
     let window = record.into_window_info(false, None, false)?;
     let screen = to_screen(&frame, &event.point)?;
     let target = OperationTarget::for_window(&window)?;
+    let probe = probe_at(pid, number, &screen, deadline)?;
     let landed = run(
         is_plain_click(&event),
-        || press_at(pid, number, &screen, deadline),
+        || press_rung(probe.as_ref(), policy, deadline),
         || {
-            let route = WindowClickRoute::new(pid, number, &event.point, &screen)?;
-            deliver(&route, &event, deadline, &mut || {
-                let stack = capture_stack_once(deadline)?;
-                admit(&stack, number, &frame, &screen)
-                    .map_err(|refusal| refusal.into_error(window_id))
+            let hit = probe.as_ref().map(|probe| &probe.hit);
+            let effects = ClickForeground::read(&event, hit, policy, deadline)?;
+            deliver_pid_click(effects, policy, || {
+                let route = WindowClickRoute::new(pid, number, &event.point, &screen)?;
+                deliver(&route, &event, deadline, &mut || {
+                    let stack = capture_stack_once(deadline)?;
+                    admit(&stack, number, &frame, &screen)
+                        .map_err(|refusal| refusal.into_error(window_id))
+                })
             })
         },
     )?;
@@ -191,16 +202,21 @@ fn press_step() -> ActionStep {
     ActionStep::succeeded(PRESS).with_mechanism(StepMechanism::SemanticApi)
 }
 
-/// Presses the element under a screen point of the window, or the nearest
-/// ancestor that advertises `AXPress`. The hit element must belong to the
-/// target window and process, so a popup or a window of another application at
-/// the same point is never pressed. `None` means nothing there can be pressed.
-fn press_at(
+/// The element under a screen point of the window, and the nearest ancestor of
+/// it that advertises `AXPress`. The hit element must belong to the target
+/// window and process, so a popup or a window of another application at the
+/// same point is never pressed or read for its foreground effect.
+struct HitProbe {
+    hit: AXElement,
+    pressable: Option<AXElement>,
+}
+
+fn probe_at(
     pid: i32,
     number: i64,
     screen: &Point,
     deadline: Deadline,
-) -> Result<Option<DeliveryObservation>, AdapterError> {
+) -> Result<Option<HitProbe>, AdapterError> {
     let listed = soft(elements_for_known_number(
         pid,
         number,
@@ -217,7 +233,7 @@ fn press_at(
         return Ok(None);
     }
     let pressable = find_actionable(
-        hit,
+        hit.clone(),
         |element| Ok::<_, AdapterError>(advertises_action(element, PRESS, deadline) == Some(true)),
         |element| {
             Ok(surface_read::element(element, "AXParent", deadline)
@@ -225,10 +241,21 @@ fn press_at(
                 .flatten())
         },
     )?;
-    let Some(element) = pressable else {
+    Ok(Some(HitProbe { hit, pressable }))
+}
+
+/// Presses the element under the point, unless the policy refuses what that
+/// press would show the user. `None` means nothing there can be pressed.
+fn press_rung(
+    probe: Option<&HitProbe>,
+    policy: InteractionPolicy,
+    deadline: Deadline,
+) -> Result<Option<DeliveryObservation>, AdapterError> {
+    let Some(element) = probe.and_then(|probe| probe.pressable.as_ref()) else {
         return Ok(None);
     };
-    Ok(match perform_observed_action(&element, PRESS, deadline)? {
+    refuse_press(element, policy, deadline)?;
+    Ok(match perform_observed_action(element, PRESS, deadline)? {
         DeliveryOutcome::Delivered(observation) => Some(observation),
         _ => None,
     })
