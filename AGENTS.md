@@ -89,8 +89,10 @@ check. Bypass it only in an emergency: `git commit --no-verify` or `SKIP_PRECOMM
 - Use Conventional Commits: `feat:`, `fix:`, `feat!:` or a `BREAKING CHANGE:` footer, `docs:`, `style:`, `refactor:`,
   `perf:`, `chore:`, `ci:`, `test:`. Write `type: imperative summary` in lowercase after the colon, and say why.
 - Versions follow semver from 1.0.0. A release is one PR that bumps the workspace version in `Cargo.toml`,
-  `Cargo.lock`, `npm/package.json` and `CHANGELOG.md`. Merging it starts `.github/workflows/release.yml`, which
-  publishes npm and the GitHub release; `docs/releasing.md` has the steps.
+  `Cargo.lock`, `npm/package.json`, `CHANGELOG.md` and the generated `apps/docs/content/docs/changelog.mdx`
+  (`node scripts/sync-docs-changelog.js`). CI and the pre-commit hook check the docs page only when the version
+  changes. Merging it starts `.github/workflows/release.yml`, which publishes npm and the GitHub release;
+  `docs/releasing.md` has the steps.
 
 ## Architecture
 

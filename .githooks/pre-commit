@@ -121,6 +121,12 @@ run() {
     fi
 }
 
+if command -v node >/dev/null 2>&1; then
+    run "Docs changelog parity on a release bump" node scripts/check-docs-changelog.js
+else
+    printf 'pre-commit: node not found in PATH — skipping the docs changelog gate (CI gate)\n'
+fi
+
 run "Rust source rules" scripts/check-rust-file-size.sh
 run "Architecture boundaries" scripts/check-architecture.sh
 run "No delivery-plan references in source" scripts/check-no-phase-references.sh
