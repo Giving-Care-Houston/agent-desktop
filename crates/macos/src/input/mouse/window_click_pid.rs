@@ -1,22 +1,19 @@
-//! The PID-targeted event rung. Each event is stamped with the window it is for
-//! and posted to the window's process only, so nothing here moves the pointer,
-//! raises a window or takes focus. `verify` runs before each press: a window
-//! that moved or was covered since the last check stops the click unsent.
+//! The raw window stamp of a PID-targeted click event. The actions layer decides
+//! when to post and posts to the window's process only.
 
-use agent_desktop_core::{AdapterError, Deadline, ErrorCode, MouseButton, MouseEvent, Point};
+use agent_desktop_core::{AdapterError, ErrorCode, Point};
 use core_graphics::{
-    event::{CGEvent, CGEventType, CGMouseButton, EventField},
+    event::{CGEvent, CGEventType, EventField},
     geometry::CGPoint,
     sys::CGEventRef,
 };
 use foreign_types::ForeignType;
 
-use crate::actions::DeliveryTracker;
 use std::{
     ffi::{CStr, c_void},
     ptr::NonNull,
     sync::OnceLock,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 type SetEventField = unsafe extern "C" fn(CGEventRef, u32, i64);
@@ -27,10 +24,8 @@ const EVENT_CLICK_GROUP: u32 = 58;
 const WINDOW_POINTER_SUBTYPE: i64 = 3;
 const MOVE_PHASE: i64 = 2;
 const CLICK_PHASE: i64 = 3;
-const PRESS_HOLD: Duration = Duration::from_millis(10);
-const REPEAT_GAP: Duration = Duration::from_millis(30);
 
-pub(super) struct WindowClickRoute {
+pub(crate) struct WindowClickRoute {
     pid: i32,
     window_number: i64,
     window_point: CGPoint,
@@ -41,7 +36,7 @@ pub(super) struct WindowClickRoute {
 }
 
 impl WindowClickRoute {
-    pub(super) fn new(
+    pub(crate) fn new(
         pid: i32,
         window_number: i64,
         point: &Point,
@@ -75,7 +70,15 @@ impl WindowClickRoute {
         })
     }
 
-    pub(super) fn post(&self, event: &CGEvent) {
+    pub(crate) fn pid(&self) -> i32 {
+        self.pid
+    }
+
+    pub(crate) fn screen(&self) -> CGPoint {
+        self.screen
+    }
+
+    pub(crate) fn stamp(&self, event: &CGEvent) {
         let phase = if matches!(event.get_type(), CGEventType::MouseMoved) {
             MOVE_PHASE
         } else {
@@ -114,7 +117,6 @@ impl WindowClickRoute {
                 (self.set_field)(raw, field, value);
             }
         }
-        event.post_to_pid(self.pid);
     }
 }
 
@@ -151,64 +153,6 @@ fn load_symbols_from(path: &CStr, names: [&CStr; 2]) -> Option<(SetEventField, S
 
 fn symbol(library: NonNull<c_void>, name: &CStr) -> Option<NonNull<c_void>> {
     NonNull::new(unsafe { libc::dlsym(library.as_ptr(), name.as_ptr()) })
-}
-
-fn button_events(button: &MouseButton) -> (CGMouseButton, CGEventType, CGEventType) {
-    match button {
-        MouseButton::Left => (
-            CGMouseButton::Left,
-            CGEventType::LeftMouseDown,
-            CGEventType::LeftMouseUp,
-        ),
-        MouseButton::Right => (
-            CGMouseButton::Right,
-            CGEventType::RightMouseDown,
-            CGEventType::RightMouseUp,
-        ),
-        MouseButton::Middle => (
-            CGMouseButton::Center,
-            CGEventType::OtherMouseDown,
-            CGEventType::OtherMouseUp,
-        ),
-    }
-}
-
-pub(super) fn deliver(
-    route: &WindowClickRoute,
-    event: &MouseEvent,
-    count: u32,
-    deadline: Deadline,
-    verify: &mut dyn FnMut() -> Result<(), AdapterError>,
-) -> Result<(), AdapterError> {
-    let source = super::event_source()?;
-    let (cg_button, down_type, up_type) = button_events(&event.button);
-    let flags = super::event_flags(&event.modifiers);
-    let make = |event_type| {
-        super::create_event_with_source(&source, event_type, route.screen, cg_button, flags)
-    };
-    let mut delivery = DeliveryTracker::default();
-    let moved = make(CGEventType::MouseMoved)?;
-    verify()?;
-    route.post(&moved);
-    delivery.mark_delivered();
-    super::sleep_bounded(deadline, REPEAT_GAP, delivery)?;
-    for state in 1..=count {
-        super::ensure_budget(deadline, delivery)?;
-        let down = make(down_type).map_err(|error| delivery.annotate(error))?;
-        let up = make(up_type).map_err(|error| delivery.annotate(error))?;
-        down.set_integer_value_field(EventField::MOUSE_EVENT_CLICK_STATE, i64::from(state));
-        up.set_integer_value_field(EventField::MOUSE_EVENT_CLICK_STATE, i64::from(state));
-        verify().map_err(|error| delivery.annotate(error))?;
-        route.post(&down);
-        delivery.mark_delivered();
-        let held = super::sleep_bounded(deadline, PRESS_HOLD, delivery);
-        route.post(&up);
-        held?;
-        if state < count {
-            super::sleep_bounded(deadline, REPEAT_GAP, delivery)?;
-        }
-    }
-    Ok(())
 }
 
 #[link(name = "CoreGraphics", kind = "framework")]

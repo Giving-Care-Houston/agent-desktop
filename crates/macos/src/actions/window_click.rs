@@ -6,21 +6,19 @@
 //! window.
 
 use agent_desktop_core::{
-    ActionResult, ActionStep, AdapterError, Deadline, DeliveryObservation, DeliveryOutcome,
-    DeliverySemantics, ErrorCode, MouseEvent, MouseEventKind, OperationReport, OperationTarget,
-    Point, Rect, StepMechanism, WindowInfo, find_actionable, is_plain_click, to_screen,
+    ActionResult, ActionStep, AdapterError, Deadline, DeliveryObservation, DeliverySemantics,
+    ErrorCode, MouseEvent, OperationReport, OperationTarget, Point, Rect, StepMechanism,
+    is_plain_click, rect_contains, to_screen,
 };
 
-use super::window_click_pid::{WindowClickRoute, deliver};
-use crate::actions::ax_perform::{advertises_action, perform_observed_action};
+use super::window_click_deliver::deliver;
+use super::window_click_press::press_at;
+use crate::input::mouse::window_click_pid::WindowClickRoute;
 use crate::system::window::cg_window::WindowRecord;
 use crate::system::window::cg_window_stack::capture_stack_once;
-use crate::system::window::window_resolve::{
-    observation_window_element, parse_window_number, window_not_found,
-};
-use crate::tree::{AXElement, element_for_pid, properties::ax_ipc, surface_read};
+use crate::system::window::window_resolve::{parse_window_number, window_not_found};
 
-const PRESS: &str = "AXPress";
+pub(super) const PRESS: &str = "AXPress";
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Refusal {
@@ -51,15 +49,6 @@ fn click_resolved(
     event: MouseEvent,
     deadline: Deadline,
 ) -> Result<OperationReport, AdapterError> {
-    let MouseEventKind::Click { count } = event.kind else {
-        return Err(AdapterError::new(
-            ErrorCode::InvalidArgs,
-            "Window input requires a mouse click",
-        )
-        .unsent());
-    };
-    super::validate_point(&event.point).map_err(AdapterError::unsent)?;
-    agent_desktop_core::validate_mouse_click_count(count).map_err(AdapterError::unsent)?;
     let record = live_record(window_id, deadline)?;
     let (pid, number, frame) = (record.pid, record.window_number, record.bounds);
     let window = record.into_window_info(false, None, false)?;
@@ -70,7 +59,7 @@ fn click_resolved(
         || press_at(&window, pid, &screen, deadline),
         || {
             let route = WindowClickRoute::new(pid, number, &event.point, &screen)?;
-            deliver(&route, &event, count, deadline, &mut || {
+            deliver(&route, &event, deadline, &mut || {
                 let stack = capture_stack_once(deadline)?;
                 admit(&stack, number, &frame, &screen)
                     .map_err(|refusal| refusal.into_error(window_id))
@@ -127,7 +116,7 @@ pub(super) fn admit(
     let covering = stack
         .iter()
         .take_while(|above| above.window_number != target)
-        .find(|above| above.visible && agent_desktop_core::rect_contains(&above.bounds, screen));
+        .find(|above| above.visible && rect_contains(&above.bounds, screen));
     match covering {
         None => Ok(()),
         Some(above) if above.pid == record.pid => Err(Refusal::LowerSibling {
@@ -170,79 +159,6 @@ impl Refusal {
             .with_suggestion("Use a ref action or choose the frontmost window of that app"),
         };
         error.with_disposition(DeliverySemantics::not_delivered())
-    }
-}
-
-/// Presses the element under a screen point of the window, or the nearest
-/// ancestor that advertises `AXPress`. The hit element must belong to the
-/// target window and process, so a popup or a window of another application at
-/// the same point is never pressed. `None` means nothing there can be pressed.
-fn press_at(
-    window: &WindowInfo,
-    pid: i32,
-    screen: &Point,
-    deadline: Deadline,
-) -> Result<Option<DeliveryObservation>, AdapterError> {
-    let window = match observation_window_element(window, deadline) {
-        Ok(element) => element,
-        Err(error) if error.code == ErrorCode::Timeout => return Err(error),
-        Err(_) => return Ok(None),
-    };
-    let (status, raw) = ax_ipc::element_at_position(
-        &element_for_pid(pid),
-        (screen.x as f32, screen.y as f32),
-        deadline,
-    );
-    if status != accessibility_sys::kAXErrorSuccess || raw.is_null() {
-        return Ok(None);
-    }
-    let hit = AXElement(raw);
-    if !belongs_to(&hit, pid, &window, deadline)? {
-        return Ok(None);
-    }
-    let pressable = find_actionable(
-        hit,
-        |element| Ok::<_, AdapterError>(advertises_action(element, PRESS, deadline) == Some(true)),
-        |element| {
-            Ok(surface_read::element(element, "AXParent", deadline)
-                .ok()
-                .flatten())
-        },
-    )?;
-    let Some(element) = pressable else {
-        return Ok(None);
-    };
-    Ok(match perform_observed_action(&element, PRESS, deadline)? {
-        DeliveryOutcome::NotDelivered => None,
-        DeliveryOutcome::Satisfied => Some(DeliveryObservation::Unverified),
-        DeliveryOutcome::Delivered(observation) => Some(observation),
-    })
-}
-
-fn belongs_to(
-    hit: &AXElement,
-    pid: i32,
-    window: &AXElement,
-    deadline: Deadline,
-) -> Result<bool, AdapterError> {
-    if ax_ipc::pid(hit, deadline) != Ok(pid) {
-        return Ok(false);
-    }
-    let role = soft(surface_read::string(hit, "AXRole", deadline))?;
-    let owner = if role.as_deref() == Some("AXWindow") {
-        Some(hit.clone())
-    } else {
-        soft(surface_read::element(hit, "AXWindow", deadline))?
-    };
-    Ok(owner
-        .is_some_and(|owner| crate::tree::properties::capabilities::same_element(&owner, window)))
-}
-
-fn soft<T>(read: Result<Option<T>, AdapterError>) -> Result<Option<T>, AdapterError> {
-    match read {
-        Err(error) if error.code == ErrorCode::Timeout => Err(error),
-        Err(_) => Ok(None),
-        Ok(value) => Ok(value),
     }
 }
 

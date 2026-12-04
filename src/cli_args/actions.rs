@@ -154,7 +154,7 @@ pub(crate) struct ScrollArgs {
 pub(crate) struct PressArgs {
     #[arg(
         value_name = "COMBO",
-        help = "Key combo: return, escape, cmd+c, shift+tab ..."
+        help = "Key combo: return, escape, cmd+c, shift+tab ...; side modifiers lcmd rcmd lctrl rctrl lopt ropt lshift rshift, and the key may be one (lcmd+rcmd)"
     )]
     pub combo: String,
     #[arg(

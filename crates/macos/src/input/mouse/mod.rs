@@ -321,6 +321,4 @@ pub(crate) mod mouse_scroll;
 mod tests;
 
 #[cfg(target_os = "macos")]
-pub(crate) mod window_click;
-#[cfg(target_os = "macos")]
-mod window_click_pid;
+pub(crate) mod window_click_pid;

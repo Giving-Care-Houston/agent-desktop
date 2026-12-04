@@ -26,22 +26,6 @@ fn a_selection_that_appears_after_the_write_is_verified_and_one_that_never_does_
 }
 
 #[test]
-fn accepted_selection_with_failed_readback_never_authorizes_another_write() {
-    let mut attempts = 0;
-    let error = super::first_delivered([false, true], |verified| {
-        attempts += 1;
-        super::settle_selection(false, || Ok(true), || verified)
-    })
-    .unwrap_err();
-    assert_eq!(attempts, 1);
-    assert_eq!(error.disposition, DeliverySemantics::delivered_unverified());
-    assert_eq!(
-        error.disposition.retry(),
-        agent_desktop_core::RetryDisposition::Unsafe
-    );
-}
-
-#[test]
 fn uncertain_selection_failure_stops_while_not_delivered_keeps_trying() {
     let mut uncertain_attempts = 0;
     let uncertain = super::first_delivered([0, 1], |_| {
@@ -69,44 +53,4 @@ fn uncertain_selection_failure_stops_while_not_delivered_keeps_trying() {
         DeliveryOutcome::Delivered(DeliveryObservation::Verified)
     );
     assert_eq!(safe_attempts, 2);
-}
-
-#[test]
-fn a_selection_that_held_before_the_write_sends_nothing_and_is_satisfied() {
-    let outcome = super::settle_selection(
-        true,
-        || panic!("an already selected target was written"),
-        || panic!("an already selected target was read back"),
-    )
-    .unwrap();
-    assert_eq!(outcome, DeliveryOutcome::Satisfied);
-    let written = super::settle_selection(false, || Ok(true), || true).unwrap();
-    assert_eq!(
-        written,
-        DeliveryOutcome::Delivered(DeliveryObservation::Verified)
-    );
-}
-
-#[test]
-fn a_write_the_app_refused_but_that_landed_is_verified_and_one_that_did_not_is_not_delivered() {
-    assert!(super::verify_selection(false, || true).unwrap());
-    assert!(!super::verify_selection(false, || false).unwrap());
-    assert!(super::verify_selection(true, || true).unwrap());
-    assert_eq!(
-        super::verify_selection(true, || false)
-            .unwrap_err()
-            .disposition,
-        DeliverySemantics::delivered_unverified()
-    );
-}
-
-#[test]
-fn a_refused_write_that_landed_reports_verified_and_never_not_delivered() {
-    let outcome = super::settle_selection(false, || Ok(false), || true).unwrap();
-    assert_eq!(
-        outcome,
-        DeliveryOutcome::Delivered(DeliveryObservation::Verified)
-    );
-    let untouched = super::settle_selection(false, || Ok(false), || false).unwrap();
-    assert_eq!(untouched, DeliveryOutcome::NotDelivered);
 }

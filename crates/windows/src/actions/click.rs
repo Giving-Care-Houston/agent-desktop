@@ -139,6 +139,15 @@ mod imp {
         )
     }
 
+    pub(crate) fn clickable(element: &UIAElement) -> bool {
+        let invokable = invoke_available(element);
+        is_selectable_item(element)
+            || is_tab_item(element)
+            || legacy_default_action_available(element)
+            || invokable
+            || disclosure_goal(element, invokable).is_some()
+    }
+
     fn is_selectable_item(element: &UIAElement) -> bool {
         let control_type = read_one(element, TreeProperty::ControlType).number();
         matches!(control_type, Some(id) if id == ControlType::ListItem as i32 || id == ControlType::TreeItem as i32)
@@ -160,6 +169,8 @@ mod imp {
 }
 
 pub(crate) use imp::click_steps;
+#[cfg(target_os = "windows")]
+pub(crate) use imp::clickable;
 
 #[cfg(test)]
 #[path = "click_tests.rs"]

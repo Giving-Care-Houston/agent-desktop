@@ -50,7 +50,6 @@ pub(crate) enum WindowRecordScope<'a> {
     Pid(i32),
     Pids(&'a rustc_hash::FxHashSet<i32>),
     Window(i64),
-    All,
 }
 
 impl WindowRecordScope<'_> {
@@ -59,7 +58,6 @@ impl WindowRecordScope<'_> {
             Self::Pid(expected) => pid == expected,
             Self::Pids(expected) => expected.contains(&pid),
             Self::Window(expected) => window_number == expected,
-            Self::All => true,
         }
     }
 }
@@ -364,7 +362,7 @@ pub(crate) fn bool_field(dict: &WindowDictionary, key: &str) -> Result<bool, Ada
         .ok_or_else(|| invalid_field_error(key))
 }
 
-fn rect_field(dict: &WindowDictionary, key: &str) -> Option<Rect> {
+pub(super) fn rect_field(dict: &WindowDictionary, key: &str) -> Option<Rect> {
     use crate::tree::properties::cf_type::borrowed_cf_dictionary;
     use core_foundation::base::TCFType;
 

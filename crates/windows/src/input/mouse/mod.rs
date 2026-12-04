@@ -277,7 +277,6 @@ pub(crate) mod mouse_send;
 #[cfg(all(test, target_os = "windows"))]
 #[path = "mouse_tests.rs"]
 mod tests;
-pub(crate) mod window_click;
 
 #[cfg(all(test, target_os = "windows"))]
 #[path = "mouse_wheel_tests.rs"]

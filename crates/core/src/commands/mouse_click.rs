@@ -67,11 +67,6 @@ fn execute_in_window(
         y: args.y,
     };
     point.validate()?;
-    if point.x < 0.0 || point.y < 0.0 {
-        return Err(AppError::invalid_input(
-            "--window-xy must not be negative; it is relative to the window's top-left corner",
-        ));
-    }
     let lease = crate::commands::helpers::acquire_interaction_lease(adapter)?;
     let report = adapter.mouse_click_for_window(
         window_id,

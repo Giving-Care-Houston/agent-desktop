@@ -256,8 +256,6 @@ fn window_click_needs_no_headed_policy_and_never_uses_the_pointer() {
 fn window_click_refuses_bad_points_and_counts_before_dispatch() {
     let adapter = window_adapter();
     let cases = [
-        window_args(-1.0, 5.0, 1),
-        window_args(5.0, -0.5, 1),
         window_args(f64::NAN, 5.0, 1),
         window_args(f64::INFINITY, 5.0, 1),
         window_args(5.0, 5.0, 0),

@@ -63,6 +63,16 @@ pub fn find_actionable<T, E>(
     Ok(None)
 }
 
+/// A failed read of an optional property counts as absent, except a timeout,
+/// which ends the search because the answer is unknown.
+pub fn soft<T>(read: Result<Option<T>, AdapterError>) -> Result<Option<T>, AdapterError> {
+    match read {
+        Err(error) if error.code == ErrorCode::Timeout => Err(error),
+        Err(_) => Ok(None),
+        Ok(value) => Ok(value),
+    }
+}
+
 pub fn nothing_actionable() -> AdapterError {
     AdapterError::new(
         ErrorCode::ActionNotSupported,

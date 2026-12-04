@@ -23,7 +23,7 @@ impl InputOps for MacOSAdapter {
         event: MouseEvent,
         lease: &InteractionLease,
     ) -> Result<OperationReport, AdapterError> {
-        crate::input::mouse::window_click::click_window(window_id, event, lease.deadline())
+        crate::actions::window_click::click_window(window_id, event, lease.deadline())
     }
 
     fn key_event(

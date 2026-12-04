@@ -178,15 +178,11 @@ fn combo_to_ax_modifiers(combo: &KeyCombo) -> u32 {
     };
     encoded |= combo.modifiers.iter().fold(0, |modifiers, modifier| {
         modifiers
-            | match modifier {
-                Modifier::Shift | Modifier::LeftShift | Modifier::RightShift => {
-                    AX_MENU_MODIFIER_SHIFT
-                }
-                Modifier::Alt | Modifier::LeftAlt | Modifier::RightAlt => AX_MENU_MODIFIER_OPTION,
-                Modifier::Ctrl | Modifier::LeftCtrl | Modifier::RightCtrl => {
-                    AX_MENU_MODIFIER_CONTROL
-                }
-                Modifier::Meta | Modifier::LeftMeta | Modifier::RightMeta => 0,
+            | match modifier.generic() {
+                Modifier::Shift => AX_MENU_MODIFIER_SHIFT,
+                Modifier::Alt => AX_MENU_MODIFIER_OPTION,
+                Modifier::Ctrl => AX_MENU_MODIFIER_CONTROL,
+                _ => 0,
             }
     });
     encoded

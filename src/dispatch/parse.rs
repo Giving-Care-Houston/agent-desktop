@@ -115,15 +115,11 @@ pub(crate) fn parse_modifiers(values: &[String]) -> Result<Vec<Modifier>, AppErr
 }
 
 pub(crate) fn parse_modifier(s: &str) -> Result<Modifier, AppError> {
-    match s.to_ascii_lowercase().as_str() {
-        "shift" => Ok(Modifier::Shift),
-        "meta" | "cmd" | "command" | "super" | "win" => Ok(Modifier::Meta),
-        "ctrl" | "control" => Ok(Modifier::Ctrl),
-        "alt" | "option" => Ok(Modifier::Alt),
-        _ => Err(AppError::invalid_input(
-            "Unknown modifier. Valid: shift, meta, ctrl, alt (cmd, command, super and win are aliases of meta)",
-        )),
-    }
+    Modifier::from_name(&s.to_ascii_lowercase()).ok_or_else(|| {
+        AppError::invalid_input(
+            "Unknown modifier. Valid: shift, meta, ctrl, alt (cmd, command, super and win are aliases of meta), and the side-specific lcmd, rcmd, lctrl, rctrl, lopt, ropt, lshift, rshift",
+        )
+    })
 }
 
 pub(crate) fn build_launch_options(

@@ -3,21 +3,21 @@
 //! `GetAccessibleAtPoint` in window coordinates, followed level by level from
 //! the window as toolkits that answer one level at a time need, names the
 //! element under it, and that element, or the nearest ancestor (at most four
-//! up) that offers a click verb, takes that action. No pointer moves, no key or button event is synthesized and no window is
+//! up) that offers a click verb, takes the same click `click <ref>` performs.
+//! No pointer moves, no key or button event is synthesized and no window is
 //! raised.
 
 use agent_desktop_core::{
     ActionResult, ActionStep, AdapterError, Deadline, ErrorCode, InteractionLease, MouseEvent,
     OperationReport, OperationTarget, Rect, StepMechanism, WindowInfo, find_actionable,
-    is_plain_click, nothing_actionable, to_screen,
+    is_plain_click, nothing_actionable, soft, to_screen,
 };
-use std::cell::RefCell;
 
 use zbus::Connection;
 
-use crate::actions::action_call::{do_action, resolve_verb};
+use crate::actions::action_call::resolve_verb;
+use crate::actions::click::click;
 use crate::actions::context::Target;
-use crate::actions::write::mutation::WriteReply;
 use crate::system::window::window_id;
 use crate::system::window::window_ops::{require_complete_frames, windows_of_process};
 use crate::system::{SharedBus, owner_process_id, within};
@@ -60,44 +60,21 @@ fn locate_window(
     Ok((info, window))
 }
 
-fn soft<T>(read: Result<T, AdapterError>) -> Result<Option<T>, AdapterError> {
-    match read {
-        Ok(value) => Ok(Some(value)),
-        Err(error) if error.code == ErrorCode::Timeout => Err(error),
-        Err(_) => Ok(None),
-    }
-}
-
-struct ClickPlan {
-    names: Vec<String>,
-    verbs: &'static [&'static str],
-}
-
-fn click_plan(
+fn is_pressable(
     bus: &SharedBus,
     element: &AtspiElement,
     deadline: Deadline,
-) -> Result<Option<ClickPlan>, AdapterError> {
+) -> Result<bool, AdapterError> {
     let handle = element.clone().into_native_handle();
-    let Some(view) = soft(read_node_view(bus, &handle, deadline))? else {
-        return Ok(None);
+    let Some(view) = soft(read_node_view(bus, &handle, deadline).map(Some))? else {
+        return Ok(false);
     };
-    let verbs = click_verbs(view.role());
     Ok(view
         .action_names()
-        .filter(|names| resolve_verb(names, verbs).is_some())
-        .map(|names| ClickPlan {
-            names: names.to_vec(),
-            verbs,
-        }))
+        .is_some_and(|names| resolve_verb(names, click_verbs(view.role())).is_some()))
 }
 
-fn press(
-    bus: &SharedBus,
-    element: &AtspiElement,
-    plan: &ClickPlan,
-    deadline: Deadline,
-) -> Result<(), AdapterError> {
+fn press(bus: &SharedBus, element: &AtspiElement, deadline: Deadline) -> Result<(), AdapterError> {
     let handle = element.clone().into_native_handle();
     let target = Target {
         bus,
@@ -105,13 +82,8 @@ fn press(
         element: atspi_element(&handle)?,
         deadline,
     };
-    match do_action(&target, &plan.names, plan.verbs)? {
-        WriteReply::Done => Ok(()),
-        WriteReply::Absent => Err(unsent(
-            ErrorCode::ActionFailed,
-            "The element declined its click action",
-        )),
-    }
+    click(&target)?;
+    Ok(())
 }
 
 pub(crate) fn click_window(
@@ -175,15 +147,9 @@ pub(crate) fn click_window(
         ));
     }
     let deepest = chain[chain.len() - 1].clone();
-    let plan = RefCell::new(None);
-    let found = find_actionable(
+    let element = find_actionable(
         deepest,
-        |element| {
-            let found = click_plan(bus, element, deadline)?;
-            let pressable = found.is_some();
-            *plan.borrow_mut() = found;
-            Ok::<bool, AdapterError>(pressable)
-        },
+        |element| is_pressable(bus, element, deadline),
         |element| {
             Ok(nodes
                 .verified_parent(element)?
@@ -195,11 +161,9 @@ pub(crate) fn click_window(
                     parent
                 }))
         },
-    )?;
-    let (Some(element), Some(plan)) = (found, plan.into_inner()) else {
-        return Err(nothing_actionable());
-    };
-    press(bus, &element, &plan, deadline)?;
+    )?
+    .ok_or_else(nothing_actionable)?;
+    press(bus, &element, deadline)?;
     Ok(OperationReport::new(
         ActionResult::delivered_unverified("mouse-click").with_steps(vec![
             ActionStep::succeeded(STEP_LABEL)

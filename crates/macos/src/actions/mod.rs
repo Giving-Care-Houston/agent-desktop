@@ -28,6 +28,12 @@ mod scroll_read;
 pub(crate) mod select;
 pub(crate) mod toggle_state;
 pub(crate) mod type_text;
+#[cfg(target_os = "macos")]
+pub(crate) mod window_click;
+#[cfg(target_os = "macos")]
+mod window_click_deliver;
+#[cfg(target_os = "macos")]
+mod window_click_press;
 
 pub(crate) use delivery_tracker::DeliveryTracker;
 pub(crate) use dispatch::perform_action;

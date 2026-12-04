@@ -1,15 +1,20 @@
 use super::*;
 use agent_desktop_core::ErrorCode;
+use std::cell::Cell;
 
 #[test]
-fn invoke_beats_toggle_beats_selection_item() {
-    assert_eq!(choose_pattern(true, true, true), Some(Pattern::Invoke));
-    assert_eq!(choose_pattern(false, true, true), Some(Pattern::Toggle));
-    assert_eq!(
-        choose_pattern(false, false, true),
-        Some(Pattern::SelectionItem)
-    );
-    assert_eq!(choose_pattern(false, false, false), None);
+fn a_target_that_cannot_be_built_stops_the_action_before_it_runs() {
+    let ran = Cell::new(false);
+    let error = deliver_to_target(
+        Err(AdapterError::new(ErrorCode::Internal, "no token")),
+        || {
+            ran.set(true);
+            Ok(ActionResult::delivered_unverified("click"))
+        },
+    )
+    .expect_err("no target");
+    assert_eq!(error.code, ErrorCode::Internal);
+    assert!(!ran.get());
 }
 
 #[test]
