@@ -22,6 +22,7 @@ permissions: {}
 jobs:
   proof:
     name: macOS change proof
+    if: vars.PROOF_MACOS_ENABLED == '1'
     runs-on: [self-hosted, macOS, agent-desktop-e2e]
     timeout-minutes: 120
     permissions:

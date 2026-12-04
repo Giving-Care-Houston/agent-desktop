@@ -23,6 +23,7 @@ permissions: {}
 jobs:
   proof:
     name: Linux change proof
+    if: vars.LINUX_E2E_RUNNER != ''
     runs-on: ${{ vars.LINUX_E2E_RUNNER }}
     timeout-minutes: 120
     permissions:
