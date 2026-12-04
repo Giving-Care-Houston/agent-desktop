@@ -89,28 +89,39 @@ fn an_unreadable_ancestor_is_refused_unsent_without_headed() {
 
 #[test]
 fn a_single_hop_hit_still_climbs_real_ancestors_for_foreground_checks() {
+    let window = node("/window");
     let chain = [node("/combo/button")];
     let parent_of = |el: &AtspiElement| {
         Ok(match el.path() {
             "/combo/button" => Some(node("/combo")),
             "/combo" => Some(node("/panel")),
+            "/panel" => Some(node("/window")),
             _ => None,
         })
     };
 
-    let targets = foreground_targets(&chain, &node("/combo/button"), parent_of).unwrap();
+    let targets = foreground_targets(&window, &chain, &node("/combo/button"), parent_of).unwrap();
 
     assert_eq!(paths(&targets), ["/combo/button", "/combo", "/panel"]);
 }
 
 #[test]
-fn an_ancestor_climb_error_surfaces_so_headless_fails_closed() {
-    let chain = [node("/button")];
-    let err = foreground_targets(&chain, &node("/button"), |_| {
+fn an_unverified_parent_before_the_window_fails_closed() {
+    let window = node("/window");
+    let chain = [node("/combo/button")];
+    let broken = foreground_targets(&window, &chain, &node("/combo/button"), |el| {
+        Ok(match el.path() {
+            "/combo/button" => Some(node("/combo")),
+            _ => None,
+        })
+    })
+    .unwrap_err();
+    assert_eq!(broken.code, ErrorCode::ActionFailed);
+
+    let err = foreground_targets(&window, &chain, &node("/combo/button"), |_| {
         Err(AdapterError::new(ErrorCode::ActionFailed, "parent fault"))
     })
     .unwrap_err();
-
     assert_eq!(err.code, ErrorCode::ActionFailed);
 }
 

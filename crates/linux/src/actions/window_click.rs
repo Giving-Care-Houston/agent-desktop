@@ -206,12 +206,13 @@ fn logical_point(
 }
 
 /// The nodes a click could show a foreground effect from: the landing node at
-/// the point, the pressed node, and its live ancestors up to the window
-/// (climbing `parent` so a single-hop hit query cannot skip a combo box, menu
-/// button or dialog owner above a deep descendant). Returns `Err` when an
-/// ancestor cannot be read or the climb does not reach the window within the
-/// cap, so headless callers fail closed.
+/// the point, the pressed node, and every live ancestor climbing `parent` until
+/// `window` is reached, so a single-hop hit query cannot skip a combo box, menu
+/// button or dialog owner above a deep descendant. Returns `Err` when `parent`
+/// fails, returns `None` before reaching `window`, leaves `window`'s bus, cycles
+/// or exceeds the cap, so headless callers fail closed on any unverified path.
 fn foreground_targets(
+    window: &AtspiElement,
     chain: &[AtspiElement],
     element: &AtspiElement,
     mut parent: impl FnMut(&AtspiElement) -> Result<Option<AtspiElement>, AdapterError>,
@@ -221,20 +222,30 @@ fn foreground_targets(
     push_unique(&mut targets, start.clone());
     push_unique(&mut targets, element.clone());
     let mut current = start.clone();
-    let mut reached_top = false;
+    let mut reached_window = false;
     for _ in 0..FOREGROUND_ANCESTOR_LIMIT {
         let Some(next) = parent(&current)? else {
-            reached_top = true;
-            break;
+            return Err(unsent(
+                ErrorCode::ActionFailed,
+                "Could not verify ancestors up to the window",
+            ));
         };
-        if targets.iter().any(|seen| same(seen, &next)) && !same(&next, element) {
-            reached_top = true;
+        if same(&next, window) {
+            reached_window = true;
             break;
+        }
+        if !same_bus(next.bus_name(), window.bus_name())
+            || (targets.iter().any(|seen| same(seen, &next)) && !same(&next, element))
+        {
+            return Err(unsent(
+                ErrorCode::ActionFailed,
+                "Could not verify ancestors up to the window",
+            ));
         }
         push_unique(&mut targets, next.clone());
         current = next;
     }
-    if !reached_top {
+    if !reached_window {
         return Err(unsent(
             ErrorCode::ActionFailed,
             "Ancestor chain exceeded foreground inspection depth",
@@ -314,16 +325,11 @@ pub(crate) fn click_window(
     if !policy.allow_focus_steal {
         let mut request = ActionRequest::headless(Action::Click);
         request.policy = policy;
-        let targets = match foreground_targets(&chain, &element, |node| {
-            Ok(nodes
-                .verified_parent(node)?
-                .filter(|parent| {
-                    *parent != window && same_bus(parent.bus_name(), window.bus_name())
-                })
-                .map(|mut parent| {
-                    parent.set_ancestry(ancestry::child(&window, None));
-                    parent
-                }))
+        let targets = match foreground_targets(&window, &chain, &element, |node| {
+            Ok(nodes.verified_parent(node)?.map(|mut parent| {
+                parent.set_ancestry(ancestry::child(&window, None));
+                parent
+            }))
         }) {
             Ok(targets) => targets,
             Err(_) => {
