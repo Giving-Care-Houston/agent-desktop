@@ -28,7 +28,7 @@ while [ "$SECONDS" -lt 3600 ]; do
       READY=false
       break
     fi
-    echo "${WORKFLOW} at ${SOURCE_SHA}: ${STATE}"
+    echo "${WORKFLOW} at ${SOURCE_SHA}: ${STATE}" >&2
     case "$STATE" in
       'completed success') ;;
       'completed cancelled')
