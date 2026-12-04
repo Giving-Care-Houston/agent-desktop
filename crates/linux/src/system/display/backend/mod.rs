@@ -9,6 +9,7 @@ use agent_desktop_core::{AdapterError, CursorOverlayControl, Deadline, DisplayIn
 
 mod mutter;
 mod select;
+mod wayland_output;
 mod x11;
 
 pub(crate) use mutter::LogicalMonitor;
@@ -25,6 +26,7 @@ pub(crate) enum Capability {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum BackendId {
     Mutter,
+    WaylandOutput,
     X11,
 }
 

@@ -9,13 +9,14 @@
 use agent_desktop_core::{AdapterError, CursorOverlayControl, Deadline, DisplayInfo};
 
 use super::mutter::Mutter;
+use super::wayland_output::WaylandOutput;
 use super::x11::X11;
 use super::{BackendId, Capability, CompositorBackend};
 use crate::system::display::display_server::DisplayServer;
 
 pub(super) fn order(session: &DisplayServer) -> &'static [BackendId] {
     match session {
-        DisplayServer::Wayland => &[BackendId::Mutter],
+        DisplayServer::Wayland => &[BackendId::Mutter, BackendId::WaylandOutput],
         DisplayServer::X11(_) => &[BackendId::X11],
         DisplayServer::Unavailable(_) => &[],
     }
@@ -54,7 +55,7 @@ fn ask_session<T>(
             _ => String::new(),
         },
     };
-    let backends: [&dyn CompositorBackend; 2] = [&Mutter, &x11];
+    let backends: [&dyn CompositorBackend; 3] = [&Mutter, &WaylandOutput, &x11];
     answer(capability, session, &backends, ask)
 }
 
