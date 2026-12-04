@@ -25,6 +25,20 @@ fn mixed_or_missing_point_forms_are_invalid_args() {
 }
 
 #[test]
+fn the_window_form_resolves_to_its_window_and_point() {
+    let resolved = args(None, Some("w-1"), Some("3,4"))
+        .resolved_point()
+        .unwrap();
+    assert_eq!(resolved, (3.0, 4.0, Some("w-1".to_string())));
+}
+
+#[test]
+fn the_absolute_form_resolves_without_a_window() {
+    let resolved = args(Some("1,2"), None, None).resolved_point().unwrap();
+    assert_eq!(resolved, (1.0, 2.0, None));
+}
+
+#[test]
 fn window_form_reaches_the_adapter_without_headed_policy() {
     let err = mouse_click(
         args(None, Some("w-1"), Some("3,4")),

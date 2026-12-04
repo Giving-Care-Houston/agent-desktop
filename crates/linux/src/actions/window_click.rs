@@ -3,30 +3,30 @@
 //! `GetAccessibleAtPoint` in window coordinates, followed level by level from
 //! the window as toolkits that answer one level at a time need, names the
 //! element under it, and that element, or the nearest ancestor (at most four
-//! up) that offers a click verb, takes the same click `click <ref>` performs.
+//! up) that takes the same click `click <ref>` performs, receives it.
 //! No pointer moves, no key or button event is synthesized and no window is
 //! raised.
 
 use agent_desktop_core::{
     ActionResult, AdapterError, Deadline, ErrorCode, InteractionLease, MouseEvent, OperationReport,
-    OperationTarget, WindowInfo, find_actionable, local_in_frame, nothing_actionable,
+    OperationTarget, WindowInfo, covered, find_actionable, local_in_frame, nothing_actionable,
     require_plain_click, soft,
 };
 
+use futures_util::future::join;
 use zbus::Connection;
 
-use crate::actions::action_call::resolve_verb;
-use crate::actions::click::click;
+use crate::actions::click::{can_click_view, click};
 use crate::actions::context::Target;
 use crate::system::window::window_id;
 use crate::system::window::window_ops::{require_complete_frames, windows_of_process};
-use crate::system::{SharedBus, owner_process_id, within};
-use crate::tree::capabilities::action_names::click_verbs;
+use crate::system::{REGISTRY_ROOT_PATH, SharedBus, owner_process_id, within};
 use crate::tree::capabilities::action_read::read_node_view;
 use crate::tree::element::ancestry;
 use crate::tree::hit_test::hit_descent::{BusNodes, NodeSource, descend};
+use crate::tree::properties::toolkit_trust::{ToolkitKind, kind, read_toolkit};
 use crate::tree::surfaces::window_extents::read_window_extents_async;
-use crate::tree::{AtspiElement, atspi_element};
+use crate::tree::{AtspiElement, Extents, ReadPurpose, atspi_element, read_node_for};
 
 fn unsent(code: ErrorCode, message: &str) -> AdapterError {
     AdapterError::new(code, message).unsent()
@@ -58,6 +58,39 @@ fn locate_window(
     Ok((info, window))
 }
 
+/// The offset Qt needs to turn a window-relative point into the screen
+/// coordinate its `GetAccessibleAtPoint` expects. Qt reports every node's
+/// screen position, while GTK and the others answer window coordinates, so
+/// the offset is the window's screen origin less its window extents.
+fn screen_origin(
+    connection: &Connection,
+    window: &AtspiElement,
+    window_extents: &Extents,
+    deadline: Deadline,
+) -> Result<Option<(i32, i32)>, AdapterError> {
+    let root = AtspiElement::new(window.bus_name(), REGISTRY_ROOT_PATH, window.pid());
+    let (screen, toolkit) = within(deadline, async {
+        Ok(join(
+            read_node_for(connection, window, ReadPurpose::Bounds),
+            read_toolkit(connection, &root),
+        )
+        .await)
+    })?;
+    if kind(&toolkit?) != ToolkitKind::Qt {
+        return Ok(None);
+    }
+    let Ok((node, _)) = screen else {
+        return Ok(None);
+    };
+    let Some(screen) = node.extents.present().copied() else {
+        return Ok(None);
+    };
+    Ok(screen
+        .x
+        .checked_sub(window_extents.x)
+        .zip(screen.y.checked_sub(window_extents.y)))
+}
+
 fn is_pressable(
     bus: &SharedBus,
     element: &AtspiElement,
@@ -67,9 +100,7 @@ fn is_pressable(
     let Some(view) = soft(read_node_view(bus, &handle, deadline))? else {
         return Ok(false);
     };
-    Ok(view
-        .action_names()
-        .is_some_and(|names| resolve_verb(names, click_verbs(view.role())).is_some()))
+    Ok(can_click_view(&view))
 }
 
 fn press(
@@ -115,7 +146,7 @@ pub(crate) fn click_window(
     let mut nodes = BusNodes {
         connection,
         deadline,
-        screen_origin: None,
+        screen_origin: screen_origin(connection, &window, &frame, deadline)?,
     };
     let chain = descend(&mut nodes, &window, point, deadline)?
         .map(|chain| {
@@ -134,8 +165,7 @@ pub(crate) fn click_window(
         .iter()
         .all(|element| same_bus(element.bus_name(), window.bus_name()))
     {
-        return Err(unsent(
-            ErrorCode::ActionFailed,
+        return Err(covered(
             "The element at that point belongs to another application",
         ));
     }

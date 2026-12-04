@@ -1,5 +1,8 @@
+use agent_desktop_core::AppError;
 use clap::Parser;
 use serde::Deserialize;
+
+use super::point::parse_xy;
 
 fn default_scroll_amount() -> u32 {
     3
@@ -154,7 +157,7 @@ pub(crate) struct ScrollArgs {
 pub(crate) struct PressArgs {
     #[arg(
         value_name = "COMBO",
-        help = "Key combo: return, escape, cmd+c, shift+tab ...; side modifiers lcmd rcmd lctrl rctrl lopt ropt lshift rshift, and the key may be one (lcmd+rcmd)"
+        help = "Key combo: return, escape, cmd+c, shift+tab ...; a side modifier is l or r plus a neutral name, such as lcmd rcmd lwin rwin lsuper rsuper lalt ralt lopt ropt lctrl rctrl lshift rshift, and the key may be one (lcmd+rcmd)"
     )]
     pub combo: String,
     #[arg(
@@ -272,6 +275,26 @@ pub(crate) struct MouseClickArgs {
     )]
     #[serde(default)]
     pub modifiers: Vec<String>,
+}
+
+impl MouseClickArgs {
+    /// The click point and the window it belongs to: absolute `--xy`, or
+    /// `--window-id` with its window-relative `--window-xy`.
+    pub(crate) fn resolved_point(&self) -> Result<(f64, f64, Option<String>), AppError> {
+        match (&self.xy, &self.window_id, &self.window_xy) {
+            (Some(xy), None, None) => {
+                let (x, y) = parse_xy(xy)?;
+                Ok((x, y, None))
+            }
+            (None, Some(window_id), Some(window_xy)) => {
+                let (x, y) = parse_xy(window_xy)?;
+                Ok((x, y, Some(window_id.clone())))
+            }
+            _ => Err(AppError::invalid_input(
+                "mouse-click needs --xy, or --window-id with --window-xy, not a mix",
+            )),
+        }
+    }
 }
 
 #[derive(Parser, Debug, Deserialize)]

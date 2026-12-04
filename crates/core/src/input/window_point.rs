@@ -52,14 +52,6 @@ pub fn require_plain_click(event: &MouseEvent) -> Result<(), AdapterError> {
     .unsent())
 }
 
-/// Whether the half-open rectangle holds the point.
-pub fn rect_contains(rect: &Rect, point: &Point) -> bool {
-    point.x >= rect.x
-        && point.x < rect.x + rect.width
-        && point.y >= rect.y
-        && point.y < rect.y + rect.height
-}
-
 /// The first element, starting at `start` and climbing at most
 /// [`ANCESTOR_DEPTH`] ancestors, that `actionable` accepts.
 pub fn find_actionable<T, E>(

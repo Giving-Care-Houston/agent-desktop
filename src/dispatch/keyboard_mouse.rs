@@ -15,9 +15,7 @@ use crate::cli_args::{
     drag::DragCliArgs,
     mouse_wheel::MouseWheelArgs,
 };
-use crate::dispatch::parse::{
-    mouse_click_point, parse_modifiers, parse_mouse_button, parse_xy, parse_xy_opt,
-};
+use crate::dispatch::parse::{parse_modifiers, parse_mouse_button, parse_xy, parse_xy_opt};
 
 pub(super) fn press(
     args: PressArgs,
@@ -118,7 +116,7 @@ pub(super) fn mouse_click(
     adapter: &dyn PlatformAdapter,
     context: &CommandContext,
 ) -> Result<Value, AppError> {
-    let (x, y, window_id) = mouse_click_point(&args)?;
+    let (x, y, window_id) = args.resolved_point()?;
     mouse_click_command::execute(
         mouse_click_command::MouseClickArgs {
             x,

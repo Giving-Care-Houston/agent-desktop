@@ -4,7 +4,7 @@
 //! the target window's process and top-level window, and the element or a near
 //! ancestor takes the same click chain as `click <ref>`.
 
-use agent_desktop_core::{AdapterError, Deadline, MouseEvent, OperationReport, covered};
+use agent_desktop_core::{AdapterError, Deadline, ErrorCode, MouseEvent, OperationReport, covered};
 
 #[cfg(target_os = "windows")]
 pub(crate) fn click_window(
@@ -24,30 +24,62 @@ pub(crate) fn click_window(
     Err(AdapterError::not_supported("mouse_click_for_window"))
 }
 
+/// The two opinions about the window that owns a screen point: what UI
+/// Automation's hit element reports, and what Win32's `WindowFromPoint`
+/// reports. WPF, WinUI and Chromium content hosts one tree in one native
+/// window, so its UI Automation hit has no window handle of its own.
+#[derive(Debug, Clone, Copy)]
+struct HitIdentity {
+    uia_pid: Option<u32>,
+    uia_root: Option<isize>,
+    win32_root: Option<isize>,
+    win32_pid: Option<u32>,
+}
+
 fn admit_hit(
-    hit_pid: Option<u32>,
-    hit_root: Option<isize>,
+    identity: HitIdentity,
     target_pid: u32,
     target_hwnd: isize,
 ) -> Result<(), AdapterError> {
-    if hit_pid != Some(target_pid) {
+    if identity.uia_pid.is_some_and(|pid| pid != target_pid) {
         return Err(covered(
             "Another application's window covers this point of the window",
         ));
     }
-    if hit_root != Some(target_hwnd) {
+    if identity.uia_root.is_some_and(|root| root != target_hwnd) {
         return Err(covered("Another window covers this point of the window"));
     }
-    Ok(())
+    if identity.win32_root.is_some_and(|root| root != target_hwnd) {
+        if identity.win32_pid.is_some_and(|pid| pid != target_pid) {
+            return Err(covered(
+                "Another application's window covers this point of the window",
+            ));
+        }
+        return Err(covered("Another window covers this point of the window"));
+    }
+    let owned = identity.uia_pid == Some(target_pid)
+        && (identity.uia_root == Some(target_hwnd)
+            || (identity.uia_root.is_none() && identity.win32_root == Some(target_hwnd)));
+    if owned {
+        return Ok(());
+    }
+    Err(AdapterError::new(
+        ErrorCode::ActionFailed,
+        "The window at this point could not be established",
+    )
+    .with_suggestion("Read the window again, or click a ref from a fresh snapshot")
+    .unsent())
 }
 
 #[cfg(target_os = "windows")]
 mod live {
-    use super::admit_hit;
+    use super::{HitIdentity, admit_hit};
     use crate::actions::click::{click_steps, clickable};
     use crate::tree::automation::automation_client;
     use crate::tree::element::UIAElement;
-    use crate::tree::hit_test::corroborate::element_root_hwnd;
+    use crate::tree::hit_test::corroborate::{
+        element_root_hwnd, pid_of_hwnd, window_from_point_root,
+    };
     use crate::tree::walk::walker_source::parent_step;
     use agent_desktop_core::{
         Action, ActionResult, AdapterError, Deadline, ErrorCode, InteractionPolicy, MouseEvent,
@@ -97,10 +129,21 @@ mod live {
         let hit_pid = hit.0.get_process_id().ok().filter(|pid| *pid != 0);
         let hit_root = element_root_hwnd(&hit, &walker, deadline)
             .map_err(|_| AdapterError::new(ErrorCode::Timeout, "Window ancestry read expired"))?;
-        admit_hit(hit_pid, hit_root, window.pid.into(), handle)?;
+        let win32_root = window_from_point_root(&screen);
+        let win32_pid = win32_root.and_then(pid_of_hwnd);
+        admit_hit(
+            HitIdentity {
+                uia_pid: hit_pid,
+                uia_root: hit_root,
+                win32_root,
+                win32_pid,
+            },
+            window.pid.into(),
+            handle,
+        )?;
         let element = find_actionable(
             hit,
-            |element| Ok(clickable(element)),
+            |element| Ok(clickable(element, deadline)),
             |element| {
                 parent_step(&walker, element).map_err(|()| {
                     AdapterError::new(ErrorCode::ActionFailed, "Window ancestry read failed")

@@ -41,7 +41,7 @@ pub(crate) fn validate(combo: &KeyCombo) -> Result<(), AdapterError> {
 }
 
 /// Orders the physical keys of a combo. Side-specific modifiers go down as
-/// real keys, left to right, each carrying the flags of every key already held
+/// real keys, in the order the combo lists them, each carrying the flags of every key already held
 /// so apps that read the device bits see the true state. Side-neutral modifiers
 /// only set flags. The final key is a normal key, or the last side-specific
 /// modifier when the combo holds modifiers only.

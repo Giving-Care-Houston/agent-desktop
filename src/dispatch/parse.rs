@@ -5,7 +5,7 @@ use agent_desktop_core::{
 };
 use std::collections::BTreeMap;
 
-use crate::cli_args::actions::MouseClickArgs;
+pub(crate) use crate::cli_args::point::parse_xy;
 
 pub(crate) fn parse_get_property(s: &str) -> Result<get::GetProperty, AppError> {
     match s {
@@ -58,31 +58,6 @@ pub(crate) fn parse_mouse_button(s: &str) -> Result<MouseButton, AppError> {
     }
 }
 
-pub(crate) fn parse_xy(s: &str) -> Result<(f64, f64), AppError> {
-    let (x_raw, y_raw) = s.split_once(',').ok_or_else(|| {
-        AppError::invalid_input("Invalid coordinates. Expected format: x,y (e.g., 500,300)")
-    })?;
-    if y_raw.contains(',') {
-        return Err(AppError::invalid_input(
-            "Invalid coordinates. Expected exactly one comma",
-        ));
-    }
-    let x: f64 = x_raw
-        .trim()
-        .parse()
-        .map_err(|_| AppError::invalid_input("Invalid x coordinate"))?;
-    let y: f64 = y_raw
-        .trim()
-        .parse()
-        .map_err(|_| AppError::invalid_input("Invalid y coordinate"))?;
-    if !x.is_finite() || !y.is_finite() {
-        return Err(AppError::invalid_input(
-            "Coordinates must be finite numbers",
-        ));
-    }
-    Ok((x, y))
-}
-
 pub(crate) fn parse_xy_opt(s: Option<&str>) -> Result<Option<(f64, f64)>, AppError> {
     match s {
         Some(s) => parse_xy(s).map(Some),
@@ -119,7 +94,7 @@ pub(crate) fn parse_modifiers(values: &[String]) -> Result<Vec<Modifier>, AppErr
 pub(crate) fn parse_modifier(s: &str) -> Result<Modifier, AppError> {
     Modifier::from_name(&s.to_ascii_lowercase()).ok_or_else(|| {
         AppError::invalid_input(
-            "Unknown modifier. Valid: shift, meta, ctrl, alt (cmd, command, super and win are aliases of meta), and the side-specific lcmd, rcmd, lctrl, rctrl, lopt, ropt, lshift, rshift",
+            "Unknown modifier. Valid: shift, meta, ctrl, alt (cmd, command, super and win are aliases of meta, option and opt of alt), and a side-specific l or r with any of those names, such as lcmd, rcmd, lwin, rwin, lsuper, rsuper, lalt, ralt, lopt, ropt, lctrl, rctrl, lshift, rshift",
         )
     })
 }
@@ -178,21 +153,3 @@ fn parse_env_pair(pair: &str, idx: usize) -> Result<(String, String), AppError> 
 #[cfg(test)]
 #[path = "parse_tests.rs"]
 mod tests;
-
-pub(crate) fn mouse_click_point(
-    args: &MouseClickArgs,
-) -> Result<(f64, f64, Option<String>), AppError> {
-    match (&args.xy, &args.window_id, &args.window_xy) {
-        (Some(xy), None, None) => {
-            let (x, y) = parse_xy(xy)?;
-            Ok((x, y, None))
-        }
-        (None, Some(window_id), Some(window_xy)) => {
-            let (x, y) = parse_xy(window_xy)?;
-            Ok((x, y, Some(window_id.clone())))
-        }
-        _ => Err(AppError::invalid_input(
-            "mouse-click needs --xy, or --window-id with --window-xy, not a mix",
-        )),
-    }
-}

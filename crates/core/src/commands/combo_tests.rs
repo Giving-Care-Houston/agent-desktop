@@ -120,3 +120,30 @@ fn parse_combo_normalized_lowercases_side_modifier_names() {
     assert_eq!(combo.modifiers, vec![Modifier::RightMeta]);
     assert_eq!(combo.key, "a");
 }
+
+#[test]
+fn side_modifier_names_take_any_platform_neutral_alias() {
+    for (raw, expected) in [
+        ("lwin+a", Modifier::LeftMeta),
+        ("rwin+a", Modifier::RightMeta),
+        ("lalt+f4", Modifier::LeftAlt),
+        ("ralt+tab", Modifier::RightAlt),
+        ("lsuper+l", Modifier::LeftMeta),
+        ("lcontrol+c", Modifier::LeftCtrl),
+        ("roption+x", Modifier::RightAlt),
+        ("lcommand+k", Modifier::LeftMeta),
+    ] {
+        let combo = parse_combo(raw).expect(raw);
+        assert_eq!(combo.modifiers, vec![expected], "{raw}");
+    }
+    assert_eq!(
+        Modifier::side_from_name("LWin"),
+        Some(Modifier::LeftMeta),
+        "side names ignore ASCII case"
+    );
+    assert_eq!(
+        Modifier::side_from_name("RShift"),
+        Some(Modifier::RightShift)
+    );
+    assert_eq!(Modifier::side_from_name("win"), None);
+}

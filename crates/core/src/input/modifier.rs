@@ -17,41 +17,72 @@ pub enum Modifier {
     RightShift,
 }
 
-const SIDE_NAMES: [(&str, Modifier); 8] = [
-    ("lcmd", Modifier::LeftMeta),
-    ("rcmd", Modifier::RightMeta),
-    ("lctrl", Modifier::LeftCtrl),
-    ("rctrl", Modifier::RightCtrl),
-    ("lopt", Modifier::LeftAlt),
-    ("ropt", Modifier::RightAlt),
-    ("lshift", Modifier::LeftShift),
-    ("rshift", Modifier::RightShift),
+const NEUTRAL_NAMES: [(&str, Modifier); 11] = [
+    ("meta", Modifier::Meta),
+    ("cmd", Modifier::Meta),
+    ("command", Modifier::Meta),
+    ("super", Modifier::Meta),
+    ("win", Modifier::Meta),
+    ("ctrl", Modifier::Ctrl),
+    ("control", Modifier::Ctrl),
+    ("alt", Modifier::Alt),
+    ("option", Modifier::Alt),
+    ("opt", Modifier::Alt),
+    ("shift", Modifier::Shift),
 ];
 
-impl Modifier {
-    /// Parses a modifier name. Side-specific names are `lcmd`, `rcmd`, `lopt`, `ropt`,
-    /// `lctrl`, `rctrl`, `lshift` and `rshift`.
-    pub fn from_name(name: &str) -> Option<Self> {
-        Some(match name {
-            "meta" | "cmd" | "command" | "super" | "win" => Self::Meta,
-            "ctrl" | "control" => Self::Ctrl,
-            "alt" | "option" => Self::Alt,
-            "shift" => Self::Shift,
-            _ => {
-                return SIDE_NAMES
-                    .iter()
-                    .find(|(side_name, _)| *side_name == name)
-                    .map(|(_, modifier)| modifier.clone());
+fn neutral(name: &str, case_insensitive: bool) -> Option<Modifier> {
+    NEUTRAL_NAMES
+        .iter()
+        .find(|(alias, _)| {
+            if case_insensitive {
+                alias.eq_ignore_ascii_case(name)
+            } else {
+                *alias == name
             }
         })
+        .map(|(_, modifier)| modifier.clone())
+}
+
+fn sided(name: &str, side_left: bool, case_insensitive: bool) -> Option<Modifier> {
+    let modifier = neutral(name, case_insensitive)?;
+    Some(match (side_left, modifier) {
+        (true, Modifier::Meta) => Modifier::LeftMeta,
+        (false, Modifier::Meta) => Modifier::RightMeta,
+        (true, Modifier::Ctrl) => Modifier::LeftCtrl,
+        (false, Modifier::Ctrl) => Modifier::RightCtrl,
+        (true, Modifier::Alt) => Modifier::LeftAlt,
+        (false, Modifier::Alt) => Modifier::RightAlt,
+        (true, Modifier::Shift) => Modifier::LeftShift,
+        (false, Modifier::Shift) => Modifier::RightShift,
+        (_, other) => other,
+    })
+}
+
+impl Modifier {
+    /// Parses a modifier name. The side-neutral names are `meta` (aliases
+    /// `cmd`, `command`, `super`, `win`), `ctrl` (`control`), `alt` (`option`,
+    /// `opt`) and `shift`; a leading `l` or `r` names one physical key, such as
+    /// `lcmd`, `rwin`, `lsuper`, `lalt`, `lopt`, `lctrl` or `rshift`.
+    pub fn from_name(name: &str) -> Option<Self> {
+        if let Some(modifier) = neutral(name, false) {
+            return Some(modifier);
+        }
+        let (first, rest) = name.split_at_checked(1)?;
+        match first {
+            "l" => sided(rest, true, false),
+            "r" => sided(rest, false, false),
+            _ => None,
+        }
     }
 
     /// Parses a side-specific name, ignoring ASCII case, without allocating.
     pub fn side_from_name(name: &str) -> Option<Self> {
-        SIDE_NAMES
-            .iter()
-            .find(|(side_name, _)| side_name.eq_ignore_ascii_case(name))
-            .map(|(_, modifier)| modifier.clone())
+        match name.as_bytes().first()? {
+            b'l' | b'L' => sided(name.get(1..)?, true, true),
+            b'r' | b'R' => sided(name.get(1..)?, false, true),
+            _ => None,
+        }
     }
 
     /// The side-neutral modifier: `LeftMeta` and `RightMeta` become `Meta`.

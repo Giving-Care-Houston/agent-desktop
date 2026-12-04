@@ -139,7 +139,9 @@ mod imp {
         )
     }
 
-    pub(crate) fn clickable(element: &UIAElement) -> bool {
+    /// Whether a click reaches one of the rungs `click_steps` offers, including
+    /// selecting a grid cell through the item that holds it.
+    pub(crate) fn clickable(element: &UIAElement, deadline: Deadline) -> bool {
         is_selectable_item(element)
             || is_tab_item(element)
             || legacy_default_action_available(element)
@@ -147,6 +149,7 @@ mod imp {
                 let invokable = invoke_available(element);
                 invokable || disclosure_goal(element, invokable).is_some()
             }
+            || clicked_item(element, deadline).is_some()
     }
 
     fn is_selectable_item(element: &UIAElement) -> bool {

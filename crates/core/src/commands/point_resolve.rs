@@ -112,7 +112,7 @@ pub(crate) fn focus_for_physical_input(
 pub(crate) fn point_on_any_display(point: &Point, displays: &[DisplayInfo]) -> bool {
     displays
         .iter()
-        .any(|display| crate::rect_contains(&display.bounds, point))
+        .any(|display| display.bounds.contains(point))
 }
 
 /// Refuses a pointer aim outside every display before any input is sent. A

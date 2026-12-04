@@ -8,7 +8,7 @@
 use agent_desktop_core::{
     ActionResult, ActionStep, AdapterError, Deadline, DeliveryObservation, DeliveryOutcome,
     DeliverySemantics, ErrorCode, MouseEvent, MouseEventKind, OperationReport, OperationTarget,
-    Point, Rect, StepMechanism, find_actionable, is_plain_click, rect_contains, soft, to_screen,
+    Point, Rect, StepMechanism, covered, find_actionable, is_plain_click, soft, to_screen,
 };
 use core_graphics::event::{CGEventType, EventField};
 use std::time::Duration;
@@ -22,6 +22,7 @@ use crate::input::mouse::{
 };
 use crate::system::window::cg_window::WindowRecord;
 use crate::system::window::cg_window_stack::capture_stack_once;
+use crate::system::window::stack_window::StackWindow;
 use crate::system::window::window_address::{WindowUse, elements_for_known_number};
 use crate::system::window::window_resolve::{exact_record, parse_window_number, window_not_found};
 use crate::tree::hit_test::hit_at_position;
@@ -109,7 +110,7 @@ pub(super) fn run(
 /// of the same application above it means the click could reorder the app's
 /// windows.
 pub(super) fn admit(
-    stack: &[WindowRecord],
+    stack: &[StackWindow],
     target: i64,
     frame: &Rect,
     screen: &Point,
@@ -125,7 +126,7 @@ pub(super) fn admit(
     let covering = stack
         .iter()
         .take_while(|above| above.window_number != target)
-        .find(|above| above.visible && rect_contains(&above.bounds, screen));
+        .find(|above| above.covers(screen));
     match covering {
         None => Ok(()),
         Some(above) if above.pid == record.pid => Err(Refusal::LowerSibling {
@@ -150,14 +151,13 @@ impl Refusal {
                 AdapterError::new(ErrorCode::StaleRef, "Window frame changed before the click")
                     .with_suggestion("Run 'list-windows' again before retrying")
             }
-            Self::CoveredByOtherProcess { pid, window_number } => AdapterError::new(
-                ErrorCode::ActionFailed,
-                "Another application's window covers that point of the window",
-            )
-            .with_details(serde_json::json!({
-                "covering_pid": pid,
-                "covering_window": format!("w-{window_number}"),
-            })),
+            Self::CoveredByOtherProcess { pid, window_number } => {
+                covered("Another application's window covers that point of the window")
+                    .with_details(serde_json::json!({
+                        "covering_pid": pid,
+                        "covering_window": format!("w-{window_number}"),
+                    }))
+            }
             Self::LowerSibling { window_number } => AdapterError::new(
                 ErrorCode::ActionNotSupported,
                 "Clicking a window behind another window of its app can change window order",

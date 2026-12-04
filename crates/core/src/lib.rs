@@ -83,7 +83,7 @@ pub use input::mouse_event_kind::MouseEventKind;
 pub use input::pointer_observation::PointerObservation;
 pub use input::text_chunk_progress::text_chunk_progress;
 pub use input::window_point::{
-    covered, find_actionable, is_plain_click, local_in_frame, nothing_actionable, rect_contains,
+    covered, find_actionable, is_plain_click, local_in_frame, nothing_actionable,
     require_plain_click, soft, to_screen,
 };
 pub use locator::containment_predicate::ContainmentPredicate;

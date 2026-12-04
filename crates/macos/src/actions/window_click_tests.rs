@@ -1,14 +1,13 @@
 use super::*;
+use crate::system::window::stack_window::StackWindow;
 
-fn record(number: i64, pid: i32, bounds: Rect, visible: bool) -> WindowRecord {
-    WindowRecord {
-        app_name: "app".into(),
+fn record(number: i64, pid: i32, bounds: Rect, visible: bool) -> StackWindow {
+    StackWindow {
         pid,
-        title: None,
         window_number: number,
         bounds,
         visible,
-        process_instance: None,
+        alpha: 1.0,
     }
 }
 
@@ -89,6 +88,14 @@ fn windows_above_that_miss_the_point_or_are_hidden_do_not_block() {
         record(1, 10, FRAME(), true),
         record(4, 40, rect(140.0, 140.0, 50.0, 50.0), true),
     ];
+    assert_eq!(admit(&stack, 1, &FRAME(), &point(150.0, 150.0)), Ok(()));
+}
+
+#[test]
+fn a_transparent_window_above_the_point_does_not_cover_the_target() {
+    let mut clear = record(2, 20, rect(140.0, 140.0, 50.0, 50.0), true);
+    clear.alpha = 0.0;
+    let stack = [clear, record(1, 10, FRAME(), true)];
     assert_eq!(admit(&stack, 1, &FRAME(), &point(150.0, 150.0)), Ok(()));
 }
 

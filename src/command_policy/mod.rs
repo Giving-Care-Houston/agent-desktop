@@ -143,7 +143,7 @@ pub(crate) fn requires_permission_report(cmd: &Commands) -> bool {
 fn validate_args(cmd: &Commands) -> Result<(), AppError> {
     match cmd {
         Commands::MouseClick(args) => {
-            crate::dispatch::parse::mouse_click_point(args)?;
+            args.resolved_point()?;
         }
         Commands::Snapshot(args) => {
             if let Some(root) = &args.root {
