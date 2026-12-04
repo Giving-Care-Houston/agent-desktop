@@ -3,8 +3,8 @@ pub(crate) const SELECTED: &str = "AXSelected";
 /// `AXOutline` and `AXTable` make `AXSelectedRows` writable; `AXList` and
 /// `AXBrowser` columns make `AXSelectedChildren` writable; a spreadsheet
 /// grid owns its cell selection through `AXSelectedCells` and refuses the
-/// other two. Most elements publish several of these names and accept
-/// writes to only one, so each write is verified by readback.
+/// other two. Elements publish several names and accept only one, so each
+/// write is verified by readback.
 pub(crate) const SELECTION_ATTRIBUTES: [&str; 3] =
     ["AXSelectedRows", "AXSelectedChildren", "AXSelectedCells"];
 
@@ -17,9 +17,8 @@ pub(crate) fn role_activates_by_selection(role: &str) -> bool {
 }
 
 /// A selection write is applied asynchronously: the application answers at
-/// once and updates the attribute a moment later (Xcode's Settings sidebar
-/// reads the old row for the first read after the pane switch). The wait is
-/// bounded by the settle budget and the caller's deadline.
+/// once and updates the attribute later. The wait is bounded by the settle
+/// budget and the caller's deadline.
 pub(crate) fn settled(
     deadline: agent_desktop_core::Deadline,
     mut holds: impl FnMut() -> bool,
@@ -40,16 +39,18 @@ pub(crate) fn settled(
     }
 }
 
+/// The readback decides whatever code the write returned: held is verified, an
+/// accepted write that never shows is unverified, a refused one changed nothing.
 #[cfg(any(target_os = "macos", test))]
 fn verify_selection(
-    delivered: bool,
+    accepted: bool,
     verify: impl FnOnce() -> bool,
 ) -> Result<bool, agent_desktop_core::AdapterError> {
-    if !delivered {
-        return Ok(false);
-    }
     if verify() {
         return Ok(true);
+    }
+    if !accepted {
+        return Ok(false);
     }
     Err(agent_desktop_core::AdapterError::new(
         agent_desktop_core::ErrorCode::ActionFailed,
@@ -90,9 +91,8 @@ fn first_delivered<T>(
     }
 }
 
-/// A target already selected before the write proves nothing by being
-/// selected after it, so a selection that held beforehand sends nothing and
-/// reports the state as already satisfied.
+/// A target already selected before the write proves nothing by being selected
+/// after it, so it sends nothing and reports the state as already satisfied.
 #[cfg(any(target_os = "macos", test))]
 fn settle_selection(
     held_before: bool,

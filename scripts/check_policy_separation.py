@@ -100,7 +100,7 @@ LANES = {
         "background",
         "PID-targeted key goes to the current focus holder",
     ),
-    ("crates/macos/src/input/mouse/window_click_route.rs", "post"): (
+    ("crates/macos/src/input/mouse/window_click_pid.rs", "post"): (
         "background",
         "a window-stamped click goes to the window's process only; it never moves the pointer, raises the window or takes focus",
     ),

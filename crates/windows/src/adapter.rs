@@ -336,6 +336,15 @@ impl InputOps for WindowsAdapter {
         Ok(report)
     }
 
+    fn mouse_click_for_window(
+        &self,
+        window_id: &str,
+        event: MouseEvent,
+        lease: &InteractionLease,
+    ) -> Result<OperationReport, AdapterError> {
+        crate::input::mouse::window_click::click_window(window_id, event, lease.deadline())
+    }
+
     /// A standalone key edge has no daemon to own the hold across a request
     /// boundary, so it rejects the same way macOS's `key_event` does -
     /// the atomic `press`/`type` composers live in the

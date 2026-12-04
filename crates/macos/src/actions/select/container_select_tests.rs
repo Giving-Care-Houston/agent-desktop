@@ -88,7 +88,25 @@ fn a_selection_that_held_before_the_write_sends_nothing_and_is_satisfied() {
 }
 
 #[test]
-fn unsupported_selection_skips_readback_and_verified_selection_succeeds() {
-    assert!(!super::verify_selection(false, || panic!("not delivered")).unwrap());
+fn a_write_the_app_refused_but_that_landed_is_verified_and_one_that_did_not_is_not_delivered() {
+    assert!(super::verify_selection(false, || true).unwrap());
+    assert!(!super::verify_selection(false, || false).unwrap());
     assert!(super::verify_selection(true, || true).unwrap());
+    assert_eq!(
+        super::verify_selection(true, || false)
+            .unwrap_err()
+            .disposition,
+        DeliverySemantics::delivered_unverified()
+    );
+}
+
+#[test]
+fn a_refused_write_that_landed_reports_verified_and_never_not_delivered() {
+    let outcome = super::settle_selection(false, || Ok(false), || true).unwrap();
+    assert_eq!(
+        outcome,
+        DeliveryOutcome::Delivered(DeliveryObservation::Verified)
+    );
+    let untouched = super::settle_selection(false, || Ok(false), || false).unwrap();
+    assert_eq!(untouched, DeliveryOutcome::NotDelivered);
 }

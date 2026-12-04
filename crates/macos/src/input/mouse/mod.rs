@@ -323,12 +323,4 @@ mod tests;
 #[cfg(target_os = "macos")]
 pub(crate) mod window_click;
 #[cfg(target_os = "macos")]
-mod window_click_ax;
-#[cfg(target_os = "macos")]
-mod window_click_cg;
-#[cfg(target_os = "macos")]
-mod window_click_ladder;
-#[cfg(target_os = "macos")]
-mod window_click_route;
-#[cfg(target_os = "macos")]
-mod window_hit;
+mod window_click_pid;

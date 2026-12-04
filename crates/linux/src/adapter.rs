@@ -279,6 +279,15 @@ impl InputOps for LinuxAdapter {
         crate::input::deliver::mouse_event(&event, lease)
     }
 
+    fn mouse_click_for_window(
+        &self,
+        window_id: &str,
+        event: MouseEvent,
+        lease: &InteractionLease,
+    ) -> Result<OperationReport, AdapterError> {
+        crate::input::mouse::window_click::click_window(self.bus(), window_id, &event, lease)
+    }
+
     fn drag(
         &self,
         params: DragParams,

@@ -143,3 +143,129 @@ fn every_refusal_is_not_delivered() {
         ErrorCode::WindowNotFound
     );
 }
+
+use agent_desktop_core::Modifier;
+use std::cell::Cell;
+
+fn click(button: MouseButton, count: u32, modifiers: Vec<Modifier>) -> MouseEvent {
+    MouseEvent {
+        kind: MouseEventKind::Click { count },
+        point: Point { x: 1.0, y: 1.0 },
+        button,
+        modifiers,
+    }
+}
+
+#[test]
+fn only_a_plain_left_click_may_press() {
+    assert!(is_plain_click(&click(MouseButton::Left, 1, vec![])));
+    assert!(!is_plain_click(&click(MouseButton::Left, 2, vec![])));
+    assert!(!is_plain_click(&click(MouseButton::Right, 1, vec![])));
+    assert!(!is_plain_click(&click(
+        MouseButton::Left,
+        1,
+        vec![Modifier::Shift]
+    )));
+}
+
+#[test]
+fn a_press_never_reaches_the_pid_event() {
+    let events = Cell::new(0);
+    let landed = run(
+        true,
+        || Ok(Some(DeliveryObservation::Verified)),
+        || {
+            events.set(events.get() + 1);
+            Ok(())
+        },
+    );
+    assert_eq!(
+        landed.unwrap(),
+        Landed::Pressed(DeliveryObservation::Verified)
+    );
+    assert_eq!(events.get(), 0);
+}
+
+#[test]
+fn nothing_pressable_falls_to_the_pid_event_once() {
+    let events = Cell::new(0);
+    let landed = run(
+        true,
+        || Ok(None),
+        || {
+            events.set(events.get() + 1);
+            Ok(())
+        },
+    );
+    assert_eq!(landed.unwrap(), Landed::PidEvent);
+    assert_eq!(events.get(), 1);
+}
+
+#[test]
+fn a_press_failure_stops_the_ladder_without_a_second_send() {
+    let events = Cell::new(0);
+    let landed = run(
+        true,
+        || Err(AdapterError::new(ErrorCode::ActionFailed, "press")),
+        || {
+            events.set(events.get() + 1);
+            Ok(())
+        },
+    );
+    assert!(landed.is_err());
+    assert_eq!(events.get(), 0);
+}
+
+#[test]
+fn a_richer_click_skips_the_press_rung() {
+    let presses = Cell::new(0);
+    let landed = run(
+        false,
+        || {
+            presses.set(presses.get() + 1);
+            Ok(Some(DeliveryObservation::Unverified))
+        },
+        || Ok(()),
+    );
+    assert_eq!(landed.unwrap(), Landed::PidEvent);
+    assert_eq!(presses.get(), 0);
+}
+
+#[test]
+fn an_unavailable_pid_event_ends_the_ladder_with_its_error() {
+    let landed = run(
+        true,
+        || Ok(None),
+        || Err(AdapterError::new(ErrorCode::ActionNotSupported, "x").unsent()),
+    );
+    assert_eq!(landed.unwrap_err().code, ErrorCode::ActionNotSupported);
+}
+
+#[test]
+fn a_soft_read_failure_is_absence_but_a_timeout_is_not() {
+    let failed: Result<Option<u8>, _> = Err(AdapterError::new(ErrorCode::ActionFailed, "x"));
+    assert_eq!(soft(failed).unwrap(), None);
+    let timeout: Result<Option<u8>, _> = Err(AdapterError::new(ErrorCode::Timeout, "x"));
+    assert!(soft(timeout).is_err());
+}
+
+#[test]
+fn the_press_search_takes_the_hit_first_then_climbs_at_most_the_ancestor_depth() {
+    assert_eq!(find_pressable(3, 4, |n| *n <= 3, |n| Some(n - 1)), Some(3));
+    let top = ANCESTOR_DEPTH + 5;
+    let reachable = find_pressable(
+        top,
+        ANCESTOR_DEPTH,
+        |n| *n == top - ANCESTOR_DEPTH,
+        |n| Some(n - 1),
+    );
+    assert_eq!(reachable, Some(top - ANCESTOR_DEPTH));
+    let too_far = find_pressable(
+        top,
+        ANCESTOR_DEPTH,
+        |n| *n == top - ANCESTOR_DEPTH - 1,
+        |n| Some(n - 1),
+    );
+    assert_eq!(too_far, None);
+    assert_eq!(find_pressable(1, 4, |_| false, |_| None), None);
+}

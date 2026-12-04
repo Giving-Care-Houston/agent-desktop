@@ -34,12 +34,14 @@ impl<S: KeySink> HeldKeys<S> {
 
     pub(crate) fn release_all(&mut self) -> Result<(), AdapterError> {
         let mut first_error = None;
-        let mut first = true;
-        while let Some(up) = self.pending_ups.pop() {
-            if !first {
+        for (index, up) in std::mem::take(&mut self.pending_ups)
+            .into_iter()
+            .rev()
+            .enumerate()
+        {
+            if index > 0 {
                 self.sink.settle();
             }
-            first = false;
             if let Err(error) = self.sink.post(&up) {
                 first_error.get_or_insert(error);
             }

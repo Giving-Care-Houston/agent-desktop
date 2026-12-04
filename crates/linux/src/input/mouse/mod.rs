@@ -4,3 +4,5 @@ pub(crate) mod pointer_plan;
 pub(crate) mod pointer_report;
 pub(crate) mod press_clock;
 pub(crate) mod wheel_plan;
+pub(crate) mod window_click;
+mod window_click_plan;

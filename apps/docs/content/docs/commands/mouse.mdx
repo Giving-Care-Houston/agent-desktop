@@ -150,7 +150,7 @@ Nothing is sent, with `disposition.delivery` of `not_delivered`, when:
 
 A delivered click reports `delivered_unverified`. Read the effect with a fresh `snapshot` or `get`. The response echoes `window_id`, `window_x`, `window_y`, and `count`.
 
-Only macOS implements this form. Windows and Linux return `PLATFORM_NOT_SUPPORTED`. A batch entry uses the same fields: `{"command":"mouse-click","args":{"window_id":"w-4","window_xy":"120,48"}}`.
+macOS, Windows and Linux implement this form. Windows and Linux take the accessibility step only (Invoke, Toggle or SelectionItem on Windows; the element's click action on Linux) and never post input. Windows refuses a point covered by another window or process; Linux does not check cover. A batch entry uses the same fields: `{"command":"mouse-click","args":{"window_id":"w-4","window_xy":"120,48"}}`.
 
 ## mouse-down
 
