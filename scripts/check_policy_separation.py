@@ -29,8 +29,14 @@ CFG_TEST = re.compile(r"#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]\s*(?:pub(?:\s*\([^)]*
 
 SINKS = re.compile(
     r"(?<![A-Za-z0-9_])(?:synthesize_key|synthesize_text|synthesize_mouse|"
-    r"synthesize_mouse_after|synthesize_drag|synthesize_scroll_at|CGEvent::|post_to_pid|\.post\()"
+    r"synthesize_mouse_after|synthesize_drag|synthesize_scroll_at|post_to_pid)"
     r"(?![A-Za-z0-9_])"
+    r"|CGEvent\s*::"
+    r"|\.post\s*\("
+)
+GLOBAL_POST = re.compile(
+    r"\.post\s*\(\s*CGEventTapLocation|synthesize_mouse|synthesize_drag|"
+    r"synthesize_scroll_at|synthesize_key\s*\([^;]*?\bNone\b"
 )
 BACKGROUND_HELPERS = re.compile(
     r"(?:background_keyboard::(?:type_text|press)\b|cell_editor::(?:write|replace)\b|"
@@ -55,7 +61,10 @@ BACKGROUND_FORBIDDEN = (
     "focus_app(",
     "headed_focus",
 )
-PID_TARGET = re.compile(r"(?:Some\([^)]*\)|\.pid\(\)|\bpid\b)")
+PID_TARGET = re.compile(
+    r"(?:synthesize_key\s*\([^;]*?\bSome\s*\(|"
+    r"synthesize_text\s*\([^;]*?\bpid\b|post_to_pid\s*\()"
+)
 
 # (relative path, function name) -> (lane, reason)
 LANES = {
@@ -265,6 +274,10 @@ def check(repo):
                     )
                 if has_sink and not PID_TARGET.search(body):
                     errors.append(f"P3: {rel}::{name} is background but has no PID-targeted post")
+                if GLOBAL_POST.search(body):
+                    errors.append(
+                        f"P3: {rel}::{name} is background but contains a global input post"
+                    )
                 for token in BACKGROUND_FORBIDDEN:
                     if token in body:
                         errors.append(
@@ -414,6 +427,31 @@ def self_test():
             if not [e for e in check(tmp) if e.startswith(rule + ":")]:
                 raise SystemExit(f"self-test: {rule} did not fire for {rel}")
             LANES = {}
+        for text in (
+            "fn rogue() { CGEvent::new_keyboard_event(); }\n",
+            "fn rogue() { event.post(CGEventTapLocation::HID); }\n",
+        ):
+            LANES = {}
+            build({"crates/macos/src/actions/rogue.rs": text})
+            if not [e for e in check(tmp) if e.startswith("P1:")]:
+                raise SystemExit(f"self-test: P1 missed a raw CG sink: {text.strip()}")
+        LANES = {("crates/macos/src/actions/rogue.rs", "rogue"): ("background", "")}
+        build(
+            {
+                "crates/macos/src/actions/rogue.rs": (
+                    "fn rogue() { let pid = 1; event.post(CGEventTapLocation::HID); }\n"
+                )
+            }
+        )
+        if not [e for e in check(tmp) if e.startswith("P3:")]:
+            raise SystemExit("self-test: P3 accepted a global post because a pid was present")
+        for text in (
+            "fn rogue() { synthesize_key(combo, Some(pid), deadline); }\n",
+            "fn rogue() { synthesize_text(text, identity.pid(), deadline, verify); }\n",
+        ):
+            build({"crates/macos/src/actions/rogue.rs": text})
+            if [e for e in check(tmp) if e.startswith("P3:")]:
+                raise SystemExit(f"self-test: P3 rejected a PID-targeted post: {text.strip()}")
         LANES[("crates/macos/src/actions/clean.rs", "gone")] = ("headed", "")
         build({})
         if not [e for e in check(tmp) if e.startswith("P5:")]:
