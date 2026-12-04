@@ -3,6 +3,7 @@ use agent_desktop_core::{
     Modifier, MouseButton, StepMechanism,
 };
 
+use crate::actions::ax_perform::MENU_OPEN_LADDER;
 use crate::actions::chain::{
     ChainContext, activate_descendant, chain_disclosure_steps, chain_menu_steps, chain_value_write,
     press_selection,
@@ -24,7 +25,13 @@ pub(crate) fn click_rungs<'a>(
 ) -> Vec<ChainRung<'a>> {
     let deadline = ctx.deadline;
     if native_menu {
-        return vec![action("AXPress", element, deadline)];
+        return MENU_OPEN_LADDER
+            .into_iter()
+            .map(|name| match name {
+                "AXOpen" => open_unless_chosen_by_container(element, deadline),
+                name => action(name, element, deadline),
+            })
+            .collect();
     }
     let context = *ctx;
     vec![

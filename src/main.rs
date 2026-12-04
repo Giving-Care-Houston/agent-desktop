@@ -26,6 +26,7 @@ use agent_desktop_core::{
 use clap::{CommandFactory, FromArgMatches};
 use cli::{Cli, Commands};
 use cli_args::skills::SkillsAction;
+use diagnostic::report_output_failure;
 use std::io::{BufWriter, Write};
 use std::process::ExitCode;
 
@@ -347,11 +348,6 @@ fn response(cmd_name: &str, result: Result<serde_json::Value, AppError>) -> Resp
         Ok(data) => Response::ok(cmd_name, data),
         Err(error) => Response::err(cmd_name, ErrorPayload::from_app_error(&error)),
     }
-}
-
-fn report_output_failure(write_err: std::io::Error) -> ExitCode {
-    eprintln!("agent-desktop: failed to write response to stdout: {write_err}");
-    ExitCode::FAILURE
 }
 
 fn emit_response(response: &impl serde::Serialize) -> std::io::Result<()> {

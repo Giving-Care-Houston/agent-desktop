@@ -1,5 +1,5 @@
 use agent_desktop_core::{
-    AdapterError, Deadline, ErrorCode, InteractionPolicy, KeyCombo, ProcessIdentity,
+    AdapterError, Deadline, ErrorCode, InteractionPolicy, KeyCombo, MouseButton, ProcessIdentity,
 };
 
 const CLEANUP_TIMEOUT_MS: u64 = 2_000;
@@ -75,7 +75,7 @@ impl NcSession {
             previous_app,
             deadline,
             NcSessionOps {
-                open: open_nc,
+                open: move |deadline| open_nc(policy, deadline),
                 wait_until_ready: wait_for_nc_ready,
                 close: close_nc,
                 reactivate: reactivate_app,
@@ -263,35 +263,45 @@ fn is_nc_open(pid: i32, deadline: Deadline) -> bool {
 }
 
 #[cfg(target_os = "macos")]
-fn clock_status_item_index(identifiers: &[Option<String>]) -> Option<usize> {
-    identifiers
-        .iter()
-        .position(|identifier| identifier.as_deref() == Some(CLOCK_STATUS_ITEM_IDENTIFIER))
+fn open_nc(policy: InteractionPolicy, deadline: Deadline) -> Result<(), AdapterError> {
+    let Some((clock, placement)) =
+        crate::tree::shell_surface::find_status_item(CLOCK_STATUS_ITEM_IDENTIFIER, deadline)?
+    else {
+        return Err(clock_status_item_missing_error());
+    };
+    match placement {
+        crate::tree::shell_surface::StatusItemPlacement::Direct => press_clock(&clock, deadline),
+        crate::tree::shell_surface::StatusItemPlacement::Grouped => {
+            crate::actions::physical_click::click_via_bounds(
+                &clock,
+                crate::actions::physical_click::PhysicalClick {
+                    button: MouseButton::Left,
+                    count: 1,
+                    verified_point: None,
+                },
+                policy,
+                deadline,
+            )
+        }
+    }
 }
 
 #[cfg(target_os = "macos")]
-fn open_nc(deadline: Deadline) -> Result<(), AdapterError> {
-    for menu_bar in crate::tree::shell_surface::extras_menu_bars(deadline)? {
-        let children = crate::notifications::read::children(&menu_bar, deadline)?;
-        let identifiers = children
-            .iter()
-            .map(|child| crate::notifications::read::string(child, "AXIdentifier", deadline))
-            .collect::<Result<Vec<_>, _>>()?;
-        let Some(index) = clock_status_item_index(&identifiers) else {
-            continue;
-        };
-        if !crate::actions::ax_helpers::try_ax_action_or_err(&children[index], "AXPress", deadline)?
-        {
-            return Err(AdapterError::new(
-                ErrorCode::ActionFailed,
-                "The clock status item did not accept AXPress",
-            )
-            .with_disposition(agent_desktop_core::DeliverySemantics::not_delivered()));
-        }
-        std::thread::sleep(std::time::Duration::from_millis(500));
-        return Ok(());
+fn press_clock(clock: &crate::tree::AXElement, deadline: Deadline) -> Result<(), AdapterError> {
+    if crate::actions::ax_helpers::try_ax_action_or_err(clock, "AXPress", deadline)? {
+        Ok(())
+    } else {
+        Err(AdapterError::new(
+            ErrorCode::ActionFailed,
+            "The clock status item did not accept AXPress",
+        )
+        .with_disposition(agent_desktop_core::DeliverySemantics::not_delivered()))
     }
-    Err(AdapterError::new(
+}
+
+#[cfg(target_os = "macos")]
+fn clock_status_item_missing_error() -> AdapterError {
+    AdapterError::new(
         ErrorCode::ActionFailed,
         format!(
             "The clock status item ({CLOCK_STATUS_ITEM_IDENTIFIER}) is not in the menu bar extras"
@@ -300,7 +310,7 @@ fn open_nc(deadline: Deadline) -> Result<(), AdapterError> {
     .with_disposition(agent_desktop_core::DeliverySemantics::not_delivered())
     .with_suggestion(
         "The clock status item opens Notification Center; make sure it is visible in the menu bar, then retry",
-    ))
+    )
 }
 
 #[cfg(target_os = "macos")]

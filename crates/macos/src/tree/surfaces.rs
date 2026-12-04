@@ -104,10 +104,10 @@ pub(super) fn popover_in_window(
     window: &AXElement,
     deadline: Deadline,
 ) -> Result<Option<AXElement>, AdapterError> {
-    let found = super::app_menu::find_surface_descendant_with(
+    let found = super::surface_search::find_surface_descendant_with(
         window.clone(),
         "window".into(),
-        super::app_menu::ChildExpansion::EveryNode,
+        super::surface_search::ChildExpansion::EveryNode,
         deadline,
         |element, _| {
             if role_or_subrole_matches(element, "AXPopover", deadline)? {
@@ -124,7 +124,7 @@ pub(super) fn popover_in_window(
 }
 
 fn popover_search_error(error: AdapterError) -> AdapterError {
-    if !super::app_menu::is_surface_search_limit(&error) {
+    if !super::surface_search::is_surface_search_limit(&error) {
         return error;
     }
     popover_search_cut()
