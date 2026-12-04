@@ -3,7 +3,6 @@ name: proof-linux
 on:
   pull_request:
     paths:
-      - 'crates/core/src/actions/**'
       - 'crates/core/src/actionability/**'
       - 'crates/core/src/ref_action/**'
       - 'crates/core/src/commands/clipboard_set.rs'

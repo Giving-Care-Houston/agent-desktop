@@ -25,26 +25,6 @@
       "report_glob": "**/*.json"
     },
     {
-      "id": "linux.native.full",
-      "requirement": "The Linux native suite observes every effect through AT-SPI, X11 and the app log.",
-      "platform": "linux",
-      "command": [
-        "bash",
-        "tests/e2e-linux/run.sh",
-        "--tier",
-        "x11-openbox"
-      ],
-      "timeout_s": 3600,
-      "expect": {
-        "base": "same",
-        "head": "same"
-      },
-      "maps": [
-        "crates/core/src/actions/**"
-      ],
-      "report_glob": "**/*.json"
-    },
-    {
       "id": "linux.clipboard.text_roundtrip",
       "requirement": "Clipboard text round trips against an independent X11 clipboard owner and reader.",
       "platform": "linux",

@@ -68,13 +68,20 @@ A trusted proof cannot cover a mapped change that also edits the harness, a fixt
 
 The first slice uses the existing Linux native harness and the full macOS and Windows harnesses. Add narrower legs as the harnesses grow a selector; do not add a second harness.
 
-The map is a ratchet. A path with no leg is not covered yet; add a leg before relying on it. `proof-linux.yml` and `proof-macos.yml` are the PR adapters. Set the repository variable `LINUX_E2E_RUNNER` and `PROOF_MACOS_ENABLED=1` to turn them on; until then the jobs are skipped rather than red while the runners are offline. Both adapters run only for same-repository PRs; a fork PR needs a maintainer-run proof. `proof-windows.yml` is manual until a Windows E2E runner label exists; the leg and contract are ready for it.
+The map is a ratchet. A path with no leg is not covered yet; add a leg before relying on it. `proof-linux.yml` is the only PR adapter, and it is opt-in with the repository variable `LINUX_E2E_RUNNER`; until it is set the job is skipped rather than red. macOS and Windows proofs are manual on a disposable or exclusive machine:
+
+```sh
+python3 scripts/proof_change.py run --leg macos.native.full --base origin/main --head HEAD
+python3 scripts/proof_change.py run --leg windows.native.full --base origin/main --head HEAD
+```
+
+Do not run a `pull_request` job on a self-hosted macOS runner. A PR can execute untrusted code there; the macOS proof is manual until a disposable runner exists.
 
 ## Workflow
 
 ```sh
 python3 scripts/proof_change.py required --platform linux --base origin/main --head HEAD
-python3 scripts/proof_change.py run --leg linux.native.full --base origin/main --head HEAD --trusted
+python3 scripts/proof_change.py run --leg linux.ref_actions.scroll_headless_refusal --base origin/main --head HEAD --base-expect fail --head-expect pass
 python3 scripts/proof_change.py check --platform linux --base origin/main --head HEAD --trusted
 ```
 

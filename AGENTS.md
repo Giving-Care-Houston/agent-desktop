@@ -281,7 +281,7 @@ worktrees and copies the harness's independent evidence.
 
 ```bash
 python3 scripts/proof_change.py required --platform linux --base origin/main --head HEAD
-python3 scripts/proof_change.py run --leg linux.native.full --base origin/main --head HEAD \
+python3 scripts/proof_change.py run --leg linux.ref_actions.scroll_headless_refusal --base origin/main --head HEAD \
   --base-expect fail --head-expect pass
 python3 scripts/proof_change.py check --platform linux --base origin/main --head HEAD
 ```
@@ -289,9 +289,10 @@ python3 scripts/proof_change.py check --platform linux --base origin/main --head
 `check` derives the expectation from the head commit: `fix:` and `feat:` require base failure and head success,
 `refactor:` and `perf:` require both runs to pass.
 
-A local proof is feedback. Merge evidence is the trusted run from `proof-linux.yml` or `proof-macos.yml`, checked in
-the same job with `--trusted`. The map is a ratchet: a path with no leg is not covered yet, and a new leg or oracle is
-a review decision. Add a narrower leg when a harness grows a selector; do not add a second harness.
+A local proof is feedback. Merge evidence is the trusted run from `proof-linux.yml` when `LINUX_E2E_RUNNER` is set;
+macOS and Windows proofs run manually on a disposable or exclusive machine. Do not put untrusted PR code on a
+self-hosted macOS runner. The map is a ratchet: a path with no leg is not covered yet, and a new leg or oracle is a
+review decision. Add a narrower leg when a harness grows a selector; do not add a second harness.
 
 ## Command surface
 
