@@ -34,6 +34,10 @@ mod open_system_surface_parity_tests;
 #[path = "sandbox_tests.rs"]
 mod sandbox_tests;
 
+#[cfg(test)]
+#[path = "window_click_tests.rs"]
+mod window_click_tests;
+
 pub(crate) fn execute(
     args: BatchArgs,
     adapter: &dyn PlatformAdapter,

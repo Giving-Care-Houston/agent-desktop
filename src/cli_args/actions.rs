@@ -235,9 +235,26 @@ pub(crate) struct MouseMoveArgs {
 pub(crate) struct MouseClickArgs {
     #[arg(
         long,
+        required_unless_present = "window_id",
+        conflicts_with_all = ["window_id", "window_xy"],
         help = "Absolute coordinates as x,y; requires --headed; write a negative value with = (--xy=-100,50)"
     )]
-    pub xy: String,
+    #[serde(default)]
+    pub xy: Option<String>,
+    #[arg(
+        long,
+        requires = "window_xy",
+        help = "Window id from list-windows; clicks without raising the window or moving the pointer"
+    )]
+    #[serde(default)]
+    pub window_id: Option<String>,
+    #[arg(
+        long,
+        requires = "window_id",
+        help = "Point relative to the window's top-left corner as x,y; used with --window-id"
+    )]
+    #[serde(default)]
+    pub window_xy: Option<String>,
     #[arg(
         long,
         default_value = "left",

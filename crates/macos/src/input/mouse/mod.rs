@@ -15,10 +15,18 @@ mod imp {
         modifiers.iter().fold(CGEventFlags::empty(), |flags, m| {
             flags
                 | match m {
-                    Modifier::Meta => CGEventFlags::CGEventFlagCommand,
-                    Modifier::Shift => CGEventFlags::CGEventFlagShift,
-                    Modifier::Alt => CGEventFlags::CGEventFlagAlternate,
-                    Modifier::Ctrl => CGEventFlags::CGEventFlagControl,
+                    Modifier::Meta | Modifier::LeftMeta | Modifier::RightMeta => {
+                        CGEventFlags::CGEventFlagCommand
+                    }
+                    Modifier::Shift | Modifier::LeftShift | Modifier::RightShift => {
+                        CGEventFlags::CGEventFlagShift
+                    }
+                    Modifier::Alt | Modifier::LeftAlt | Modifier::RightAlt => {
+                        CGEventFlags::CGEventFlagAlternate
+                    }
+                    Modifier::Ctrl | Modifier::LeftCtrl | Modifier::RightCtrl => {
+                        CGEventFlags::CGEventFlagControl
+                    }
                 }
         })
     }
@@ -311,3 +319,16 @@ pub(crate) mod mouse_scroll;
 #[cfg(all(test, target_os = "macos"))]
 #[path = "mouse_tests.rs"]
 mod tests;
+
+#[cfg(target_os = "macos")]
+pub(crate) mod window_click;
+#[cfg(target_os = "macos")]
+mod window_click_ax;
+#[cfg(target_os = "macos")]
+mod window_click_cg;
+#[cfg(target_os = "macos")]
+mod window_click_ladder;
+#[cfg(target_os = "macos")]
+mod window_click_route;
+#[cfg(target_os = "macos")]
+mod window_hit;

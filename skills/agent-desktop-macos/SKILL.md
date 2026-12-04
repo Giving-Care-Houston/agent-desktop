@@ -55,6 +55,7 @@ symlink resolves to the file macOS records the grant against). Automation may re
   popover can appear a moment after the click that opens it: read it with `snapshot --app <app> --surface popover`.
 - `list-surfaces` lists the sheets, alerts and popovers of every window, not only the focused one. A modal dialog and a
   system service panel, such as AirDrop from a share, are `alert` surfaces; there is no `dialog` kind.
+- `mouse-click --window-id <id> --window-xy X,Y` is headless: live window frame, refuses an outside or covered point before sending, never raises the window or moves the pointer. Prefer `click` on a ref; read the effect with a fresh `get`.
 - Notifications read Notification Center. `list-notifications` refuses with `POLICY_DENIED` while Notification Center is closed because opening it takes focus, and works headless once the panel is open. On layouts with a grouped menu bar clock, a headed open requires the clock to be visible and unobstructed. `dismiss-notification`, `dismiss-all-notifications` and `notification-action` always require `--headed`; use `--headed` only when the user asks.
 - Headless menu-opening and dialog-opening actions can refuse before delivery. A label ending in an ellipsis predicts a
   dialog; it does not prove one exists. A click on a button inside a popover refuses with `kind: popover_command`: a

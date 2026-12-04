@@ -116,7 +116,21 @@ pub(super) fn mouse_click(
     adapter: &dyn PlatformAdapter,
     context: &CommandContext,
 ) -> Result<Value, AppError> {
-    let (x, y) = parse_xy(&args.xy)?;
+    let (x, y, window_id) = match (&args.xy, &args.window_id, &args.window_xy) {
+        (Some(xy), None, None) => {
+            let (x, y) = parse_xy(xy)?;
+            (x, y, None)
+        }
+        (None, Some(window_id), Some(window_xy)) => {
+            let (x, y) = parse_xy(window_xy)?;
+            (x, y, Some(window_id.clone()))
+        }
+        _ => {
+            return Err(AppError::invalid_input(
+                "mouse-click needs --xy, or --window-id with --window-xy, not a mix",
+            ));
+        }
+    };
     mouse_click_command::execute(
         mouse_click_command::MouseClickArgs {
             x,
@@ -124,6 +138,7 @@ pub(super) fn mouse_click(
             button: parse_mouse_button(&args.button)?,
             count: args.count,
             modifiers: parse_modifiers(&args.modifiers)?,
+            window_id,
         },
         adapter,
         context,
@@ -183,3 +198,7 @@ pub(super) fn mouse_wheel(
         context,
     )
 }
+
+#[cfg(test)]
+#[path = "keyboard_mouse_tests.rs"]
+mod tests;

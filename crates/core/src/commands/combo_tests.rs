@@ -90,3 +90,33 @@ fn bare_uppercase_letter_means_the_shifted_key() {
             .is_empty()
     );
 }
+
+#[test]
+fn parse_combo_names_all_eight_side_modifiers() {
+    let names = [
+        ("lcmd", Modifier::LeftMeta, Modifier::Meta),
+        ("rcmd", Modifier::RightMeta, Modifier::Meta),
+        ("lopt", Modifier::LeftAlt, Modifier::Alt),
+        ("ropt", Modifier::RightAlt, Modifier::Alt),
+        ("lctrl", Modifier::LeftCtrl, Modifier::Ctrl),
+        ("rctrl", Modifier::RightCtrl, Modifier::Ctrl),
+        ("lshift", Modifier::LeftShift, Modifier::Shift),
+        ("rshift", Modifier::RightShift, Modifier::Shift),
+    ];
+    for (name, side, generic) in names {
+        let combo = parse_combo(&format!("{name}+a")).expect(name);
+        assert_eq!(combo.modifiers, vec![side.clone()], "{name}");
+        assert_eq!(side.generic(), generic, "{name}");
+        assert!(side.is_side_specific(), "{name}");
+        let only = parse_combo(&format!("lcmd+{name}")).expect(name);
+        assert_eq!(only.key, name);
+        assert_eq!(only.modifiers, vec![Modifier::LeftMeta]);
+    }
+}
+
+#[test]
+fn parse_combo_normalized_lowercases_side_modifier_names() {
+    let combo = parse_combo_normalized("RCmd + A").expect("mixed case");
+    assert_eq!(combo.modifiers, vec![Modifier::RightMeta]);
+    assert_eq!(combo.key, "a");
+}

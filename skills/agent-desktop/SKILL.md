@@ -190,6 +190,7 @@ hold input across CLI calls until daemon-owned release exists. They return
 `ACTION_NOT_SUPPORTED`; headless mouse holds return `POLICY_DENIED` first.
 Use atomic input commands instead, subject to the same headless rule.
 
+macOS `mouse-click --window-id <id> --window-xy X,Y` is headless and window-relative; it refuses an outside or covered point unsent and is `delivered_unverified`.
 Do not bypass a blocked shortcut with `--force` unless the user authorized its
 effect. Notification indices are positions, not identities: list again and copy
 the expected app and title before a single-item mutation.

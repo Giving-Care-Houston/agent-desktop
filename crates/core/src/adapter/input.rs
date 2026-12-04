@@ -32,6 +32,19 @@ pub trait InputOps: Send + Sync {
         Err(AdapterError::not_supported("mouse_event"))
     }
 
+    /// Clicks the window-relative point of the window with `window_id`, without
+    /// activating the window or moving the OS pointer. The adapter reads the live
+    /// window bounds, refuses a point outside the window or owned by another
+    /// process, and sends nothing in those cases.
+    fn mouse_click_for_window(
+        &self,
+        _window_id: &str,
+        _event: MouseEvent,
+        _lease: &InteractionLease,
+    ) -> Result<OperationReport, AdapterError> {
+        Err(AdapterError::not_supported("mouse_click_for_window"))
+    }
+
     fn key_event(
         &self,
         _combo: &KeyCombo,

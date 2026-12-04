@@ -119,7 +119,7 @@ fn chord_needs_frontmost(combo: &KeyCombo, policy: InteractionPolicy) -> bool {
         && combo
             .modifiers
             .iter()
-            .any(|modifier| !matches!(modifier, agent_desktop_core::Modifier::Shift))
+            .any(|modifier| modifier.generic() != agent_desktop_core::Modifier::Shift)
 }
 
 fn background_chord_refusal(combo: &KeyCombo, frontmost: bool) -> Option<AdapterError> {
@@ -272,7 +272,12 @@ fn not_delivered(error: AdapterError) -> AdapterError {
 }
 
 fn uses_menu_shortcut(combo: &KeyCombo, policy: InteractionPolicy) -> bool {
-    policy.allow_focus_steal && !combo.modifiers.is_empty()
+    policy.allow_focus_steal
+        && !combo.modifiers.is_empty()
+        && !combo
+            .modifiers
+            .iter()
+            .any(|modifier| modifier.is_side_specific())
 }
 
 fn simple_key_action(combo: &KeyCombo) -> Option<&'static str> {

@@ -15,6 +15,7 @@ pub struct MouseClickArgs {
     pub button: MouseButton,
     pub count: u32,
     pub modifiers: Vec<Modifier>,
+    pub window_id: Option<String>,
 }
 
 pub fn execute(
@@ -22,6 +23,9 @@ pub fn execute(
     adapter: &dyn PlatformAdapter,
     context: &CommandContext,
 ) -> Result<Value, AppError> {
+    if let Some(window_id) = args.window_id.clone() {
+        return execute_in_window(&window_id, args, adapter);
+    }
     require_cursor_policy(context, "mouse-click")?;
     require_pointer_capability(adapter)?;
     crate::validate_mouse_click_count(args.count)?;
@@ -49,6 +53,39 @@ pub fn execute(
     operation_response(
         &result?,
         json!({ "x": args.x, "y": args.y, "count": args.count }),
+    )
+}
+
+fn execute_in_window(
+    window_id: &str,
+    args: MouseClickArgs,
+    adapter: &dyn PlatformAdapter,
+) -> Result<Value, AppError> {
+    crate::validate_mouse_click_count(args.count)?;
+    let point = Point {
+        x: args.x,
+        y: args.y,
+    };
+    point.validate()?;
+    if point.x < 0.0 || point.y < 0.0 {
+        return Err(AppError::invalid_input(
+            "--window-xy must not be negative; it is relative to the window's top-left corner",
+        ));
+    }
+    let lease = crate::commands::helpers::acquire_interaction_lease(adapter)?;
+    let report = adapter.mouse_click_for_window(
+        window_id,
+        MouseEvent {
+            kind: MouseEventKind::Click { count: args.count },
+            point,
+            button: args.button,
+            modifiers: args.modifiers,
+        },
+        &lease,
+    )?;
+    operation_response(
+        &report,
+        json!({ "window_id": window_id, "window_x": args.x, "window_y": args.y, "count": args.count }),
     )
 }
 

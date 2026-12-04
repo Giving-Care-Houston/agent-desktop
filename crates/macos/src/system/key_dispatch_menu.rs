@@ -167,7 +167,11 @@ fn single_uppercase_character(key: &str) -> Option<String> {
 }
 
 fn combo_to_ax_modifiers(combo: &KeyCombo) -> u32 {
-    let mut encoded = if combo.modifiers.contains(&Modifier::Meta) {
+    let mut encoded = if combo
+        .modifiers
+        .iter()
+        .any(|modifier| modifier.generic() == Modifier::Meta)
+    {
         0
     } else {
         AX_MENU_MODIFIER_NO_COMMAND
@@ -175,10 +179,14 @@ fn combo_to_ax_modifiers(combo: &KeyCombo) -> u32 {
     encoded |= combo.modifiers.iter().fold(0, |modifiers, modifier| {
         modifiers
             | match modifier {
-                Modifier::Shift => AX_MENU_MODIFIER_SHIFT,
-                Modifier::Alt => AX_MENU_MODIFIER_OPTION,
-                Modifier::Ctrl => AX_MENU_MODIFIER_CONTROL,
-                Modifier::Meta => 0,
+                Modifier::Shift | Modifier::LeftShift | Modifier::RightShift => {
+                    AX_MENU_MODIFIER_SHIFT
+                }
+                Modifier::Alt | Modifier::LeftAlt | Modifier::RightAlt => AX_MENU_MODIFIER_OPTION,
+                Modifier::Ctrl | Modifier::LeftCtrl | Modifier::RightCtrl => {
+                    AX_MENU_MODIFIER_CONTROL
+                }
+                Modifier::Meta | Modifier::LeftMeta | Modifier::RightMeta => 0,
             }
     });
     encoded
