@@ -35,6 +35,10 @@ mod open_system_surface_parity_tests;
 mod sandbox_tests;
 
 #[cfg(test)]
+#[path = "mouse_click_preflight_tests.rs"]
+mod mouse_click_preflight_tests;
+
+#[cfg(test)]
 #[path = "window_click_tests.rs"]
 mod window_click_tests;
 

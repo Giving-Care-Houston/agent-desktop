@@ -5,6 +5,8 @@ use agent_desktop_core::{
 };
 use std::collections::BTreeMap;
 
+use crate::cli_args::actions::MouseClickArgs;
+
 pub(crate) fn parse_get_property(s: &str) -> Result<get::GetProperty, AppError> {
     match s {
         "text" => Ok(get::GetProperty::Text),
@@ -176,3 +178,21 @@ fn parse_env_pair(pair: &str, idx: usize) -> Result<(String, String), AppError> 
 #[cfg(test)]
 #[path = "parse_tests.rs"]
 mod tests;
+
+pub(crate) fn mouse_click_point(
+    args: &MouseClickArgs,
+) -> Result<(f64, f64, Option<String>), AppError> {
+    match (&args.xy, &args.window_id, &args.window_xy) {
+        (Some(xy), None, None) => {
+            let (x, y) = parse_xy(xy)?;
+            Ok((x, y, None))
+        }
+        (None, Some(window_id), Some(window_xy)) => {
+            let (x, y) = parse_xy(window_xy)?;
+            Ok((x, y, Some(window_id.clone())))
+        }
+        _ => Err(AppError::invalid_input(
+            "mouse-click needs --xy, or --window-id with --window-xy, not a mix",
+        )),
+    }
+}

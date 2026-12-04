@@ -7,7 +7,7 @@ mod keyboard_mouse;
 mod notifications;
 mod observation;
 mod overlay_skipped;
-mod parse;
+pub(crate) mod parse;
 pub(crate) mod sandbox;
 mod session;
 mod system;
