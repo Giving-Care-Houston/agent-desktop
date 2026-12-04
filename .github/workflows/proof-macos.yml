@@ -22,7 +22,9 @@ permissions: {}
 jobs:
   proof:
     name: macOS change proof
-    if: vars.PROOF_MACOS_ENABLED == '1'
+    if: >-
+      vars.PROOF_MACOS_ENABLED == '1' &&
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, macOS, agent-desktop-e2e]
     timeout-minutes: 120
     permissions:

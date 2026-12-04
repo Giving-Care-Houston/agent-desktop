@@ -68,7 +68,7 @@ A trusted proof cannot cover a mapped change that also edits the harness, a fixt
 
 The first slice uses the existing Linux native harness and the full macOS and Windows harnesses. Add narrower legs as the harnesses grow a selector; do not add a second harness.
 
-The map is a ratchet. A path with no leg is not covered yet; add a leg before relying on it. `proof-linux.yml` and `proof-macos.yml` are the PR adapters. Set the repository variable `LINUX_E2E_RUNNER` and `PROOF_MACOS_ENABLED=1` to turn them on; until then the jobs are skipped rather than red while the runners are offline. `proof-windows.yml` is manual until a Windows E2E runner label exists; the leg and contract are ready for it.
+The map is a ratchet. A path with no leg is not covered yet; add a leg before relying on it. `proof-linux.yml` and `proof-macos.yml` are the PR adapters. Set the repository variable `LINUX_E2E_RUNNER` and `PROOF_MACOS_ENABLED=1` to turn them on; until then the jobs are skipped rather than red while the runners are offline. Both adapters run only for same-repository PRs; a fork PR needs a maintainer-run proof. `proof-windows.yml` is manual until a Windows E2E runner label exists; the leg and contract are ready for it.
 
 ## Workflow
 
