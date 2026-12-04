@@ -1,7 +1,17 @@
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use super::*;
+
+fn scratch(name: &str) -> PathBuf {
+    let name = agent_desktop_core::temporary_file_name(std::ffi::OsStr::new(name));
+    let dir = std::env::temp_dir().join(name);
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&dir)
+        .expect("exclusive private temporary directory");
+    dir
+}
 
 #[test]
 fn darwin_resolves_private_cache_dir_without_mutating_tmpdir() {
@@ -34,10 +44,9 @@ fn validate_lock_root_fails_closed_on_errors_and_unsafe_dirs() {
     let uid = unsafe { libc::geteuid() };
     assert!(validate_lock_root(Err(std::io::Error::from_raw_os_error(libc::EIO)), uid).is_err());
 
-    let root = std::env::temp_dir().join(format!("agent-desktop-mac-root-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
+    let root = scratch("macos-lock-root");
     let cache = root.join("C");
-    std::fs::create_dir_all(&cache).unwrap();
+    std::fs::create_dir(&cache).unwrap();
     std::fs::set_permissions(&cache, std::fs::Permissions::from_mode(0o755)).unwrap();
     assert!(validate_lock_root(Ok(cache.join("suffix/")), uid).is_err());
 

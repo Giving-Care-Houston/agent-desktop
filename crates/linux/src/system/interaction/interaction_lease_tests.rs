@@ -1,6 +1,16 @@
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 
 use super::*;
+
+fn scratch(name: &str) -> PathBuf {
+    let name = agent_desktop_core::temporary_file_name(std::ffi::OsStr::new(name));
+    let dir = std::env::temp_dir().join(name);
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&dir)
+        .expect("exclusive private temporary directory");
+    dir
+}
 
 #[test]
 fn an_inherited_descriptor_must_be_a_nonnegative_integer() {
@@ -14,13 +24,11 @@ fn an_inherited_descriptor_must_be_a_nonnegative_integer() {
 #[test]
 fn lock_root_selects_runtime_tmp_or_refuses() {
     let uid = unsafe { libc::geteuid() };
-    let root =
-        std::env::temp_dir().join(format!("agent-desktop-linux-root-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
+    let root = scratch("linux-lock-root");
     let seats = root.join("seats");
     let run_user = root.join("run-user");
     let session = run_user.join(uid.to_string());
-    std::fs::create_dir_all(&run_user).unwrap();
+    std::fs::create_dir(&run_user).unwrap();
 
     assert_eq!(
         resolve_lock_root(&seats, &run_user, uid),
