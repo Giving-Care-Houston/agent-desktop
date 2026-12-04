@@ -1,6 +1,9 @@
 # Releasing
 
 Update the Cargo workspace version, lockfile, npm source version, and changelog in one pull request.
+Add a matching entry at the top of `apps/docs/content/docs/changelog.mdx` in the same pull request.
+The `Release docs changelog` CI job runs only when the workspace version changes, and the pre-commit hook runs the same
+check, so the page cannot fall behind a release.
 After it merges to `main`, changes to `Cargo.toml` trigger the existing Release workflow.
 An unchanged published version skips publication. Manual dispatch remains available for retries.
 

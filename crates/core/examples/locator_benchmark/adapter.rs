@@ -31,6 +31,9 @@ impl ObservationOps for FixtureAdapter<'_> {
         request: &ObservationRequest,
     ) -> Result<ObservedTree, AdapterError> {
         match &root {
+            ObservationRoot::Application { .. } => {
+                Err(AdapterError::not_supported("application observation root"))
+            }
             ObservationRoot::Window(_) => {
                 live_tree(self.fixture, request.evidence_for_raw_depth(0))
             }
@@ -49,6 +52,7 @@ impl ObservationOps for FixtureAdapter<'_> {
     fn resolve_locator_anchor(
         &self,
         entry: &RefEntry,
+        _base: Option<&NativeHandle>,
         deadline: Deadline,
     ) -> Result<NativeHandle, AdapterError> {
         if deadline.is_expired() {
@@ -107,7 +111,8 @@ fn identifier_matches(
         }
         IdentifierKind::AutomationId
         | IdentifierKind::RuntimeId
-        | IdentifierKind::AtspiObjectPath => false,
+        | IdentifierKind::AtspiObjectPath
+        | IdentifierKind::GridCell => false,
     }
 }
 

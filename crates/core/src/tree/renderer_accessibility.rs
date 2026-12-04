@@ -11,7 +11,7 @@ use crate::{
 /// renderer that activates quickly is still caught quickly while one that never
 /// activates is retried a handful of times rather than continuously.
 const INITIAL_ACTIVATION_RETRY: std::time::Duration = std::time::Duration::from_millis(25);
-const MAX_ACTIVATION_RETRY: std::time::Duration = std::time::Duration::from_millis(400);
+pub const MAX_ACTIVATION_RETRY: std::time::Duration = std::time::Duration::from_millis(400);
 
 /// Observes through the adapter, settling a renderer that has not published
 /// its accessibility tree yet. `lease` is the interaction lease the caller
@@ -23,7 +23,7 @@ pub(crate) fn observe_tree(
     request: &ObservationRequest,
     lease: Option<&crate::InteractionLease>,
 ) -> Result<ObservedTree, AppError> {
-    let mut request = *request;
+    let mut request = request.clone();
     let mut activated = false;
     let mut retry_delay = INITIAL_ACTIVATION_RETRY;
     loop {
@@ -38,7 +38,7 @@ pub(crate) fn observe_tree(
                 if remaining.is_zero() {
                     return Err(request.deadline.timeout_error().into());
                 }
-                std::thread::sleep(remaining.min(retry_delay));
+                crate::wait::deadline::sleep(remaining.min(retry_delay));
                 retry_delay = retry_delay.saturating_mul(2).min(MAX_ACTIVATION_RETRY);
             }
             Err(error) => return Err(AppError::Adapter(error)),
@@ -52,14 +52,14 @@ fn activate(
     observing: crate::Deadline,
     lease: Option<&crate::InteractionLease>,
 ) -> Result<crate::Deadline, AppError> {
-    let started = std::time::Instant::now();
+    let started = crate::wait::deadline::now();
     switch_on(adapter, root, lease).map_err(|error| match error {
         AppError::Adapter(ref adapter_error) if adapter_error.code == crate::ErrorCode::Timeout => {
             observing.timeout_error().into()
         }
         other => other,
     })?;
-    Ok(observing.extended_by(started.elapsed()))
+    Ok(observing.extended_by(crate::wait::deadline::now().saturating_duration_since(started)))
 }
 
 fn switch_on(
@@ -80,15 +80,15 @@ fn switch_on(
 
 fn root_process(root: ObservationRoot<'_>) -> Result<crate::ProcessIdentity, AppError> {
     match root {
+        ObservationRoot::Application { app, .. } => app
+            .process_instance
+            .as_deref()
+            .map(|instance| crate::ProcessIdentity::new(app.pid, instance)),
         ObservationRoot::Window(window) => window
             .process_instance
             .as_deref()
             .map(|instance| crate::ProcessIdentity::new(window.pid, instance)),
-        ObservationRoot::Element { entry, .. } => entry
-            .process
-            .process_instance
-            .as_deref()
-            .map(|instance| crate::ProcessIdentity::new(entry.process.pid, instance)),
+        ObservationRoot::Element { entry, .. } => entry.process.identity(),
     }
     .ok_or_else(|| {
         crate::AdapterError::stale_ref_because("renderer process instance is unavailable").into()

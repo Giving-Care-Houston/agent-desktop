@@ -1,7 +1,9 @@
 use super::*;
+use agent_desktop_core::Deadline;
 
 fn app(name: &str, pid: u32) -> AppInfo {
     AppInfo {
+        aliases: Vec::new(),
         name: name.to_string(),
         pid: agent_desktop_core::ProcessId::new(pid),
         bundle_id: None,
@@ -12,6 +14,7 @@ fn app(name: &str, pid: u32) -> AppInfo {
 
 fn app_with_bundle(name: &str, pid: u32, bundle_id: &str) -> AppInfo {
     AppInfo {
+        aliases: Vec::new(),
         name: name.to_string(),
         pid: agent_desktop_core::ProcessId::new(pid),
         bundle_id: Some(bundle_id.to_string()),
@@ -67,6 +70,27 @@ fn matching_pids_returns_all_exact_name_instances() {
 }
 
 #[test]
+fn a_process_source_app_named_by_the_query_outranks_a_workspace_alias() {
+    let mut aliased = app("Electron Shell", 10);
+    aliased.aliases = vec!["Editor".into()];
+    let workspace = agent_desktop_core::AppInventory {
+        apps: vec![aliased],
+        skipped: Vec::new(),
+    };
+    let query = agent_desktop_core::AppInventoryQuery::Exact {
+        name: "Editor",
+        bundle_id: None,
+    };
+
+    let apps = scoped_apps_from_sources(query, Ok(workspace), Ok(vec![app("Editor", 20)])).unwrap();
+
+    assert_eq!(
+        apps.iter().map(|app| app.pid.get()).collect::<Vec<_>>(),
+        [20]
+    );
+}
+
+#[test]
 fn merge_apps_rejects_pid_reuse_between_sources() {
     let mut apps = vec![app("Old App", 42)];
     let mut replacement = app("Replacement App", 42);
@@ -81,8 +105,9 @@ fn merge_apps_rejects_pid_reuse_between_sources() {
 
 #[test]
 fn signal_inventory_rejects_even_one_missing_complete_source() {
-    let error = complete_apps_from_sources(Ok(vec![app("Finder", 10)]), Err(source_error("ps")))
-        .unwrap_err();
+    let error =
+        complete_apps_from_sources(Ok(vec![app("Finder", 10)]), Err(source_error("libproc")))
+            .unwrap_err();
 
     assert_eq!(error.code, ErrorCode::AppUnresponsive);
     let details = error.details.unwrap();
@@ -121,7 +146,7 @@ const UNCONSUMED_BUDGET: std::time::Duration = std::time::Duration::from_secs(5)
 #[test]
 fn a_retryable_failure_is_retried_until_the_inventory_repeats() {
     let mut attempts = 0_u64;
-    let apps = stabilize_apps_until(Instant::now() + UNCONSUMED_BUDGET, || {
+    let apps = stabilize_apps_until(Deadline::from_duration(UNCONSUMED_BUDGET).unwrap(), || {
         attempts += 1;
         if attempts == 1 {
             return Err(inventory_failure_fixture());
@@ -137,7 +162,7 @@ fn a_retryable_failure_is_retried_until_the_inventory_repeats() {
 fn persistent_source_failure_preserves_diagnosis_without_churn() {
     let source = inventory_failure_fixture();
     let mut attempts = 0_u64;
-    let error = stabilize_apps_until(Instant::now() + UNCONSUMED_BUDGET, || {
+    let error = stabilize_apps_until(Deadline::from_duration(UNCONSUMED_BUDGET).unwrap(), || {
         attempts += 1;
         if attempts == 3 {
             return Err(AdapterError::timeout("macOS app inventory timed out"));
@@ -165,16 +190,13 @@ fn inventory_failure_fixture() -> AdapterError {
 #[test]
 fn changing_app_inventory_counts_only_observed_changes() {
     let mut attempts = 0_u64;
-    let error = stabilize_apps_until(
-        Instant::now() + std::time::Duration::from_millis(20),
-        || {
-            attempts += 1;
-            Ok(vec![app(
-                if attempts.is_multiple_of(2) { "A" } else { "B" },
-                10,
-            )])
-        },
-    )
+    let error = stabilize_apps_until(Deadline::after(20).unwrap(), || {
+        attempts += 1;
+        Ok(vec![app(
+            if attempts.is_multiple_of(2) { "A" } else { "B" },
+            10,
+        )])
+    })
     .unwrap_err();
     let details = error.details.unwrap();
     assert_eq!(details["churn_events"], attempts.saturating_sub(1));

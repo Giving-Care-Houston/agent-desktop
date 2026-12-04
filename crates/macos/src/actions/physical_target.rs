@@ -5,6 +5,7 @@ use crate::tree::AXElement;
 pub(crate) struct PreparedPhysicalTarget {
     identity: crate::system::process::process_identity::ProcessIdentity,
     window: Option<AXElement>,
+    focus_required: bool,
 }
 
 impl PreparedPhysicalTarget {
@@ -23,8 +24,18 @@ impl PreparedPhysicalTarget {
                     "Physical input target process exited before input preparation",
                 )
             })?;
-        let window = target_window(element, pid, deadline)?;
-        let prepared = Self { identity, window };
+        let native_menu = crate::tree::native_menu::is_native_menu(element, deadline)?;
+        let window = if native_menu {
+            None
+        } else {
+            target_window(element, pid, deadline)?
+        };
+        let focus_required = native_menu || window.is_some();
+        let prepared = Self {
+            identity,
+            window,
+            focus_required,
+        };
         prepared.verify_focus(deadline)?;
         Ok(prepared)
     }
@@ -32,11 +43,14 @@ impl PreparedPhysicalTarget {
     /// Requires the app to be frontmost and the window main whenever the
     /// target has a window that focus applies to.
     fn verify_focus(&self, deadline: Deadline) -> Result<(), AdapterError> {
-        let Some(window) = &self.window else {
+        if !self.focus_required {
             return Ok(());
-        };
+        }
         crate::system::focus::verify_app_focused(self.identity.pid(), deadline)?;
-        crate::system::focus::verify_window_main(window, deadline)
+        if let Some(window) = &self.window {
+            crate::system::focus::verify_window_main(window, deadline)?;
+        }
+        Ok(())
     }
 
     pub(crate) fn verify_pointer(
@@ -46,39 +60,10 @@ impl PreparedPhysicalTarget {
         deadline: Deadline,
     ) -> Result<(), AdapterError> {
         self.verify_focus(deadline)?;
-        match crate::tree::hit_test::hit_test_ax_element(element, point.clone(), deadline)? {
-            agent_desktop_core::adapter::hit_test::HitTestResult::ReachesTarget => {}
-            agent_desktop_core::adapter::hit_test::HitTestResult::InterceptedBy {
-                role,
-                name,
-                ..
-            } => {
-                return Err(AdapterError::new(
-                    ErrorCode::ActionFailed,
-                    "Physical input point is intercepted by another accessibility element",
-                )
-                .with_details(serde_json::json!({
-                    "physical_delivery_started": false,
-                    "occluder_role": role,
-                    "occluder_name": name,
-                })));
-            }
-            agent_desktop_core::adapter::hit_test::HitTestResult::Unknown => {
-                return Err(AdapterError::new(
-                    ErrorCode::ActionFailed,
-                    "Physical input target could not be proven at the final input point",
-                )
-                .with_details(serde_json::json!({ "physical_delivery_started": false })));
-            }
-        }
-        if !self.identity.still_matches()? {
-            return Err(AdapterError::new(
-                ErrorCode::StaleRef,
-                "Physical input target process instance changed at input delivery",
-            )
-            .with_details(serde_json::json!({ "physical_delivery_started": false })));
-        }
-        Ok(())
+        verify_pointer_identity(
+            crate::tree::hit_test::hit_test_ax_element(element, point.clone(), deadline),
+            || self.identity.still_matches(),
+        )
     }
 }
 
@@ -91,7 +76,7 @@ fn target_window(
     pid: i32,
     deadline: Deadline,
 ) -> Result<Option<AXElement>, AdapterError> {
-    let instant = crate::tree::locator_deadline::from_operation(deadline)?;
+    let instant = deadline;
     if is_background_app(pid, instant) {
         return Ok(None);
     }
@@ -123,10 +108,51 @@ fn target_window(
 
 /// Whether `pid` is an app AppKit runs without a regular activation policy. A
 /// failed inventory read answers false, which keeps every focus check.
-fn is_background_app(pid: i32, deadline: std::time::Instant) -> bool {
+fn is_background_app(pid: i32, deadline: Deadline) -> bool {
     crate::system::app::workspace_apps::window_owner_snapshot_until(deadline).is_ok_and(|owners| {
         owners.owner(pid).is_some_and(|owner| {
             owner.activation_policy != crate::system::app::workspace_apps::ActivationPolicy::Regular
         })
     })
 }
+
+fn verify_pointer_identity(
+    hit: Result<agent_desktop_core::HitTestResult, AdapterError>,
+    same_instance: impl FnOnce() -> Result<bool, AdapterError>,
+) -> Result<(), AdapterError> {
+    match hit? {
+        agent_desktop_core::adapter::hit_test::HitTestResult::ReachesTarget => {}
+        agent_desktop_core::adapter::hit_test::HitTestResult::InterceptedBy {
+            role, name, ..
+        } => {
+            return Err(AdapterError::new(
+                ErrorCode::ActionFailed,
+                "Physical input point is intercepted by another accessibility element",
+            )
+            .with_details(serde_json::json!({
+                "physical_delivery_started": false,
+                "occluder_role": role,
+                "occluder_name": name,
+            })));
+        }
+        agent_desktop_core::adapter::hit_test::HitTestResult::Unknown => {
+            return Err(AdapterError::new(
+                ErrorCode::ActionFailed,
+                "Physical input target could not be proven at the final input point",
+            )
+            .with_details(serde_json::json!({ "physical_delivery_started": false })));
+        }
+    }
+    if !same_instance()? {
+        return Err(AdapterError::new(
+            ErrorCode::StaleRef,
+            "Physical input target process instance changed at input delivery",
+        )
+        .with_details(serde_json::json!({ "physical_delivery_started": false })));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "physical_target_tests.rs"]
+mod tests;

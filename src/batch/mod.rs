@@ -12,6 +12,7 @@ use crate::{
         batch::BatchArgs,
         session::{SessionAction, SessionArgs, SessionEndArgs, SessionGcArgs, SessionStartArgs},
         skills::{SkillsAction, SkillsArgs, SkillsGetArgs},
+        system::{CloseAppArgs, LaunchArgs},
         trace::{TraceAction, TraceArgs, TraceExportArgs, TraceShowArgs},
     },
 };
@@ -28,6 +29,10 @@ mod baseline_tests;
 #[cfg(test)]
 #[path = "open_system_surface_parity_tests.rs"]
 mod open_system_surface_parity_tests;
+
+#[cfg(test)]
+#[path = "sandbox_tests.rs"]
+mod sandbox_tests;
 
 pub(crate) fn execute(
     args: BatchArgs,
@@ -72,8 +77,14 @@ pub(crate) fn parse_command(item: BatchCommand) -> Result<Commands, AppError> {
         "mouse-down" => decode(command, item.args).map(Commands::MouseDown),
         "mouse-up" => decode(command, item.args).map(Commands::MouseUp),
         "mouse-wheel" => decode(command, item.args).map(Commands::MouseWheel),
-        "launch" => decode(command, item.args).map(Commands::Launch),
-        "close-app" => decode(command, item.args).map(Commands::CloseApp),
+        "launch" => decode::<LaunchArgs>(command, item.args).and_then(|args| {
+            args.target.required(command)?;
+            Ok(Commands::Launch(args))
+        }),
+        "close-app" => decode::<CloseAppArgs>(command, item.args).and_then(|args| {
+            args.target.required(command)?;
+            Ok(Commands::CloseApp(args))
+        }),
         "list-windows" => decode(command, item.args).map(Commands::ListWindows),
         "list-displays" => no_args(command, item.args).map(|()| Commands::ListDisplays),
         "list-apps" => decode(command, item.args).map(Commands::ListApps),
@@ -105,6 +116,10 @@ pub(crate) fn parse_command(item: BatchCommand) -> Result<Commands, AppError> {
             "Enable or disable it once for the selected session before running the batch.",
         )),
         "trace" => parse_trace(item.args).map(Commands::Trace),
+        "sandbox" => Err(AppError::invalid_input_with_suggestion(
+            "Run sandbox commands on their own, not inside batch.",
+            "Run 'agent-desktop sandbox' as its own call.",
+        )),
         "batch" => Err(AppError::invalid_input_with_suggestion(
             "Batch commands cannot be nested",
             "Flatten nested batches into one top-level batch array",

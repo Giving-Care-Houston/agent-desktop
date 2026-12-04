@@ -5,8 +5,8 @@ use crate::{
     context::CommandContext,
     locator::live_locator::{
         LocatorMaterialization, LocatorResolution, LocatorResolveRequest, LocatorSelection,
-        ObservationRequest, ObservationRoot, ObservedObservation, resolve_query,
-        selects_tokenless_entry,
+        ObservationRequest, ObservationRoot, ObservedObservation, incomplete_locator_error,
+        resolve_query, selects_tokenless_entry,
     },
     refs::RefMap,
     refs::ref_root_read::{RootRead, read_saved_root},
@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 use std::time::Duration;
 
 const LOCATOR_TIMEOUT: Duration = Duration::from_secs(5);
-const MAX_RAW_DEPTH: u8 = 50;
+const MAX_RAW_DEPTH: u8 = crate::locator::live_locator::ObservationRequest::MAX_RAW_DEPTH;
 
 /// The traversal budget: the caller's if they set one, the shipped default
 /// otherwise. Named rather than inlined so a test exercises the same
@@ -41,20 +41,27 @@ pub(super) fn execute(
     let mut resolution = match args.root.as_deref() {
         Some(root_ref) => rooted_resolution(adapter, query, root_ref, &request, context)?,
         None => {
-            let windows = snapshot::surface_windows(
+            let owners = snapshot::surface_target::resolve_owners(
                 adapter,
                 args.app.as_deref(),
                 args.window_id.as_deref(),
                 args.surface,
                 deadline,
             )?;
-            snapshot::window_capture::first_surface_owner(windows, |window| {
-                resolve_query(adapter, query, ObservationRoot::Window(window), &request)
+            snapshot::window_capture::first_surface_owner(owners, |owner| {
+                resolve_query(
+                    adapter,
+                    query,
+                    owner.observation_root(args.surface),
+                    &request,
+                )
             })?
             .1
         }
     };
-    require_complete(&resolution)?;
+    if !resolution.meta.selection_complete {
+        return Err(incomplete_locator_error(&resolution).into());
+    }
     let ref_count = resolution.refmap.as_ref().map(RefMap::len);
     let snapshot_id = match resolution.refmap.take() {
         Some(refmap) => Some(persist_refmap(context, &refmap)?),
@@ -90,7 +97,7 @@ fn rooted_resolution(
 ) -> Result<LocatorResolution, AppError> {
     let (_, local_root_ref) = crate::refs::ref_token::resolve_ref_target(root_ref)?;
     let entry = crate::commands::helpers::load_ref_entry(root_ref, context)?;
-    crate::locator::live_locator::resolve_query_from(adapter, query, request, |deadline| {
+    crate::locator::live_locator::resolve_query_from(adapter, query, request, |deadline, _| {
         let read = read_saved_root(
             adapter,
             &entry,
@@ -128,13 +135,14 @@ fn resolve_request(args: &FindArgs, deadline: crate::Deadline) -> LocatorResolve
     } else if let Some(index) = args.selection.nth {
         LocatorSelection::Nth(u32::try_from(index).unwrap_or(u32::MAX))
     } else {
-        LocatorSelection::All {
-            limit: args
-                .selection
-                .limit
-                .map_or(Some(DEFAULT_LIMIT as u32), |limit| {
-                    (limit != 0).then(|| u32::try_from(limit).unwrap_or(u32::MAX))
-                }),
+        match args.selection.limit {
+            Some(limit) if limit > 0 => {
+                LocatorSelection::Limit(u32::try_from(limit).unwrap_or(u32::MAX))
+            }
+            Some(_) => LocatorSelection::All { limit: None },
+            None => LocatorSelection::All {
+                limit: Some(DEFAULT_LIMIT as u32),
+            },
         }
     };
     LocatorResolveRequest {
@@ -148,22 +156,6 @@ fn resolve_request(args: &FindArgs, deadline: crate::Deadline) -> LocatorResolve
             LocatorMaterialization::SelectedMatches
         },
     }
-}
-
-fn require_complete(resolution: &LocatorResolution) -> Result<(), AppError> {
-    if resolution.meta.selection_complete {
-        return Ok(());
-    }
-    Err(
-        AdapterError::timeout("Locator traversal did not produce an authoritative result")
-            .with_details(json!({
-                "kind": "locator_incomplete",
-                "observed_matches": resolution.meta.total_matches,
-                "query_stats": resolution.stats,
-                "roles_present": resolution.meta.roles_present,
-            }))
-            .into(),
-    )
 }
 
 fn persist_refmap(context: &CommandContext, refmap: &RefMap) -> Result<String, AppError> {

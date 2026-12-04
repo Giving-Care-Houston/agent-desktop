@@ -5,8 +5,8 @@ use super::role_numbers::{
     RADIO_MENU_ITEM, TOGGLE_BUTTON,
 };
 use super::state_bits::{
-    BUSY, CHECKED, EXPANDED, FOCUSED, HAS_POPUP, INDETERMINATE, INVALID_ENTRY, MODAL,
-    MULTISELECTABLE, PRESSED, READ_ONLY, REQUIRED, SELECTED, StateBits,
+    BUSY, CHECKABLE, CHECKED, EXPANDABLE, EXPANDED, FOCUSED, HAS_POPUP, INDETERMINATE,
+    INVALID_ENTRY, MODAL, MULTISELECTABLE, PRESSED, READ_ONLY, REQUIRED, SELECTED, StateBits,
 };
 use crate::tree::Field;
 
@@ -34,7 +34,8 @@ fn can_be_pressed(role: u32) -> bool {
 }
 
 /// Resolves the canonical state tokens from the state bit words and the role
-/// number. Every token is a positive claim from a bit that is set; the one
+/// number. Every token is a positive claim from a bit that is set, except
+/// `collapsed`, which is an expandable node without `EXPANDED`; the one
 /// negative, `disabled`, needs a successful state read with neither `ENABLED`
 /// nor `SENSITIVE` set, because GTK4 never sets `ENABLED`, and never for a
 /// read-only node, because Chromium leaves both bits unset on a read-only
@@ -61,10 +62,13 @@ pub(crate) fn resolve_states(
             tokens.push(token);
         }
     }
+    if bits.has(EXPANDABLE) && !bits.has(EXPANDED) {
+        tokens.push(state::COLLAPSED);
+    }
     if bits.has(INVALID_ENTRY) {
         tokens.push(state::INVALID);
     }
-    if can_be_checked(*role) {
+    if can_be_checked(*role) || bits.has(CHECKABLE) || bits.has(CHECKED) {
         let on = bits.has(CHECKED) || (*role == TOGGLE_BUTTON && bits.has(PRESSED));
         if on {
             tokens.push(state::CHECKED);

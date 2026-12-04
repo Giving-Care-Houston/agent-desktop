@@ -26,9 +26,9 @@
  *  4. Act via ad_execute_by_ref(a, "@s8f3k2p9:e5", &action, policy, &out).
  *     Build an AdAction by zero-initialising it and setting its kind field to
  *     an AD_ACTION_KIND_* constant plus any kind-specific fields (e.g. .text
- *     for AD_ACTION_KIND_TYPE_TEXT).  policy=0 (Headless) keeps each action's
- *     built-in base behaviour; pass 2 (Headed) to additionally allow
- *     cursor/focus fallbacks.  ref_id must be non-null (null returns
+ *     for AD_ACTION_KIND_TYPE_TEXT).  policy=0 (Headless) permits neither
+ *     focus nor cursor movement; pass 2 (Headed) to allow cursor/focus
+ *     fallbacks.  ref_id must be non-null (null returns
  *     ErrInvalidArgs immediately).
  *
  *  5. Ownership: every non-null *out string must be freed with ad_free_string().
@@ -204,6 +204,8 @@ enum AdResult
   AD_RESULT_ERR_POLICY_DENIED = -14,
   AD_RESULT_ERR_AMBIGUOUS_TARGET = -15,
   AD_RESULT_ERR_APP_UNRESPONSIVE = -16,
+  AD_RESULT_ERR_SANDBOX_NOT_FOUND = -17,
+  AD_RESULT_ERR_TREE_TOO_LARGE = -18,
 };
 #ifndef __cplusplus
 #if __STDC_VERSION__ >= 202311L
@@ -329,6 +331,7 @@ enum AdIdentifierKind
   AD_IDENTIFIER_KIND_AUTOMATION_ID = 2,
   AD_IDENTIFIER_KIND_RUNTIME_ID = 3,
   AD_IDENTIFIER_KIND_ATSPI_OBJECT_PATH = 4,
+  AD_IDENTIFIER_KIND_GRID_CELL = 5,
 };
 #ifndef __cplusplus
 #if __STDC_VERSION__ >= 202311L
@@ -1083,11 +1086,10 @@ AdResult ad_execute_action(const struct AdAdapter *adapter,
 /**
  * Low-level native-handle action with explicit interaction policy. Dispatches
  * directly to the platform adapter without strict ref re-identification or
- * actionability preflight. The `policy` discriminant is applied verbatim — no
- * base-policy elevation is performed. This is a raw escape hatch for callers
- * that already hold a live native handle. Callers wanting CLI-semantics parity
- * (RefStore load → strict resolution → preflight → dispatch with base-policy
- * join) should use `ad_execute_by_ref` instead.
+ * actionability preflight. The `policy` discriminant is applied verbatim.
+ * This is a raw escape hatch for callers that already hold a live native
+ * handle. Callers wanting CLI-semantics parity (RefStore load → strict
+ * resolution → preflight → dispatch) should use `ad_execute_by_ref` instead.
  *
  * # Safety
  *
@@ -1297,12 +1299,12 @@ void ad_app_list_free(struct AdAppList *list);
  * strict element resolution (→ `STALE_REF`/`AMBIGUOUS_TARGET`) → live
  * actionability preflight → dispatch → owned-handle drop.
  *
- * Policy: semantic actions, including `TypeText`, default to strict
- * `headless`. Explicit `PressKey` defaults to `focus_fallback`. A policy
- * discriminant may elevate to focus fallback or headed. Base and elevation
- * are computed by `agent_desktop_core::commands::execute_by_ref::execute_with_timeout` via
- * `Action::base_interaction_policy` + `InteractionPolicy::join`, so CLI and
- * FFI share a single source of policy truth.
+ * Policy: every action, including `TypeText` and `PressKey`, defaults to
+ * strict `headless`. A policy discriminant may elevate to focus fallback or
+ * headed. `agent_desktop_core::commands::execute_by_ref::execute_with_timeout`
+ * applies that policy, and core refuses with `ErrPolicyDenied` an action whose
+ * effects it does not permit, so CLI and FFI share a single source of policy
+ * truth.
  *
  * `ref_id` tri-state: null → `ErrInvalidArgs`; non-null invalid UTF-8 →
  * `ErrInvalidArgs`; valid UTF-8 that is not a snapshot-qualified
@@ -1310,7 +1312,8 @@ void ad_app_list_free(struct AdAppList *list);
  *
  * `policy` is an `AdPolicyKind` discriminant (0=Headless, 1=FocusFallback,
  * 2=Headed). An out-of-range value returns `ErrInvalidArgs`. `Headless (0)`
- * accepts the action's base policy. `FocusFallback (1)` explicitly permits
+ * is strict headless for every action, so a `PressKey` the element does not
+ * advertise natively returns `ErrPolicyDenied`. `FocusFallback (1)` explicitly permits
  * focus without cursor movement. `Headed (2)` opts in to physical cursor and
  * keyboard delivery.
  *
@@ -1368,14 +1371,14 @@ AdResult ad_execute_by_ref_timeout(const struct AdAdapter *adapter,
                                    char **out);
 
 /**
- * Takes a full CLI-format snapshot of the target application window,
+ * Takes a full CLI-format snapshot of the target application surface,
  * allocates snapshot-qualified refs (`@<snapshot_id>:eN`) for all
  * interactive elements, persists the refmap to disk, and writes the JSON envelope into `*out`.
  *
  * The JSON shape matches `agent-desktop snapshot`:
- * `{"version":"2.6","ok":true,"command":"snapshot","data":{"app":"...","window":{...},"ref_count":N,"snapshot_id":"...","complete":true,"tree":{...}}}`.
- * On macOS, `window` is omitted when a background app with no window is read
- * through its process.
+ * `{"version":"2.7","ok":true,"command":"snapshot","data":{"app":"...","window":{...},"ref_count":N,"snapshot_id":"...","complete":true,"tree":{...}}}`.
+ * On macOS, `window` is omitted for application-owned menu and menubar surfaces
+ * and when a background app with no window is read through its process.
  *
  * `data.complete` is always present. A snapshot that exhausts its observation
  * budget still succeeds with `"complete":false` and the tree it did observe,
@@ -1396,18 +1399,17 @@ AdResult ad_execute_by_ref_timeout(const struct AdAdapter *adapter,
  *   allocation is made. Only the last-error slot is set.
  *
  * `app` is tri-state:
- * - null — snapshot the currently focused window (same as running the command with no `--app`).
- * - valid UTF-8 string — snapshot the named application's focused window.
+ * - null — use the focused owner selected by `surface`.
+ * - valid UTF-8 string — use the named app's owner selected by `surface`.
  * - non-null but invalid UTF-8 or exceeding `AD_MAX_STRING_BYTES` — returns `ErrInvalidArgs`.
  *
- * `surface` is an `AdSnapshotSurface` discriminant (0 = Window, 1 = Focused, …).
+ * `surface` is an `AdSnapshotSurface` discriminant (0 = Window, 1 = Focused, …). On macOS,
+ * `Menu` and `Menubar` are application-owned surfaces and do not require an open window.
  * An out-of-range value returns `ErrInvalidArgs`.
  *
- * This entrypoint always targets the active focused window of the requested
- * application; explicit window targeting (`window_id`) is not yet exposed
- * over the ABI. Progressive traversal (skeleton mode and `--root` drill-down)
- * is likewise not exposed here. Both are planned fast-follows to this
- * entrypoint — agents needing them should use the CLI in the meantime.
+ * Window-owned snapshots include `data.window`; application-owned menu and menubar snapshots omit it.
+ * Explicit window targeting (`window_id`), skeleton mode and `--root` drill-down are not exposed
+ * over the ABI. Use the CLI when you need those options.
  *
  * **Dispatch-before-serialize ordering**: the snapshot and refmap persistence
  * occur before the result JSON is serialised. In the near-impossible event

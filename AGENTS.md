@@ -7,11 +7,22 @@ accessibility trees and returns structured JSON with ref-based element ids. The 
 calling agent. It never embeds an LLM and has no GUI or interactive prompt. It does not automate web pages (use
 agent-browser). It cannot see UIs that expose no accessibility tree.
 
+## Critical: fixes must be application-agnostic
+
+Every fix must work through the platform's shared accessibility and lifecycle contracts across applications.
+Never add app-specific branches keyed by app names, bundle IDs, executables, window titles, or a known app's UI layout.
+Use observed capabilities, roles, ownership, and process identity in the shared platform adapter. Preserve safe failure
+when the platform cannot establish the required identity or capability. Verify changed behavior against multiple real
+apps and relevant UI toolkits; one app passing does not establish platform-wide correctness. App-specific names belong
+in examples and verification scenarios, never in runtime special cases.
+
 ## Commands
 
-Each platform adapter compiles only on its own OS and the workspace names all three, so an unscoped `cargo build`,
-`cargo test --workspace` or `cargo clippy --all-targets` fails on every host. Scope cargo to the host's package set,
-the same set `.githooks/pre-commit` uses:
+Each platform adapter compiles only on its own OS. The workspace default members are the core crate and the CLI, so a
+bare `cargo build`, `cargo test` or `cargo clippy --all-targets`, with no `-p` and no `--workspace`, compiles the host
+adapter through the CLI's target-gated dependency and never reads the other two. Adding `--workspace` selects all
+three adapters, which fail to compile on every host. Scope the commands to the host's package set instead, the same
+set `.githooks/pre-commit` uses:
 
 ```bash
 HOST_PKGS=(-p agent-desktop-core -p agent-desktop-macos -p agent-desktop -p agent-desktop-ffi)
@@ -37,8 +48,9 @@ bash scripts/perf-baseline-compare.sh                          # macOS perf A/B 
 of your real `~/.agent-desktop`. The pre-commit hook uses it.
 
 Enable the hook once per clone with `git config core.hooksPath .githooks`. For staged Rust or TOML changes it runs the
-source-rule scripts (`check-rust-file-size.sh`, `check-no-phase-references.sh`, `check-stale-ref-constructor-misuse.sh`),
-fmt, clippy and library tests over the host set. FFI changes add the C ABI passthrough test and the cbindgen header
+source-rule scripts (`check-rust-file-size.sh`, `check-policy-separation.sh`, `check-no-app-names.sh`,
+`check-stale-ref-constructor-misuse.sh`), fmt, clippy and library tests over the host set. FFI changes add the C ABI
+passthrough test and the cbindgen header
 check. Bypass it only in an emergency: `git commit --no-verify` or `SKIP_PRECOMMIT=1 git commit ...`.
 
 ## Where the truth lives
@@ -47,28 +59,24 @@ check. Bypass it only in an emergency: `git commit --no-verify` or `SKIP_PRECOMM
 - **Agent usage** is the skills under `skills/`. They compile into the binary: `agent-desktop skills get desktop` and
   `agent-desktop skills get platform`.
 - **Vocabulary** is `CONCEPTS.md`. **The JSON contract** is `docs/json-output.md`. **Past lessons** are in
-  `docs/solutions/`, with YAML frontmatter (`module`, `tags`, `problem_type`); search it before you work in a
-  documented area.
+  `docs/solutions/`, with YAML frontmatter (`module`, `tags`, `problem_type`); read the matching lesson before
+  changing a documented area, and cite a `probes/**/FINDINGS.md` row id or the source line when measured behavior
+  matters.
 - **User docs** live in `apps/docs` and are served at agent-browser.dev/desktop. Use the `technical-writer` skill
   (`.agents/skills/technical-writer/SKILL.md`) when you write or edit prose: docs pages, READMEs, skills, changelog
   entries, commit messages, PR descriptions, and issues. The docs serve developers and the agents that call
   agent-desktop, so keep them complete, short, and checked against the code.
-- **Planning documents** (the phase roadmap `phases.md`, sub-phase plans, brainstorms) live in `.compound-engineering/`
-  at the repo root. That folder is untracked on purpose. Read it when you plan. Never link to it or cite it from a
-  committed file, because it does not exist in any other checkout.
-- When a plan contradicts the code, the code says what shipped. Correct the plan in place, with no "previously said"
-  note, and cite what disproved it: a `probes/**/FINDINGS.md` row id or the source line.
 
 ### Build it; do not defer it
 
-- The implementer makes the work land. "Harder than expected", "the PR is already large" and "a later phase touches
+- The implementer makes the work land. "Harder than expected", "the PR is already large" and "a later change touches
   this" are not reasons to defer.
 - Defer only when the work is blocked: impossible on the platform, dependent on infrastructure that does not exist,
   or possible only by breaking a stated invariant or safety property. Name which one.
 - Measure before you defer. Settle an unknown with a probe; a deferral that rests on an assumption is a guess.
 - Reducing scope is the owner's call. If the work cannot land, say so and stop. Never narrow it quietly.
-- Write each deferral into the receiving phase of the local roadmap before the PR opens, with the evidence that
-  forced it, and name it in the PR description. If it changes what the current phase delivers, correct that phase too.
+- Write each deferral into the PR description with the evidence that forced it and name what it blocks. If it changes
+  what the change delivers, say so there too.
 
 ## Branches and commits
 
@@ -78,7 +86,8 @@ check. Bypass it only in an emergency: `git commit --no-verify` or `SKIP_PRECOMM
 - Use Conventional Commits: `feat:`, `fix:`, `feat!:` or a `BREAKING CHANGE:` footer, `docs:`, `style:`, `refactor:`,
   `perf:`, `chore:`, `ci:`, `test:`. Write `type: imperative summary` in lowercase after the colon, and say why.
 - Versions follow semver from 1.0.0. A release is one PR that bumps the workspace version in `Cargo.toml`,
-  `Cargo.lock`, `npm/package.json` and `CHANGELOG.md`. Merging it starts `.github/workflows/release.yml`, which
+  `Cargo.lock`, `npm/package.json`, `CHANGELOG.md` and `apps/docs/content/docs/changelog.mdx`. CI and the pre-commit
+  hook check the docs page only when the version changes. Merging it starts `.github/workflows/release.yml`, which
   publishes npm and the GitHub release; `docs/releasing.md` has the steps.
 
 ## Architecture
@@ -153,11 +162,18 @@ from the MCP tool list with no MCP change. `mcp` itself is attached to the root 
 
 **Grounding rule.** `scripts/check-architecture.sh` (rules in `scripts/check_architecture.py`) runs in the pre-commit
 hook and in CI next to the source rules. Before it scans, it plants a violation of every rule, so a rule that stops
-detecting fails the gate. It fails when core depends on a platform or OS crate, a platform crate reaches another,
-core gains OS-conditional code outside its allow-list, a crate's top-level layout drifts, a capability is implemented
-in the wrong layer, core domains reach `commands/`, or a test file is not declared beside its code. Its lists (core
+detecting fails the gate. It fails when core depends on a platform or OS crate, a platform crate reaches another, core
+gains OS-conditional code outside its allow-list, a crate's top-level layout drifts, a capability is implemented in the
+wrong layer, core domains reach `commands/`, or a test file is not declared beside its code. Its lists (core
 dependencies, core domains, binary folders, OS allow-list) change only in review. The CI `cargo tree` isolation steps
 remain the transitive check.
+
+`scripts/check-policy-separation.sh` (rules in `scripts/check_policy_separation.py`) adds the policy-lane rule: every
+macOS input-synthesis function is classified as headed, background, branch, chain or exempt. A headed function carries
+a headed gate and calls no background helper, a background function is PID-targeted and carries no focus token, and a
+physical chain rung declares the effect it can take. It plants one violation per rule before scanning. Its
+`--strict-headless` mode also fails every background synthesis lane; that is the switch for the strict rule that
+headless commands never synthesize CoreGraphics input.
 
 ## Coding standards
 
@@ -170,9 +186,6 @@ remain the transitive check.
   `/* */` blocks are all rejected. The allowed forms are `///` on public items, only when the name is not enough, and
   `//!` module docs. `scripts/check-rust-file-size.sh` enforces this together with the size cap, through
   `scripts/check_rust_comments.py`.
-- **No delivery-plan references in `crates/**` or `src/**`**: no phase, sub-phase, plan decision id (`KTD<n>`) or plan
-  unit id (`U<n>`). Write what is true about the code and why. Probe ledger row ids such as `A15-7` are allowed and
-  encouraged. `scripts/check-no-phase-references.sh` enforces this.
 - **One domain struct or enum per file** (`node.rs` holds `AccessibilityNode`). **One command per file**, named after
   the command.
 - **At most 7 fields per struct and 5 parameters per function.** Use a config struct or a builder.
@@ -188,7 +201,8 @@ remain the transitive check.
   its delivery disposition.
 - Codes: `PERM_DENIED`, `ELEMENT_NOT_FOUND`, `APP_NOT_FOUND`, `ACTION_FAILED`, `ACTION_NOT_SUPPORTED`, `STALE_REF`,
   `AMBIGUOUS_TARGET`, `WINDOW_NOT_FOUND`, `PLATFORM_NOT_SUPPORTED`, `TIMEOUT`, `INVALID_ARGS`,
-  `NOTIFICATION_NOT_FOUND`, `SNAPSHOT_NOT_FOUND`, `POLICY_DENIED`, `APP_UNRESPONSIVE`, `INTERNAL`.
+  `NOTIFICATION_NOT_FOUND`, `SNAPSHOT_NOT_FOUND`, `SANDBOX_NOT_FOUND`, `POLICY_DENIED`, `APP_UNRESPONSIVE`,
+  `TREE_TOO_LARGE`, `INTERNAL`.
 - Exit codes: `0` success, `1` structured error, `2` argument or parse error.
 
 ## Output contract
@@ -196,12 +210,12 @@ remain the transitive check.
 Every command prints one envelope. `docs/json-output.md` holds the full contract.
 
 ```json
-{ "version": "2.6", "ok": true, "command": "snapshot",
+{ "version": "2.7", "ok": true, "command": "snapshot",
   "data": { "app": "Finder", "snapshot_id": "s8f3k2p9", "ref_count": 14, "complete": true, "tree": { } } }
 ```
 
 ```json
-{ "version": "2.6", "ok": false, "command": "click",
+{ "version": "2.7", "ok": false, "command": "click",
   "error": { "code": "STALE_REF", "message": "...", "suggestion": "...",
              "recovery": { "strategy": "refresh_snapshot_then_retry_original", "retryable": true,
                            "requires_fresh_snapshot": true },
@@ -209,6 +223,7 @@ Every command prints one envelope. `docs/json-output.md` holds the full contract
 ```
 
 - Omit `None` fields and empty arrays. Compact mode omits bounds. `ref_count` and `tree` live inside `data`.
+- Snapshot `data.window` is present for window-owned surfaces. macOS `menu` and `menubar` snapshots are application-owned and omit it.
 - Every snapshot carries `data.complete`. A snapshot that runs out of observation budget succeeds with
   `"complete": false`, `"truncated": true`, `"nodes_observed"` and the tree it saw; each cut node carries
   `"subtree_truncated": true`. A `--root` drill-down returns `TIMEOUT` instead of a partial tree.
@@ -232,6 +247,9 @@ Every command prints one envelope. `docs/json-output.md` holds the full contract
   recorded stable field, that is native id, stable name and description, counted over one complete observation of the
   window it was captured from. A ref that was not unique at capture is refused before the application is read. Zero
   live matches is `STALE_REF`, two or more is `AMBIGUOUS_TARGET`, and control values and bounds are never identity.
+  A proof that is not unique in the window may instead be unique below its nearest ancestor whose own proof is; the
+  ref then records that chain of ancestors in `scope.chain`. Resolution finds each ancestor below the one before it and
+  lands the chain and the element step by step, each step starting from the live element the step before verified.
 - All state lives under one root, `~/.agent-desktop` by default. `AGENT_DESKTOP_HOME` relocates it
   (`crates/core/src/storage/state_root.rs`). Refmaps live at `snapshots/<snapshot_id>/refmap.json`, capped at 1 MB each; the
   store keeps the newest 128 snapshots per namespace and prunes to 96. Command code goes through `RefStore`, which
@@ -259,11 +277,11 @@ Every command prints one envelope. `docs/json-output.md` holds the full contract
 
 ## Command surface
 
-60 commands spanning App/Window, Observation, Interaction, Scroll, Keyboard, Mouse, Notifications, Clipboard, Wait,
-System (including `session`, `trace`, `skills`) and Batch. 56 of the 60 command names are operational on macOS; the
-four held-input names (`key-down`, `key-up`, `mouse-down`, `mouse-up`) fail closed. Windows and Linux expose the same
-command names. Each platform's limits are in its skill (`skills/agent-desktop-macos/`, `skills/agent-desktop-windows/`,
-`skills/agent-desktop-linux/`).
+61 commands spanning App/Window, Observation, Interaction, Scroll, Keyboard, Mouse, Notifications, Clipboard, Wait,
+System (including `session`, `trace`, `skills`), Sandboxes (`sandbox`) and Batch.
+57 of the 61 command names are operational on macOS; the four held-input names (`key-down`, `key-up`, `mouse-down`,
+`mouse-up`) fail closed. Windows and Linux expose the same command names. Each platform's limits are in its skill
+(`skills/agent-desktop-macos/`, `skills/agent-desktop-windows/`, `skills/agent-desktop-linux/`).
 
 ## Definition of done
 
@@ -278,9 +296,9 @@ must be intended and explained, never found by users.
   real app is `complete: true` or cleanly truncated; FFI threads, descriptors and memory stay flat across repeated
   calls; the glibc floor stays at 2.35 or lower (`scripts/check-elf-glibc-floor.sh`).
 
-**Dogfood.** Every platform sub-phase drives its own surface against real software and keeps a judged report.
-- Run it as a stranger. The operator gets the shipped skill and the built binary, and nothing else: no source, no plan.
-  A subagent that does it is told so and denied the repo.
+**Dogfood.** Every platform surface drives its own behavior against real software and keeps a judged report.
+- Run it as a stranger. The operator gets the shipped skill and the built binary, and nothing else: no source and no
+  notes. A subagent that does it is told so and denied the repo.
 - Run every example in the shipped docs verbatim in the platform's default shell. An example that cannot run as
   written is a defect of the same weight as a broken command.
 - Reaching for a flag, variable or ordering the skill does not document ends the run as a finding.
@@ -288,7 +306,7 @@ must be intended and explained, never found by users.
 - Read every step's `ok`. Wait with the tool's own wait primitives; a fixed sleep and then a check is a race.
   Confirm a failure twice before you report it. Measure a behavioral claim in both directions before you write it down.
 - Give every finding exactly one disposition: fixed here, with a named test that you invert-verify (break the fix,
-  watch the test fail, restore); owned elsewhere, written into the receiving phase of the local roadmap; or accepted,
-  with a reason. "Recorded" is not a disposition.
+  watch the test fail, restore); owned elsewhere, written into the PR description or an issue; or accepted, with a
+  reason. "Recorded" is not a disposition.
 - Reports and their evidence stay out of version control.
-- Every requirement in a plan maps to at least one test that fails when the requirement is violated.
+- Every requirement maps to at least one test that fails when the requirement is violated.

@@ -11,16 +11,11 @@ use super::twin_tie::{Twins, client_among_twins, tied_agree};
 use super::window::frame_window::FrameWindow;
 use super::window::window_x11_state::WindowX11State;
 use super::{FrameFacts, X11State, start};
+use crate::tree::placement::frame_geometry::frame_scale;
 
 /// How long one stacking read may take on the real display. A read is a
 /// handful of pipelined round trips, 2 to 4 ms in `L27-3`.
 pub(super) const READ_BUDGET: Duration = Duration::from_millis(1_500);
-
-/// The deadline of a read with no caller to share one with.
-#[cfg(test)]
-pub(super) fn standard_deadline() -> Option<Deadline> {
-    Deadline::from_duration(READ_BUDGET).ok()
-}
 
 /// The budget of one read: the read budget, cut to what the caller has left.
 pub(super) fn capped(caller: Deadline) -> Option<Deadline> {
@@ -91,6 +86,12 @@ pub(crate) fn frame_window_state(
         hidden: window.flags.hidden,
         client_origin: (window.client.x, window.client.y),
         shadow: window.shadow,
+        scale: match frame.extents {
+            Some(extents) if !frame.global_position => {
+                frame_scale(extents, window.client, window.shadow)
+            }
+            _ => 1,
+        },
     })
 }
 
