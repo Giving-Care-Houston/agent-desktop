@@ -101,16 +101,10 @@ impl WaitMode {
 }
 
 impl WaitArgs {
-    /// True when the arguments parse to a plain duration wait, which reads no
-    /// accessibility state and so needs no permission.
     /// Refuses arguments that do not name exactly one wait mode with only
     /// the options that mode owns, before any platform state is read.
     pub fn validate_mode(&self) -> Result<(), AppError> {
         WaitMode::from_args(self.clone()).map(|_| ())
-    }
-
-    pub fn waits_on_duration_only(&self) -> bool {
-        matches!(WaitMode::from_args(self.clone()), Ok(WaitMode::Sleep(_)))
     }
 }
 

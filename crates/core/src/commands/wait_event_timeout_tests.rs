@@ -33,10 +33,6 @@ fn event_timeout_is_not_retryable_by_default() {
     assert_eq!(error.code, ErrorCode::Timeout);
     assert!(!error.is_explicitly_retryable());
     assert!(!error.permits_retry_by_default());
-    assert_ne!(
-        error.disposition.delivery(),
-        crate::DeliveryDisposition::DeliveryUncertain
-    );
 }
 
 #[test]

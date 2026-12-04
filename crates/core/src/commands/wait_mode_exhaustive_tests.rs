@@ -150,13 +150,3 @@ fn every_option_combination_parses_to_exactly_one_mode_or_invalid_args() {
     }
     assert_eq!(checked, 256 * 5 * 12);
 }
-
-#[test]
-fn a_duration_wait_alone_needs_no_permission_and_nothing_else_is_duration_only() {
-    let sleep = build(presence(1), None, (None, false, false));
-    assert!(sleep.waits_on_duration_only());
-    let text = build(presence(8), None, (None, false, false));
-    assert!(!text.waits_on_duration_only());
-    let sleep_with_action = build(presence(1), None, (None, false, true));
-    assert!(!sleep_with_action.waits_on_duration_only());
-}
