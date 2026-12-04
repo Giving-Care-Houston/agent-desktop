@@ -33,6 +33,11 @@ pub struct ObservationMode {
     /// truncated containers are annotated with `children_count` rather than
     /// descended into.
     pub skeleton: bool,
+    /// Only the snapshot of a whole window or application sets it. The
+    /// adapter then reads the visible rows of a long table and reports the
+    /// total in `children_count`. A drill-down, a locator and a ref proof must
+    /// see every row, so none of them sets it.
+    pub visible_rows: bool,
     /// The caller will pass Chromium's `--force-renderer-accessibility`
     /// (via the `--force-electron-a11y` CLI flag), so the adapter should not
     /// guess at guidance; it returns the tree it observed.
@@ -43,12 +48,18 @@ pub struct ObservationMode {
 }
 
 impl ObservationRequest {
+    /// The finite native traversal ceiling shared by observation and ref resolution.
+    pub const MAX_RAW_DEPTH: u8 = 128;
+
     pub fn validate(self) -> Result<Self, AdapterError> {
         self.budget.validate()?;
-        if !(1..=50).contains(&self.max_raw_depth) {
+        if !(1..=Self::MAX_RAW_DEPTH).contains(&self.max_raw_depth) {
             return Err(AdapterError::new(
                 ErrorCode::InvalidArgs,
-                "max_raw_depth must be between 1 and 50",
+                format!(
+                    "max_raw_depth must be between 1 and {}",
+                    Self::MAX_RAW_DEPTH
+                ),
             ));
         }
         if self.max_logical_depth > self.max_raw_depth {
@@ -77,13 +88,14 @@ impl ObservationRequest {
     pub fn snapshot(options: &TreeOptions, deadline: Deadline) -> Self {
         Self {
             deadline,
-            max_raw_depth: 50,
+            max_raw_depth: Self::MAX_RAW_DEPTH,
             max_logical_depth: Self::snapshot_logical_depth(options),
             surface: options.surface,
             evidence_plan: EvidencePlan::uniform(EvidenceRequirements::snapshot()),
             budget: ObservationBudget::default(),
             observation_mode: ObservationMode {
                 skeleton: options.skeleton,
+                visible_rows: false,
                 force_renderer_accessibility: options.force_renderer_accessibility,
                 identity_only: false,
             },
@@ -175,3 +187,7 @@ impl ObservationRequest {
         self
     }
 }
+
+#[cfg(test)]
+#[path = "observation_request_tests.rs"]
+mod tests;

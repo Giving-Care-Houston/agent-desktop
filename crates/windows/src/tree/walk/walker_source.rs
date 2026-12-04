@@ -289,7 +289,6 @@ pub use imp::UiaTreeSource;
 #[cfg(target_os = "windows")]
 pub(crate) use super::walker_climb::{
     BudgetExpired, nearest_scroll_viewport, nearest_scroll_viewport_bounds, parent_step,
-    viewport_bounds,
 };
 #[cfg(target_os = "windows")]
 pub(crate) use imp::{identity, same_element};

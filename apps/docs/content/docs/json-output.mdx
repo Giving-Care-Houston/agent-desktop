@@ -96,7 +96,7 @@ On macOS, `menu` and `menubar` snapshots belong to the application, so `data.app
 }
 ```
 
-A snapshot that runs out of budget still returns `ok: true`, with `"complete": false`, `"truncated": true`, `nodes_observed`, and `"subtree_truncated": true` on each cut node. Read `data.complete` before you treat a tree as whole. Node fields are in [Snapshots and refs](/desktop/snapshots-and-refs), and partial observations in [Skeleton and drill-down](/desktop/skeleton-and-drill-down#partial-observations).
+A snapshot that runs out of budget still returns `ok: true`, with `"complete": false`, `"truncated": true`, `nodes_observed`, and `"subtree_truncated": true` on each cut node. On macOS, a snapshot of an `AXTable` or `AXOutline` reads only the rows on screen: the container reports its total in `children_count` and `data.complete` is `false`; `snapshot --root <table ref>` reads every row. Read `data.complete` before you treat a tree as whole. Node fields are in [Snapshots and refs](/desktop/snapshots-and-refs), and partial observations in [Skeleton and drill-down](/desktop/skeleton-and-drill-down#partial-observations).
 
 ## Action results and disposition
 

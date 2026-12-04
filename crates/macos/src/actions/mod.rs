@@ -18,7 +18,7 @@ pub(crate) mod effect_witness;
 pub(crate) mod extras;
 mod native_menu;
 pub(crate) mod owned_menu;
-mod physical_click;
+pub(crate) mod physical_click;
 mod physical_keyboard;
 mod physical_target;
 pub(crate) mod post_state;

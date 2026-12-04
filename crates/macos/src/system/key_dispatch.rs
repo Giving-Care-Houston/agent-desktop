@@ -218,7 +218,7 @@ fn classify_surface_probe<T>(
     match result {
         Ok(surface) => Ok(surface),
         Err(error)
-            if crate::tree::app_menu::is_surface_search_limit(&error)
+            if crate::tree::surface_search::is_surface_search_limit(&error)
                 || (error.code == ErrorCode::Timeout && !caller_deadline.is_expired()) =>
         {
             Ok(None)

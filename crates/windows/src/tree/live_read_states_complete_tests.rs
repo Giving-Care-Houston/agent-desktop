@@ -6,7 +6,7 @@
 //! these cases build `LiveRead` values by hand, need no UI Automation client,
 //! and run on every target.
 
-use super::{LiveRead, live_element};
+use crate::tree::live_read::{LiveRead, live_element};
 use crate::tree::properties::element_properties::ElementProperties;
 use crate::tree::properties::property_ids::TreeProperty;
 use crate::tree::properties::property_outcome::{PropertyOutcome, PropertyValue};

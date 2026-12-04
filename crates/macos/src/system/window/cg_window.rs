@@ -69,7 +69,9 @@ pub(crate) fn window_records_until(
     stabilize_records_until(deadline, || capture_once(deadline, scope))
 }
 
-fn capture_once(
+/// One read of the window list with no wait for two equal captures, for a
+/// caller that needs one pid's owner names and not a settled desktop.
+pub(crate) fn capture_once(
     deadline: Deadline,
     scope: WindowRecordScope<'_>,
 ) -> Result<Vec<WindowRecord>, AdapterError> {

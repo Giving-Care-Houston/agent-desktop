@@ -1,5 +1,8 @@
 pub(crate) mod cache;
+#[cfg(target_os = "windows")]
+pub(crate) mod viewport_bounds;
 pub mod walker;
+pub(crate) mod walker_axis;
 #[cfg(target_os = "windows")]
 pub(crate) mod walker_climb;
 pub(crate) mod walker_enumerate;

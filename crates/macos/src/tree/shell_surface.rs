@@ -12,6 +12,13 @@ const MENU_BAR_EXTRAS_HOSTS: [&str; 3] = [
     "com.apple.systemuiserver",
 ];
 
+/// Whether a status item is directly under its extras bar or inside a group.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StatusItemPlacement {
+    Direct,
+    Grouped,
+}
+
 /// The system menu bar extras root in `pid`, or `None` when it presents none.
 pub(crate) fn extras_menu_bar(
     pid: i32,
@@ -43,20 +50,108 @@ pub(crate) fn extras_menu_bars(deadline: Deadline) -> Result<Vec<AXElement>, Ada
     Ok(bars)
 }
 
-/// Whether `element` is a status item: a child of its app's extras menu bar,
-/// which has no window and takes a click wherever the app is. A failed read
-/// answers false.
-pub(crate) fn is_status_item(element: &AXElement, deadline: Deadline) -> bool {
-    use super::properties::attributes::copy_element_attr_result;
-    let parent = copy_element_attr_result(element, "AXParent", deadline);
-    let pid = super::properties::ax_ipc::pid(element, deadline);
-    match (parent, pid) {
-        (Ok(Some(parent)), Ok(pid)) => matches!(
-            extras_menu_bar(pid, deadline),
-            Ok(Some(extras)) if super::same_element(&parent, &extras)
-        ),
-        _ => false,
+/// The one status item carrying `identifier`, from the first extras bar in
+/// host order that holds it; two matches there or a read error fail closed.
+pub(crate) fn find_status_item(
+    identifier: &str,
+    deadline: Deadline,
+) -> Result<Option<(AXElement, StatusItemPlacement)>, AdapterError> {
+    let bars = extras_menu_bars(deadline)?;
+    unique_status_item(
+        &bars,
+        identifier,
+        |element| surface_read::elements(element, "AXChildren", deadline),
+        |element| surface_read::string(element, "AXIdentifier", deadline),
+        |element| reads_as_grouping_wrapper(element, deadline),
+    )
+}
+
+/// Collects what one bar holds, its children plus a grouping wrapper's
+/// children, never a submenu. The first bar with a match wins.
+fn unique_status_item<T, Children, Identifier, Wrapper>(
+    bars: &[T],
+    wanted: &str,
+    children: Children,
+    identifier: Identifier,
+    is_wrapper: Wrapper,
+) -> Result<Option<(T, StatusItemPlacement)>, AdapterError>
+where
+    Children: Fn(&T) -> Result<Vec<T>, AdapterError>,
+    Identifier: Fn(&T) -> Result<Option<String>, AdapterError>,
+    Wrapper: Fn(&T) -> Result<bool, AdapterError>,
+{
+    for bar in bars {
+        let mut found: Vec<(T, StatusItemPlacement)> = Vec::new();
+        for child in children(bar)? {
+            if is_wrapper(&child)? {
+                for item in children(&child)? {
+                    if identifier(&item)?.as_deref() == Some(wanted) {
+                        found.push((item, StatusItemPlacement::Grouped));
+                    }
+                }
+                continue;
+            }
+            if identifier(&child)?.as_deref() == Some(wanted) {
+                found.push((child, StatusItemPlacement::Direct));
+            }
+        }
+        match found.len() {
+            0 => {}
+            1 => return Ok(found.pop()),
+            count => return Err(ambiguous_status_item(wanted, count)),
+        }
     }
+    Ok(None)
+}
+
+fn reads_as_grouping_wrapper(
+    element: &AXElement,
+    deadline: Deadline,
+) -> Result<bool, AdapterError> {
+    Ok(is_grouping_wrapper(
+        surface_read::string(element, "AXRole", deadline)?.as_deref(),
+    ))
+}
+
+fn is_grouping_wrapper(role: Option<&str>) -> bool {
+    matches!(role, Some("AXGroup" | "AXGenericElement" | "AXSplitGroup"))
+}
+
+fn ambiguous_status_item(identifier: &str, candidate_count: usize) -> AdapterError {
+    AdapterError::new(
+        ErrorCode::AmbiguousTarget,
+        format!("{candidate_count} status items carry '{identifier}' in the menu bar extras"),
+    )
+    .with_details(serde_json::json!({
+        "kind": "status_item_ambiguous",
+        "identifier": identifier,
+        "candidate_count": candidate_count,
+    }))
+    .with_suggestion(
+        "Retry after the menu bar settles; exactly one status item may carry this identifier",
+    )
+    .with_disposition(agent_desktop_core::DeliverySemantics::not_delivered())
+}
+
+/// Proves that the element belongs to its own process's extras bar, directly or through a group.
+pub(crate) fn is_status_item(element: &AXElement, deadline: Deadline) -> bool {
+    status_item_placement(element, deadline).is_some()
+}
+
+/// The placement of `element` when its own process's extras menu bar holds it,
+/// either directly or through one grouping wrapper.
+fn status_item_placement(element: &AXElement, deadline: Deadline) -> Option<StatusItemPlacement> {
+    let pid = super::properties::ax_ipc::pid(element, deadline).ok()?;
+    let extras = extras_menu_bar(pid, deadline).ok()??;
+    let parent = surface_read::element(element, "AXParent", deadline).ok()??;
+    if super::same_element(&parent, &extras) {
+        return Some(StatusItemPlacement::Direct);
+    }
+    if !reads_as_grouping_wrapper(&parent, deadline).ok()? {
+        return None;
+    }
+    let grandparent = surface_read::element(&parent, "AXParent", deadline).ok()??;
+    super::same_element(&grandparent, &extras).then_some(StatusItemPlacement::Grouped)
 }
 
 pub(crate) fn resolve_surface(
@@ -97,3 +192,7 @@ pub(crate) fn resolve_surface(
         ),
     ))
 }
+
+#[cfg(test)]
+#[path = "shell_surface_tests.rs"]
+mod tests;

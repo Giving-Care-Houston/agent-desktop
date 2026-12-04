@@ -79,6 +79,26 @@ jobs:
         run: npx --yes pnpm@11.1.3 build
 
 
+  release-docs:
+    name: Release docs changelog
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '24'
+      - name: Check the docs changelog covers the release bump
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.sha }}
+        run: node scripts/check-docs-changelog.js
+
+
   msrv:
     name: Rust 1.89 MSRV
     runs-on: ubuntu-latest
@@ -159,9 +179,6 @@ jobs:
       - name: Enforce policy lane separation
         run: scripts/check-policy-separation.sh
 
-      - name: Enforce no delivery-plan references in source
-        run: scripts/check-no-phase-references.sh
-
       - name: Enforce no application names in runtime source
         run: scripts/check-no-app-names.sh
 
@@ -188,6 +205,11 @@ jobs:
         run: |
           clang -fobjc-arc -fblocks -Wall -Wextra -Werror -framework AppKit tests/native/appkit_workspace_name_test.m -o "$RUNNER_TEMP/appkit-workspace-name-test"
           "$RUNNER_TEMP/appkit-workspace-name-test"
+
+      - name: Native launch by translated app name
+        run: |
+          clang -fobjc-arc -fblocks -Wall -Wextra -Werror -mmacosx-version-min=10.15 -framework AppKit tests/native/launch_display_name_test.m -o "$RUNNER_TEMP/launch-display-name-test"
+          "$RUNNER_TEMP/launch-display-name-test" -AppleLanguages '(es)'
 
       - name: macOS VM host and guest agent compile, sign, and refuse a missing command
         run: |

@@ -101,7 +101,7 @@ pub(crate) fn check_live_before_focus(
 fn observe(target: &LiveCheckTarget<'_>) -> Result<ActionabilityEvidence, AdapterError> {
     let live = match target
         .adapter
-        .get_live_element(target.handle, target.deadline)
+        .get_live_element_without_value(target.handle, target.deadline)
     {
         Ok(live) => live,
         Err(err)
@@ -144,9 +144,14 @@ pub(crate) fn verify_grid_cell_handle(
     if element_token(entry).is_none() || !crate::refs::ref_identity::records_grid_position(entry) {
         return Ok(());
     }
-    let live = match adapter.get_live_element(handle, deadline) {
+    let live = match adapter.get_live_element_without_value(handle, deadline) {
         Ok(live) => live,
-        Err(error) if error.is_default_not_supported("get_live_element") => return Ok(()),
+        Err(error)
+            if error.is_default_not_supported("get_live_element")
+                || error.is_default_not_supported("get_live_element_without_value") =>
+        {
+            return Ok(());
+        }
         Err(error) => return Err(error),
     };
     validate_live_identity(entry, &live)

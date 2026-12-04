@@ -92,7 +92,7 @@ Judge delivery by observation. AX return codes do not prove an effect: an app ca
 - `cmd+q`, `cmd+shift+q`, `cmd+alt+esc`, `ctrl+cmd+q`, and `cmd+shift+delete` return `POLICY_DENIED` unless you pass `--force`. To quit an app, use `close-app`.
 - `press cmd+s --app "TextEdit"` sends the chord only when that app is frontmost. For a background app it returns `ACTION_FAILED` (`check: process_focus`) and sends nothing.
 - A Save panel's name field takes a file name, never a path, and macOS shows a `/` typed there as `:`. Choose the folder with the panel's Where pop-up, which opens a menu and so needs `--headed`. Confirm the file on disk afterwards.
-- When agent-desktop opens Notification Center, it closes it afterward and restores the previous focus. Pass `--expected-app` and `--expected-title` on a single dismiss or action, because the stack shifts. Use `wait --notification --app "App"` for banners that vanish before you can list them.
+- When agent-desktop opens Notification Center, it closes it afterward and restores the previous focus. If the menu bar wraps the clock in a group, the clock must be visible and unobstructed for agent-desktop to click it. Pass `--expected-app` and `--expected-title` on a single dismiss or action, because the stack shifts. Use `wait --notification --app "App"` for banners that vanish before you can list them.
 
 ## Chromium and Electron
 

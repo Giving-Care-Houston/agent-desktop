@@ -13,11 +13,13 @@ use super::properties::property_outcome::PropertyOutcome;
 /// would let a tree where every other pattern read failed still report
 /// `Known`, which is the same failure shape the rule below forbids for every
 /// other property: an action implied by a read that did not actually succeed.
-const AFFORDANCE_AVAILABILITY: [TreeProperty; 9] = [
+const AFFORDANCE_AVAILABILITY: [TreeProperty; 11] = [
     TreeProperty::InvokeAvailable,
     TreeProperty::ToggleAvailable,
     TreeProperty::ExpandCollapseAvailable,
     TreeProperty::SelectionItemAvailable,
+    TreeProperty::SelectionAvailable,
+    TreeProperty::TextAvailable,
     TreeProperty::ValueAvailable,
     TreeProperty::RangeValueAvailable,
     TreeProperty::ScrollAvailable,
@@ -73,15 +75,17 @@ pub fn resolve_actions(properties: &ElementProperties) -> LocatorField<Vec<Strin
         push_unique(&mut actions, capability::COLLAPSE);
     }
     if properties.is_true(TreeProperty::SelectionItemAvailable)
+        || properties.is_true(TreeProperty::SelectionAvailable)
         || properties.is_true(TreeProperty::ItemContainerAvailable)
         || properties.get(TreeProperty::ControlType).number() == Some(COMBO_BOX_CONTROL_TYPE)
     {
         push_unique(&mut actions, capability::SELECT);
     }
-    if properties.is_true(TreeProperty::ValueAvailable)
-        && properties.gated_flag(TreeProperty::ValueIsReadOnly) == Some(false)
-    {
+    if writable_value(properties) {
         push_unique(&mut actions, capability::SET_VALUE);
+    }
+    if accepts_typed_text(properties) {
+        push_unique(&mut actions, capability::TYPE_TEXT);
     }
     if properties.is_true(TreeProperty::RangeValueAvailable)
         && properties.gated_flag(TreeProperty::RangeValueIsReadOnly) == Some(false)
@@ -102,6 +106,21 @@ pub fn resolve_actions(properties: &ElementProperties) -> LocatorField<Vec<Strin
     }
 
     LocatorField::Known(actions)
+}
+
+/// Writable `ValuePattern` and keyboard-focusable `TextPattern` controls accept
+/// typed text unless secure or read-only.
+fn accepts_typed_text(properties: &ElementProperties) -> bool {
+    !properties.is_secure()
+        && (writable_value(properties)
+            || (properties.is_true(TreeProperty::TextAvailable)
+                && properties.is_true(TreeProperty::IsKeyboardFocusable)
+                && properties.gated_flag(TreeProperty::ValueIsReadOnly) != Some(true)))
+}
+
+fn writable_value(properties: &ElementProperties) -> bool {
+    properties.is_true(TreeProperty::ValueAvailable)
+        && properties.gated_flag(TreeProperty::ValueIsReadOnly) == Some(false)
 }
 
 fn read_set_is_unknown(properties: &ElementProperties) -> bool {

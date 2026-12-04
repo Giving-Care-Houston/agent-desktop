@@ -2,6 +2,7 @@ use agent_desktop_core::{AdapterError, Deadline, LocatorStats, ObservedSubtree};
 use serde_json::json;
 
 use super::walker::{NodeKey, TreeSource, WalkBudget};
+use super::walker_axis::EnumerationAxis;
 use super::walker_observe::observe;
 use crate::actions::click_container::AncestorFacts;
 use crate::tree::automation::{UiaFailure, uia_failure_error};
@@ -25,24 +26,6 @@ const BOUNDARY_COUNT_BUDGET: std::time::Duration = std::time::Duration::from_mil
 /// incompleteness for all of them, while the error list stays bounded so a
 /// trace segment cannot be flooded from a single walk.
 const MAX_REPORTED_FAILURES: usize = 8;
-
-/// Which enumeration or post-enumeration refresh call faulted.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum EnumerationAxis {
-    FirstChild,
-    NextSibling,
-    Refresh,
-}
-
-impl EnumerationAxis {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::FirstChild => "first_child",
-            Self::NextSibling => "next_sibling",
-            Self::Refresh => "refresh",
-        }
-    }
-}
 
 /// One node's child list as the enumeration loop found it.
 struct ChildRead<N> {

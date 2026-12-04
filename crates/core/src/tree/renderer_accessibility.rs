@@ -11,7 +11,7 @@ use crate::{
 /// renderer that activates quickly is still caught quickly while one that never
 /// activates is retried a handful of times rather than continuously.
 const INITIAL_ACTIVATION_RETRY: std::time::Duration = std::time::Duration::from_millis(25);
-const MAX_ACTIVATION_RETRY: std::time::Duration = std::time::Duration::from_millis(400);
+pub const MAX_ACTIVATION_RETRY: std::time::Duration = std::time::Duration::from_millis(400);
 
 /// Observes through the adapter, settling a renderer that has not published
 /// its accessibility tree yet. `lease` is the interaction lease the caller

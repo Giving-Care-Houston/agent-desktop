@@ -2,7 +2,7 @@ use crate::tree::AXElement;
 use agent_desktop_core::Deadline;
 
 use super::{
-    child_page::read_paged_prefix, child_read_status::ChildReadStatus,
+    child_page::read_paged_prefix, child_read_status::ChildReadStatus, child_source::ChildIndices,
     child_source_availability::ChildSourceAvailability,
 };
 
@@ -10,6 +10,7 @@ pub(crate) struct ChildRead {
     pub(crate) elements: Vec<AXElement>,
     pub(crate) total_count: usize,
     pub(crate) complete: bool,
+    pub(crate) source_indices: ChildIndices,
     pub(crate) source_availability: ChildSourceAvailability,
     pub(crate) prefix_certain: bool,
     pub(crate) status: ChildReadStatus,
@@ -21,6 +22,7 @@ impl ChildRead {
             elements: Vec::new(),
             total_count: 0,
             complete,
+            source_indices: ChildIndices::Contiguous(0),
             source_availability: if complete {
                 ChildSourceAvailability::Available
             } else {
@@ -33,23 +35,16 @@ impl ChildRead {
 
     fn failed(status: ChildReadStatus) -> Self {
         Self {
-            elements: Vec::new(),
-            total_count: 0,
-            complete: false,
-            source_availability: ChildSourceAvailability::Unknown,
-            prefix_certain: false,
             status,
+            ..Self::empty(false)
         }
     }
 
     fn unavailable(status: ChildReadStatus) -> Self {
         Self {
-            elements: Vec::new(),
-            total_count: 0,
-            complete: true,
             source_availability: ChildSourceAvailability::Unavailable,
-            prefix_certain: true,
             status,
+            ..Self::empty(true)
         }
     }
 
@@ -71,6 +66,7 @@ impl ChildRead {
             elements,
             total_count: final_count,
             complete,
+            source_indices: ChildIndices::Contiguous(0),
             source_availability: ChildSourceAvailability::Available,
             prefix_certain: complete,
             status,
@@ -175,6 +171,7 @@ mod imp {
             elements,
             total_count: final_count,
             complete,
+            source_indices: ChildIndices::Contiguous(0),
             source_availability: ChildSourceAvailability::Available,
             prefix_certain: complete,
             status,
@@ -260,6 +257,7 @@ mod imp {
             total_count: elements.len() + usize::from(saturated),
             elements,
             complete: !saturated,
+            source_indices: ChildIndices::Contiguous(0),
             source_availability: ChildSourceAvailability::Available,
             prefix_certain: !saturated,
             status,

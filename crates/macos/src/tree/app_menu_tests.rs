@@ -1,4 +1,5 @@
 use super::*;
+use crate::tree::surface_search::surface_limit_error;
 use agent_desktop_core::Deadline;
 
 #[test]

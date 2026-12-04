@@ -191,6 +191,7 @@ pub use tree::node_match_context::NodeMatchContext;
 pub use tree::node_presentation::NodePresentation;
 pub use tree::point::Point;
 pub use tree::rect::Rect;
+pub use tree::renderer_accessibility::MAX_ACTIVATION_RETRY;
 pub use tree::renderer_kind::RendererKind;
 pub use tree::role::Role;
 pub use tree::search_text::normalize as normalize_search_text;

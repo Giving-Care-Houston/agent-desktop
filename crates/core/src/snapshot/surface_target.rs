@@ -162,7 +162,10 @@ pub(crate) fn resolve_window(
         app: app_name.map(str::to_string),
     };
 
-    let windows = adapter.list_windows(&filter, deadline)?;
+    let windows = match (window_id, app_name) {
+        (Some(id), None) => adapter.window_by_id(id, deadline)?.into_iter().collect(),
+        _ => adapter.list_windows(&filter, deadline)?,
+    };
 
     if let Some(wid) = window_id {
         windows.into_iter().find(|w| w.id == wid).ok_or_else(|| {

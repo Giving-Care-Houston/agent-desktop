@@ -97,6 +97,23 @@ pub trait ObservationOps: Send + Sync {
         Err(AdapterError::not_supported("list_windows"))
     }
 
+    /// The window `id` names. The default lists every window; an adapter that
+    /// can find one window without that scan overrides it.
+    fn window_by_id(
+        &self,
+        id: &str,
+        deadline: Deadline,
+    ) -> Result<Option<WindowInfo>, AdapterError> {
+        let every_window = WindowFilter {
+            focused_only: false,
+            app: None,
+        };
+        Ok(self
+            .list_windows(&every_window, deadline)?
+            .into_iter()
+            .find(|window| window.id == id))
+    }
+
     /// The running applications `query` admits, the one listing of
     /// applications. An adapter may read only what the query can admit before
     /// it enriches a record. Skipped records describe incomplete evidence
@@ -233,6 +250,21 @@ pub trait ObservationOps: Send + Sync {
         _deadline: Deadline,
     ) -> Result<LiveElement, AdapterError> {
         Err(AdapterError::not_supported("get_live_element"))
+    }
+
+    /// The same live element evidence, read without settling the element's
+    /// value. A caller that only gates an action reads role, identity, states,
+    /// bounds and available actions, so it uses this and an unreadable or
+    /// slow value - a document body whose text pattern fails - cannot refuse
+    /// an action the element otherwise supports. `state.value` on the result
+    /// is not read and may be absent. An adapter with no cheaper read answers
+    /// from `get_live_element` unchanged.
+    fn get_live_element_without_value(
+        &self,
+        handle: &NativeHandle,
+        deadline: Deadline,
+    ) -> Result<LiveElement, AdapterError> {
+        self.get_live_element(handle, deadline)
     }
 
     /// Reads the effect witness of `handle`: its own state, the application's
