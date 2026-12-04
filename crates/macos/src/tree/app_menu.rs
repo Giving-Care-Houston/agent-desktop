@@ -237,6 +237,18 @@ pub(super) fn find_transient_surface(
     find_menu_descendant(root, source, Transient::MenuOrPopover, deadline)
 }
 
+/// The menu an element opened directly below itself. Searching from the element
+/// avoids application-tree walks that stop at a large content container above it.
+pub(crate) fn menu_below_element(
+    element: &AXElement,
+    deadline: Deadline,
+) -> Result<Option<AXElement>, AdapterError> {
+    Ok(
+        find_menu_descendant(element.clone(), "element".into(), Transient::Menu, deadline)?
+            .map(|(_, menu)| menu),
+    )
+}
+
 fn find_menu_descendant(
     root: AXElement,
     source: String,

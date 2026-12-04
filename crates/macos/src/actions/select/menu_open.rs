@@ -1,9 +1,20 @@
 use agent_desktop_core::{AdapterError, Deadline, DeliverySemantics};
 use std::time::{Duration, Instant};
 
-use super::select_menu::{menu_root, prepare};
+use super::select_menu::prepare;
 use crate::actions::{ax_helpers, ax_perform::MENU_OPEN_LADDER};
 use crate::tree::AXElement;
+
+pub(super) fn menu_root(
+    element: &AXElement,
+    pid: i32,
+    deadline: Deadline,
+) -> Result<Option<AXElement>, AdapterError> {
+    if let Some(menu) = crate::tree::app_menu::menu_below_element(element, deadline)? {
+        return Ok(Some(menu));
+    }
+    crate::tree::surfaces::menu_element_for_pid(pid, deadline)
+}
 
 const MENU_OPEN_GRACE: Duration = Duration::from_millis(1_000);
 const MENU_OPEN_POLL: Duration = Duration::from_millis(20);
@@ -31,7 +42,7 @@ pub(super) fn open_menu(
             prepare(element, deadline)?;
             ax_helpers::try_ax_action_or_err(element, action, deadline)
         },
-        || wait_for_menu(pid, deadline),
+        || wait_for_menu(element, pid, deadline),
         || dismiss_open_menu(element, pid),
     )
 }
@@ -74,10 +85,10 @@ fn run_ladder(
     }
 }
 
-fn wait_for_menu(pid: i32, deadline: Deadline) -> Result<bool, AdapterError> {
+fn wait_for_menu(element: &AXElement, pid: i32, deadline: Deadline) -> Result<bool, AdapterError> {
     let grace_end = Instant::now() + MENU_OPEN_GRACE;
     loop {
-        if menu_root(pid, deadline)?.is_some() {
+        if menu_root(element, pid, deadline)?.is_some() {
             return Ok(true);
         }
         if deadline.is_expired() || Instant::now() >= grace_end {
@@ -98,7 +109,7 @@ pub(super) fn dismiss_open_menu(element: &AXElement, pid: i32) {
     let Ok(cleanup) = Deadline::detached_after(CLEANUP_BUDGET_MS) else {
         return;
     };
-    if let Ok(Some(menu)) = menu_root(pid, cleanup)
+    if let Ok(Some(menu)) = menu_root(element, pid, cleanup)
         && ax_helpers::try_ax_action_or_err(&menu, "AXCancel", cleanup).is_ok_and(|done| done)
     {
         return;

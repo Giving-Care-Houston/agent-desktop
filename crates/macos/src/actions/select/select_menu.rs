@@ -3,8 +3,9 @@ use agent_desktop_core::{
     ErrorCode, InteractionPolicy,
 };
 
-use super::menu_open::MenuOpenOutcome;
+use super::menu_open::{MenuOpenOutcome, menu_root};
 use super::select_search::SelectSearch;
+use crate::system::process::process_identity::ProcessIdentity;
 use crate::tree::AXElement;
 
 const MAX_SELECT_NODES: usize = 16_384;
@@ -21,7 +22,7 @@ pub(crate) fn select_from_menu(
     let identity = require_identity(pid)?;
     let needs_opening = needs_opening(
         crate::actions::owned_menu::owned_menu_open(element, deadline) == Some(true),
-        || Ok(menu_root(pid, deadline)?.is_some()),
+        || Ok(crate::tree::surfaces::menu_element_for_pid(pid, deadline)?.is_some()),
     )?;
     let exposes_value = crate::tree::copy_value_typed(element, deadline).is_some();
     if needs_opening {
@@ -45,7 +46,7 @@ pub(crate) fn select_from_menu(
             }
         }
     }
-    let result = select_open_menu_item(pid, identity, value, deadline);
+    let result = select_open_menu_item(element, pid, identity, value, deadline);
     match result {
         Ok(_) if exposes_value => {
             verify_selected_value(element, value, deadline).map_err(after_menu_delivery)
@@ -58,9 +59,8 @@ pub(crate) fn select_from_menu(
     }
 }
 
-/// Opening the menu is already a delivery. In a menu that was open before,
-/// an item that was never found means nothing was pressed; any other error
-/// keeps the disposition its own mutation reported.
+/// Opening the menu is already a delivery. A missing item means nothing was
+/// pressed; any other error keeps the disposition its own mutation reported.
 fn failed_selection(opened_menu: bool, error: AdapterError) -> AdapterError {
     if opened_menu {
         return error.with_disposition(DeliverySemantics::delivered_unverified());
@@ -78,9 +78,8 @@ fn failed_selection(opened_menu: bool, error: AdapterError) -> AdapterError {
     }
 }
 
-/// The control's own open menu is the one to choose from. A menu that some
-/// other control opened is refused before anything is pressed, because an
-/// item of the same name there would select into the wrong control.
+/// The control's own open menu is the one to choose from. A menu another
+/// control opened is refused: a same-named item there would select wrongly.
 fn needs_opening(
     own_menu_open: bool,
     any_menu_open: impl FnOnce() -> Result<bool, AdapterError>,
@@ -156,8 +155,9 @@ pub(crate) fn select_collection_item(
 }
 
 fn select_open_menu_item(
+    element: &AXElement,
     pid: i32,
-    identity: crate::system::process::process_identity::ProcessIdentity,
+    identity: ProcessIdentity,
     value: &str,
     deadline: Deadline,
 ) -> Result<bool, AdapterError> {
@@ -168,15 +168,14 @@ fn select_open_menu_item(
                 "The target process changed while selecting a menu item",
             ));
         }
-        if let Some(menu) = menu_root(pid, deadline)?
+        if let Some(menu) = menu_root(element, pid, deadline)?
             && let Some(candidate) =
                 find_named_descendant(&menu, value, deadline, SelectSearch::MenuItem)?
         {
-            let verified = activate_menu_item(&candidate, deadline)?;
-            return if verified {
+            return if activate_menu_item(&candidate, deadline)? {
                 Ok(true)
             } else {
-                wait_for_menu_to_close(pid, deadline)
+                wait_for_menu_to_close(element, pid, deadline)
             };
         }
         if deadline.is_expired() {
@@ -334,14 +333,18 @@ fn press_candidate(candidate: &AXElement, deadline: Deadline) -> Result<bool, Ad
     crate::actions::ax_helpers::try_ax_action_or_err(candidate, "AXPress", deadline)
 }
 
-fn wait_for_menu_to_close(pid: i32, deadline: Deadline) -> Result<bool, AdapterError> {
-    menu_closed_after_press(|| Ok(menu_root(pid, deadline)?.is_some()), deadline)
+fn wait_for_menu_to_close(
+    element: &AXElement,
+    pid: i32,
+    deadline: Deadline,
+) -> Result<bool, AdapterError> {
+    menu_closed_after_press(
+        || Ok(menu_root(element, pid, deadline)?.is_some()),
+        deadline,
+    )
 }
 
-/// The item was already pressed, so a menu read that fails afterwards (a
-/// surface search that runs out of budget once the window redraws) leaves
-/// the press unverified; it is not evidence that the application stopped
-/// answering.
+/// The item was already pressed, so a failed menu read leaves the press unverified.
 fn menu_closed_after_press(
     mut menu_open: impl FnMut() -> Result<bool, AdapterError>,
     deadline: Deadline,
@@ -361,11 +364,6 @@ fn menu_closed_after_press(
     }
 }
 
-pub(super) fn menu_root(pid: i32, deadline: Deadline) -> Result<Option<AXElement>, AdapterError> {
-    let instant = deadline;
-    crate::tree::surfaces::menu_element_for_pid(pid, instant)
-}
-
 fn require_pid(element: &AXElement, deadline: Deadline) -> Result<i32, AdapterError> {
     crate::system::app::app_ops::pid_from_element(element, deadline).ok_or_else(|| {
         AdapterError::new(
@@ -375,10 +373,8 @@ fn require_pid(element: &AXElement, deadline: Deadline) -> Result<i32, AdapterEr
     })
 }
 
-fn require_identity(
-    pid: i32,
-) -> Result<crate::system::process::process_identity::ProcessIdentity, AdapterError> {
-    crate::system::process::process_identity::ProcessIdentity::capture(pid)?.ok_or_else(|| {
+fn require_identity(pid: i32) -> Result<ProcessIdentity, AdapterError> {
+    ProcessIdentity::capture(pid)?.ok_or_else(|| {
         AdapterError::new(
             ErrorCode::AppUnresponsive,
             "The target process exited before menu selection",
