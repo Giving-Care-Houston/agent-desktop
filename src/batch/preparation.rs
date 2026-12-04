@@ -68,7 +68,8 @@ fn parse_one(
             .map_err(|error| located_error(index, &name, error))?;
     }
     let command = super::parse_command(item).map_err(|error| located_error(index, &name, error))?;
-    crate::command_policy::preflight(&command, permission_report)
+    crate::command_policy::validate_args(&command)
+        .and_then(|()| crate::command_policy::preflight(&command, permission_report))
         .map_err(|error| located_error(index, &name, error))?;
     Ok((index, name, command, session))
 }

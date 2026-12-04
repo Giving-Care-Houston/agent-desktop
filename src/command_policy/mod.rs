@@ -82,8 +82,21 @@ pub(crate) fn policy_for(cmd: &Commands) -> PermissionNeed {
     }
 }
 
-pub(crate) fn preflight(cmd: &Commands, report: &PermissionReport) -> Result<(), AppError> {
+pub(crate) fn admit(
+    cmd: &Commands,
+    read_report: impl FnOnce() -> Result<PermissionReport, AppError>,
+) -> Result<PermissionReport, AppError> {
     validate_args(cmd)?;
+    let report = if requires_permission_report(cmd) {
+        read_report()?
+    } else {
+        PermissionReport::default()
+    };
+    preflight(cmd, &report)?;
+    Ok(report)
+}
+
+pub(crate) fn preflight(cmd: &Commands, report: &PermissionReport) -> Result<(), AppError> {
     let permission = policy_for(cmd);
     if requires_accessibility(permission) && report.accessibility_denied() {
         let err = AdapterError::new(
@@ -195,7 +208,7 @@ pub(crate) fn validate_args(cmd: &Commands) -> Result<(), AppError> {
                 validate_ref_id(ref_id)?;
             }
         }
-        Commands::Wait(args) => crate::dispatch::core_wait_args(args)?.validate_mode()?,
+        Commands::Wait(args) => args.to_core()?.validate_mode()?,
         Commands::DismissNotification(args)
             if args.expected_app.as_deref().is_none_or(str::is_empty)
                 && args.expected_title.as_deref().is_none_or(str::is_empty) =>

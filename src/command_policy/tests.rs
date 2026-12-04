@@ -87,32 +87,18 @@ fn accessibility_denial_is_preflighted_for_ax_commands() {
 
 #[test]
 fn invalid_ref_args_are_rejected_before_permission_preflight() {
-    let report = PermissionReport {
-        accessibility: PermissionState::Denied {
-            suggestion: "grant accessibility".into(),
-        },
-        screen_recording: PermissionState::Granted,
-        automation: PermissionState::NotRequired,
-    };
     let command = Commands::Click(RefArgs {
         ref_id: "bad-ref".into(),
         timeout_ms: 5000,
     });
 
-    let err = preflight(&command, &report).expect_err("invalid ref fails first");
+    let err = validate_args(&command).expect_err("invalid ref fails first");
 
     assert_eq!(err.code(), "INVALID_ARGS");
 }
 
 #[test]
 fn invalid_snapshot_root_is_rejected_before_permission_preflight() {
-    let report = PermissionReport {
-        accessibility: PermissionState::Denied {
-            suggestion: "grant accessibility".into(),
-        },
-        screen_recording: PermissionState::Granted,
-        automation: PermissionState::NotRequired,
-    };
     let command = Commands::Snapshot(SnapshotArgs {
         scope: WindowScope {
             app: None,
@@ -131,20 +117,13 @@ fn invalid_snapshot_root_is_rejected_before_permission_preflight() {
         force_electron_a11y: false,
     });
 
-    let err = preflight(&command, &report).expect_err("invalid root fails first");
+    let err = validate_args(&command).expect_err("invalid root fails first");
 
     assert_eq!(err.code(), "INVALID_ARGS");
 }
 
 #[test]
 fn notification_identity_is_required_before_permission_preflight() {
-    let report = PermissionReport {
-        accessibility: PermissionState::Denied {
-            suggestion: "grant accessibility".into(),
-        },
-        screen_recording: PermissionState::Granted,
-        automation: PermissionState::NotRequired,
-    };
     let command =
         Commands::NotificationAction(crate::cli_args::notifications::NotificationActionCliArgs {
             index: 1,
@@ -153,20 +132,13 @@ fn notification_identity_is_required_before_permission_preflight() {
             expected_title: None,
         });
 
-    let error = preflight(&command, &report).unwrap_err();
+    let error = validate_args(&command).unwrap_err();
 
     assert_eq!(error.code(), "INVALID_ARGS");
 }
 
 #[test]
 fn dismiss_notification_identity_is_required_before_permission_preflight() {
-    let report = PermissionReport {
-        accessibility: PermissionState::Denied {
-            suggestion: "grant accessibility".into(),
-        },
-        screen_recording: PermissionState::Granted,
-        automation: PermissionState::NotRequired,
-    };
     for (expected_app, expected_title) in [(None, None), (Some(String::new()), None)] {
         let command = Commands::DismissNotification(
             crate::cli_args::notifications::DismissNotificationCliArgs {
@@ -177,7 +149,7 @@ fn dismiss_notification_identity_is_required_before_permission_preflight() {
             },
         );
 
-        let error = preflight(&command, &report).expect_err("identity fails before permission");
+        let error = validate_args(&command).expect_err("identity fails before permission");
 
         assert_eq!(error.code(), "INVALID_ARGS");
         assert!(error.to_string().contains("--expected-app"));
@@ -311,9 +283,14 @@ fn a_mixed_up_wait_is_invalid_args_even_when_permission_is_denied() {
         let command = cli_wait(arguments);
         let error = validate_args(&command).expect_err("mode is refused before any report");
         assert_eq!(error.code(), "INVALID_ARGS", "{arguments:?}");
-        let error = preflight(&command, &denied_report()).expect_err("preflight refuses it");
-        assert_eq!(error.code(), "INVALID_ARGS", "{arguments:?}");
     }
+}
+
+#[test]
+fn a_mixed_up_wait_is_refused_before_the_permission_report_is_read() {
+    let command = cli_wait(&["--count", "2"]);
+    let error = admit(&command, || panic!("the report must not be read")).unwrap_err();
+    assert_eq!(error.code(), "INVALID_ARGS");
 }
 
 #[test]

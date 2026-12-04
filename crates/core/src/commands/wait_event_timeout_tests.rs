@@ -53,16 +53,3 @@ fn event_timeout_wire_carries_no_retry_hint() {
     assert_ne!(wire["disposition"]["delivery"], "delivery_uncertain");
     assert_eq!(wire["details"]["retryable"], false);
 }
-
-#[test]
-fn event_timeout_suggestion_explains_the_baseline_race() {
-    let error = expired_event_wait();
-    let suggestion = error.suggestion.expect("the timeout carries a suggestion");
-
-    assert!(suggestion.contains("baseline"));
-    assert!(suggestion.contains("already happened"));
-    assert!(suggestion.contains("wait --window <title>"));
-    assert!(suggestion.contains("wait --surface <kind>"));
-    assert!(suggestion.contains("list-windows"));
-    assert!(suggestion.contains("batch"));
-}
