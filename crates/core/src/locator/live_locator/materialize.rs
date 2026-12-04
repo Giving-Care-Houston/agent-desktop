@@ -27,7 +27,7 @@ pub(crate) fn materialize_refmap(
                 continue;
             }
             let mut entry = ref_entry(node, &tree.source, query);
-            entry.identity.unique_at_capture = proof.proves_node(&entry, index);
+            proof.prove_node(&mut entry, index);
             planned.push((index, entry));
         }
     }
@@ -59,12 +59,7 @@ pub(crate) fn addressability(evidence: &LocatorEvidence) -> (bool, bool) {
 pub(crate) fn selects_tokenless_entry(tree: &ObservedTree) -> bool {
     tree.nodes.iter().any(|node| {
         let (addressable, settled) = addressability(&node.evidence);
-        (addressable || !settled)
-            && !node
-                .evidence
-                .identifiers
-                .retained_object()
-                .is_some_and(crate::refs::ref_identity::is_element_token)
+        (addressable || !settled) && node.evidence.identifiers.element_token().is_none()
     })
 }
 
@@ -99,7 +94,8 @@ pub(crate) fn ref_entry(
         .unwrap_or_else(|| "unknown".into());
     let window = node.evidence.ref_evidence.window_bounds.known().copied();
     let bounds = window.or_else(|| node.evidence.ref_evidence.bounds.known().copied());
-    let identifier = selected_identifier(&node.evidence, query.identity.native_id.as_deref());
+    let identifier = selected_identifier(&node.evidence, query.identity.native_id.as_deref())
+        .filter(|_| !node.native_id_is_positional);
     let mut entry = RefEntry {
         process: crate::RefProcess {
             pid: crate::ProcessId::new(0),
@@ -112,11 +108,18 @@ pub(crate) fn ref_entry(
                 .retained_object()
                 .map(str::to_owned),
             role: role.clone(),
-            name: node.evidence.name.meaningful_string(),
+            name: crate::refs::ref_identity::recorded_name(
+                node.evidence.name.meaningful_string().filter(|_| {
+                    !(node.evidence.value.is_unknown()
+                        && crate::tree::roles::is_mutable_value_role(&role))
+                }),
+                node.evidence.identifiers.name_is_borrowed(),
+                identifier.as_ref(),
+            ),
             value: node.evidence.value.meaningful_string(),
             description: node.evidence.description.meaningful_string(),
             native_id: identifier,
-            unique_at_capture: false,
+            proof: crate::IdentityProof::Unproven,
         },
         geometry: crate::RefGeometry {
             bounds,
@@ -139,6 +142,7 @@ pub(crate) fn ref_entry(
             root_ref: None,
             path_is_absolute: false,
             path: node.path.clone(),
+            chain: Default::default(),
         },
     };
     apply_source(&mut entry, source, &node.path);
@@ -147,6 +151,13 @@ pub(crate) fn ref_entry(
 
 fn apply_source(entry: &mut RefEntry, source: &ObservationSource, node_path: &RefPath) {
     match source {
+        ObservationSource::Application { app, surface } => {
+            entry.process.pid = app.pid;
+            entry.process.process_instance = app.process_instance.clone();
+            entry.source.source_app = Some(app.name.clone());
+            entry.source.source_window_title = Some(String::new());
+            entry.source.source_surface = *surface;
+        }
         ObservationSource::Window {
             window,
             surface,
@@ -155,7 +166,11 @@ fn apply_source(entry: &mut RefEntry, source: &ObservationSource, node_path: &Re
             entry.process.pid = window.pid;
             entry.source.source_app = Some(window.app.clone());
             entry.source.source_window_id = (!window.is_process_owner()).then(|| window.id.clone());
-            entry.source.source_window_title = Some(window.title.clone());
+            entry.source.source_window_title = Some(if window.is_process_owner() {
+                String::new()
+            } else {
+                window.title.clone()
+            });
             entry.source.source_window_bounds_hash =
                 window.bounds.as_ref().and_then(crate::Rect::bounds_hash);
             entry.source.source_surface = *surface;

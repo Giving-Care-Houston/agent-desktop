@@ -4,8 +4,8 @@ use super::*;
 use crate::system::process::toolkit_id::ToolkitId;
 use crate::system::x11::window::window_x11_state::WindowX11State;
 use crate::tree::element::ancestry::{self, Ancestry};
-use crate::tree::live::test_support::{read_of, words};
 use crate::tree::observe::node_evidence::evidence_for;
+use crate::tree::test_support::helpers::{read_of, words};
 use crate::tree::vocabulary::role_numbers::PUSH_BUTTON;
 use crate::tree::vocabulary::state_bits::{ENABLED, SHOWING, VISIBLE};
 use crate::tree::{AtspiElement, Extents, Field};
@@ -46,6 +46,7 @@ fn mapped(hidden: bool) -> Option<WindowX11State> {
         client_id: 7,
         hidden,
         client_origin: (302, 260),
+        scale: 1,
     })
 }
 
@@ -59,7 +60,7 @@ fn window(node: Extents) -> Placement {
 }
 
 fn state_in(read: &ObservedRead, placement: &Placement) -> agent_desktop_core::ElementState {
-    let evidence = evidence_for(read, &read.node.element);
+    let evidence = evidence_for(read, &read.node.element, "");
     live_state(read, &evidence, placement).expect("the state projects")
 }
 
@@ -174,7 +175,7 @@ fn an_iconified_frame_or_a_hidden_x11_window_makes_every_node_offscreen() {
 #[test]
 fn a_global_toolkit_keeps_its_extents_and_another_has_no_bounds_when_unprovable() {
     let mut read = read_with(&[ENABLED, VISIBLE, SHOWING], Some(rect(100, 137, 420, 34)));
-    let evidence = evidence_for(&read, &read.node.element);
+    let evidence = evidence_for(&read, &read.node.element, "");
     let global =
         live_element(&read, &evidence, &Placement::default(), true).expect("global projects");
     assert_eq!(global.bounds.map(|b| (b.x, b.y)), Some((100.0, 137.0)));
@@ -184,7 +185,7 @@ fn a_global_toolkit_keeps_its_extents_and_another_has_no_bounds_when_unprovable(
     assert_eq!(other.bounds, None);
 
     read.node.extents = Field::Absent;
-    let evidence = evidence_for(&read, &read.node.element);
+    let evidence = evidence_for(&read, &read.node.element, "");
     let other =
         live_element(&read, &evidence, &window(rect(0, 0, 420, 34)), false).expect("projects");
     assert_eq!(other.bounds, None);
@@ -240,6 +241,7 @@ fn a_node_of_a_toolkit_without_global_position_is_judged_by_its_provable_rectang
         client_id: 7,
         hidden: false,
         client_origin: (-308, -156),
+        scale: 1,
     });
     assert_eq!(derived_offscreen(&read, &placed), Some(true));
     placed.x11 = mapped(false);
@@ -259,9 +261,25 @@ fn a_client_side_shadow_moves_the_pointer_rectangle_from_the_client_origin_insid
         client_id: 7,
         hidden: false,
         client_origin: (37, 64),
+        scale: 1,
     });
 
     let aimed = pointer_rect(&read, &placed).expect("a pointer rectangle");
 
     assert_eq!((aimed.x, aimed.y), (114.0, 425.0));
+}
+
+#[test]
+fn a_scaled_window_places_logical_node_rectangles_in_physical_pixels() {
+    let mut read = read_with(&[VISIBLE, SHOWING, ENABLED], Some(rect(0, 0, 75, 44)));
+    read.node.extents = Field::Present(rect(0, 0, 75, 44));
+    for (scale, expected) in [(1, rect(318, 276, 75, 44)), (2, rect(334, 292, 150, 88))] {
+        let mut placement = window(rect(16, 16, 75, 44));
+        placement.x11 = placement.x11.map(|x11| WindowX11State { scale, ..x11 });
+        assert_eq!(
+            crate::tree::placement::visibility::pointer_extents(&read, &placement),
+            Some(expected),
+            "scale {scale}"
+        );
+    }
 }

@@ -27,7 +27,7 @@ impl ActionabilityRequirements {
             | Action::Check
             | Action::Uncheck
             | Action::Scroll(_, _) => Self::new(true, true, true, false, false),
-            Action::ScrollTo => Self::new(false, true, false, false, false),
+            Action::ScrollTo => Self::new(false, false, false, false, false),
             Action::SetFocus | Action::PressKey(_) | Action::KeyDown(_) | Action::KeyUp(_) => {
                 Self::new(false, false, false, false, false)
             }
@@ -43,7 +43,7 @@ impl ActionabilityRequirements {
         if !self.receives_events {
             return PointerDelivery::NotApplicable;
         }
-        if policy.is_headed() && action.headed_requirement().requires_cursor() {
+        if policy.is_headed() && action.headed_focus().uses_cursor() {
             PointerDelivery::Physical
         } else if crate::actions::capability::supports_direct_semantic_pointer_delivery(
             action,

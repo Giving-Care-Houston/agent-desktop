@@ -45,11 +45,13 @@ agent-desktop mcp --session s1 --headed
 
 `AGENT_DESKTOP_SESSION`, `AGENT_DESKTOP_AGENT_ID` and `AGENT_DESKTOP_HOME` in the server's environment apply the same way.
 
-A tool cannot pass a global flag. Commands that need a session, such as `trace` and `cursor-overlay`, work only when the server has one, headed-only commands need `mcp --headed`, and `--wait-for` is not available per call.
+A tool cannot pass a global flag. Commands that need a session, such as `trace` and `cursor-overlay`, act in the session the server holds. A server started with `--session` or `AGENT_DESKTOP_SESSION` holds that session and never changes it. Any other server holds the session its last successful `desktop_session_start` created, and drops it when `desktop_session_end` ends that session or when the server exits, which also ends it. Headed-only commands need `mcp --headed`, and `--wait-for` is not available per call.
 
 ## Read results
 
 A tool returns the command's JSON envelope as `structuredContent`, and the same JSON as text. `isError` is `true` when the envelope's `ok` is `false`, so read `error.code` and `error.disposition` exactly as you would from the CLI. A `screenshot` without an output path returns its PNG as an image block instead of base64 text.
+
+`desktop_sandbox_exec` is the exception, because the CLI passes the guest command's stdout and exit status through unchanged. Its text is the guest's own output, empty output included, and `isError` follows the guest's exit status. When the host itself fails, such as for a sandbox that does not exist, the CLI's error envelope arrives as that same text.
 
 An unknown argument returns a tool error that names the accepted arguments, and a value of the wrong type returns an error that names the argument, so the model can correct the call.
 

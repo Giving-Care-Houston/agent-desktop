@@ -13,6 +13,7 @@ pub mod dismiss_all_notifications;
 pub mod dismiss_notification;
 pub mod double_click;
 pub mod drag;
+pub(crate) mod escape_route;
 pub mod execute_by_ref;
 pub mod expand;
 pub mod find;
@@ -54,12 +55,17 @@ pub mod query;
 pub mod resize_window;
 pub mod restore;
 pub mod right_click;
+pub mod sandbox;
+pub mod sandbox_action;
+pub mod sandbox_install;
+mod sandbox_list;
 pub mod screenshot;
 #[cfg(test)]
 mod screenshot_tests;
 pub mod scroll;
 pub mod scroll_to;
 pub mod select;
+pub(crate) mod selector_observation;
 pub mod session;
 pub mod set_value;
 pub mod skills;
@@ -75,6 +81,7 @@ mod type_text_interval_verify;
 pub mod uncheck;
 pub mod version;
 pub mod wait;
+pub(crate) mod wait_app_surface;
 pub(crate) mod wait_element;
 pub(crate) mod wait_event;
 pub(crate) mod wait_event_filter;
@@ -103,3 +110,12 @@ mod stale_retry_test_support;
 
 #[cfg(test)]
 mod operation_passthrough_tests;
+
+#[cfg(test)]
+mod application_surface_tests;
+
+#[cfg(test)]
+mod application_surface_window_tests;
+
+#[cfg(test)]
+mod tests;

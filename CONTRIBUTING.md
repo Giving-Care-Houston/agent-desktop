@@ -38,7 +38,7 @@ cd agent-desktop
 git config core.hooksPath .githooks
 ```
 
-Every platform adapter compiles only on its own OS, and the workspace names all three. An unscoped `cargo build` or `cargo test --workspace` fails on every host, so scope cargo to the host's packages. The example uses macOS. On Windows, replace `agent-desktop-macos` with `agent-desktop-windows`. On Linux, use `agent-desktop-linux`.
+Every platform adapter compiles only on its own OS, and the workspace names all three. The workspace default members are the core crate and the CLI, so a bare `cargo build`, `cargo test` or `cargo clippy --all-targets` compiles the host adapter through the CLI's target-gated dependency and leaves the other two out. Adding `--workspace` selects all three adapters, which fail to compile on every host, so scope the commands to the host's packages. The example uses macOS. On Windows, replace `agent-desktop-macos` with `agent-desktop-windows`. On Linux, use `agent-desktop-linux`.
 
 ```bash
 HOST_PKGS=(-p agent-desktop-core -p agent-desktop-macos -p agent-desktop -p agent-desktop-ffi)
@@ -78,20 +78,20 @@ CI also checks what a local run can miss:
 - The Rust 1.89 MSRV build.
 - Drift between the committed header `crates/ffi/include/agent_desktop.h` and the Rust ABI. Regenerate it with `scripts/update-ffi-header.sh`, which needs cbindgen 0.29.4.
 - The `cargo-deny` policy in `deny.toml`.
-- Secret scanning, CodeQL and workflow linting.
+- Secret scanning and workflow linting.
 
 ## Pre-commit hook
 
 `.githooks/pre-commit` mirrors the CI gates. The script is the authoritative list. For a commit that stages `.rs` or `.toml` files, the hook runs these over the host's package set:
 
-- `scripts/check-rust-file-size.sh`, `scripts/check-architecture.sh`, `scripts/check-no-phase-references.sh` and `scripts/check-stale-ref-constructor-misuse.sh`
+- `scripts/check-rust-file-size.sh`, `scripts/check-architecture.sh`, `scripts/check-stale-ref-constructor-misuse.sh` and `scripts/check-ci-hygiene.sh`
 - `cargo fmt --all -- --check`
 - Clippy with `-D warnings`
 - The `--lib` tests
 
 When the commit touches `crates/ffi/`, the hook also runs the stub-adapter passthrough test and the cbindgen header-drift check. The drift check is skipped when cbindgen 0.29.4 is not installed. CI still runs it.
 
-A commit with no Rust or FFI changes that touches `scripts/`, `.githooks/`, `.github/workflows/` or `tests/e2e-linux/` runs the Bash 3 compatibility and no-phase-reference checks.
+A commit with no Rust or FFI changes that touches `scripts/`, `.githooks/`, `.github/workflows/` or `tests/e2e-linux/` runs the Bash 3 compatibility and CI hygiene checks.
 
 Bypass the hook only in an emergency:
 
@@ -103,7 +103,7 @@ SKIP_PRECOMMIT=1 git commit -m "..."
 
 ## Engineering rules
 
-[AGENTS.md](AGENTS.md) holds the engineering rules for people and coding agents. They cover Conventional Commits, the 400-line cap per Rust file, no inline comments, no delivery-plan references in shipped source, one domain type per file, error handling, core isolation and the steps for adding a command. The hook and CI enforce most of them.
+[AGENTS.md](AGENTS.md) holds the engineering rules for people and coding agents. They cover Conventional Commits, the 400-line cap per Rust file, no inline comments, one domain type per file, error handling, core isolation and the steps for adding a command. The hook and CI enforce most of them.
 
 Skills stay in sync. A new command or a changed CLI flag must update the matching skill. Cross-platform behavior goes in `skills/agent-desktop/`. Platform behavior goes in `skills/agent-desktop-macos/`, `skills/agent-desktop-windows/` or `skills/agent-desktop-linux/`. C ABI changes go in `skills/agent-desktop-ffi/`. The binary embeds these skills and agents read them, so they must match the code.
 
@@ -123,7 +123,7 @@ Publish from a reviewed Git revision or through the release workflow. Never uplo
 
 Run the secret and privacy scan before publishing. It is gitleaks with `.gitleaks.toml`. Its regression check is `node scripts/check-gitleaks-policy.mjs ./gitleaks`. Credentials must stay detectable in lockfiles, fixtures and lines that also contain safe example values. Review media by eye. A text scanner cannot show that a video, screenshot or audio track is safe.
 
-`.gitleaksignore` holds two exact fingerprints for Windows machine SIDs in an old E2E plan. Those SIDs are not in the current tree and are not credentials. The entries record that the SIDs exist in published history. They do not erase that history, and they do not cover new SIDs, other commits or real credentials. Do not replace them with broad path or rule exclusions.
+`.gitleaksignore` holds two exact fingerprints for Windows machine SIDs in an old E2E run. Those SIDs are not in the current tree and are not credentials. The entries record that the SIDs exist in published history. They do not erase that history, and they do not cover new SIDs, other commits or real credentials. Do not replace them with broad path or rule exclusions.
 
 Commits keep the author and committer name and email. To keep a personal address out of future commits, set your Git email to your verified GitHub noreply address. Changing local Git config does not rewrite history, and existing attribution is not a credential leak. Do not rewrite shared history to clear an audit warning.
 

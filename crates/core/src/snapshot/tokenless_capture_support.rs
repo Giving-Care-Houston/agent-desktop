@@ -10,7 +10,7 @@ use crate::{
     refs::refs_store::RefStore,
 };
 
-pub(super) const TOKEN: &str = "axtok1:run";
+pub(super) const TOKEN: &str = "token:axtok1:run";
 
 /// Rewrites what the whole-window walk returns, so a test can make that one
 /// read come back cut short, fail, or depend on the request it was sent.
@@ -72,7 +72,7 @@ impl ObservationOps for CaptureAdapter {
         request: &ObservationRequest,
     ) -> Result<ObservedTree, AdapterError> {
         match root {
-            ObservationRoot::Window(_) => {
+            ObservationRoot::Window(_) | ObservationRoot::Application { .. } => {
                 self.captures.fetch_add(1, Ordering::SeqCst);
                 let tree = self.tree.lock().expect("the fixture tree locks").clone();
                 let tree = cut(tree, 0, request.max_logical_depth);
@@ -119,6 +119,7 @@ impl ObservationOps for CaptureAdapter {
     fn resolve_locator_anchor(
         &self,
         entry: &RefEntry,
+        _base: Option<&NativeHandle>,
         _deadline: Deadline,
     ) -> Result<NativeHandle, AdapterError> {
         self.anchors

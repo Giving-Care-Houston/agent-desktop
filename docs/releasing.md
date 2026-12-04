@@ -1,7 +1,9 @@
 # Releasing
 
 Prepare each release in one pull request to `main`, updating `Cargo.toml`, `Cargo.lock`,
-`npm/package.json`, and `CHANGELOG.md`. The versioned changelog section supplies the GitHub release notes.
+`npm/package.json`, `CHANGELOG.md`, and `apps/docs/content/docs/changelog.mdx`. The versioned changelog
+section supplies the GitHub release notes. The docs page carries the same release; CI and the pre-commit
+hook fail a version bump until the page starts at the new version.
 
 ## Prepare the notes
 
@@ -43,6 +45,7 @@ Pass a file path after the version to read another changelog, or `-` to read std
 Contributor validation checks syntax and duplicates, not identity or completeness. Before merging,
 check the human credits against the PR metadata and linked commit identities. The preview validates
 the notes even for an already published version, so a legacy section without contributors fails this check.
+Pass `--allow-missing-contributors` to preview such a section, which is what the tagged retry path uses.
 
 Run the focused release tests:
 
@@ -71,8 +74,9 @@ not `--generate-notes`. It publishes the archives, checksums, and provenance wit
 
 Use manual dispatch on `main` to retry an interrupted release. When the version already has a tag,
 preparation validates and extracts `CHANGELOG.md` from that tag, not from a later `main` commit.
-Publishing uses those tagged notes too. Editing the changelog on `main` cannot repair invalid notes
-in an existing tag.
+A tag whose section predates the contributor format still publishes; only new releases must carry a
+`### Contributors` section. Publishing uses those tagged notes too. Editing the changelog on `main`
+cannot repair invalid notes in an existing tag.
 
 If npm already has the version but the GitHub release is missing, the workflow rebuilds the tagged
 source and publishes the GitHub release without republishing npm. A rerun does not overwrite an

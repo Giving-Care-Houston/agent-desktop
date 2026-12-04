@@ -10,10 +10,23 @@ const TOOL_PREFIX: &str = "desktop";
 const CLAP_HELP_SUBCOMMAND: &str = "help";
 const MAX_COUNT: u64 = 16;
 
+/// The tools whose stdout carries their child's bytes instead of a JSON envelope.
+const PASSTHROUGH_TOOLS: &[&[&str]] = &[&["sandbox", "exec"]];
+
+/// How a tool's child reports its result on stdout.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Output {
+    /// The command's one JSON envelope, as every command but `sandbox exec` writes.
+    Envelope,
+    /// The guest command's own bytes and exit status, which the host passes through unchanged.
+    Passthrough,
+}
+
 /// One leaf CLI command exposed as an MCP tool.
 pub(crate) struct Tool {
     pub name: String,
     pub path: Vec<String>,
+    pub output: Output,
     command: Command,
 }
 
@@ -49,19 +62,35 @@ fn collect(command: &Command, mut path: Vec<String>, found: &mut Vec<Tool>) {
         .replace('-', "_");
     found.push(Tool {
         name,
+        output: output_for(&path),
         path,
         command: command.clone(),
     });
 }
 
+fn output_for(path: &[String]) -> Output {
+    let passthrough = PASSTHROUGH_TOOLS.iter().any(|tool| {
+        tool.len() == path.len()
+            && tool
+                .iter()
+                .zip(path)
+                .all(|(part, name)| *part == name.as_str())
+    });
+    match passthrough {
+        true => Output::Passthrough,
+        false => Output::Envelope,
+    }
+}
+
 impl Tool {
     /// The MCP `Tool` object advertised by `tools/list`.
     pub(crate) fn definition(&self) -> Value {
+        let exposed = self.args().collect::<Vec<_>>();
         let mut properties = Map::new();
         let mut required = Vec::new();
-        for arg in self.args() {
+        for &arg in &exposed {
             properties.insert(property_name(arg), property(arg));
-            if arg.is_required_set() {
+            if arg.is_required_set() || self.sole_required_group_arg(arg, &exposed) {
                 required.push(Value::from(property_name(arg)));
             }
         }
@@ -73,22 +102,58 @@ impl Tool {
         json!({ "name": self.name, "description": self.description(), "inputSchema": schema })
     }
 
+    fn sole_required_group_arg(&self, arg: &Arg, exposed: &[&Arg]) -> bool {
+        self.command.get_groups().any(|group| {
+            group.is_required_set()
+                && group.get_args().any(|id| id == arg.get_id())
+                && group
+                    .get_args()
+                    .filter(|id| exposed.iter().any(|candidate| candidate.get_id() == *id))
+                    .count()
+                    == 1
+        })
+    }
+
     /// Builds the CLI arguments, after the binary name, that run this command with `arguments`; a null value counts as omitted.
     pub(crate) fn argv(&self, arguments: &Map<String, Value>) -> Result<Vec<String>, String> {
         let mut argv = self.path.clone();
+        let has_last_positional = self.args().any(Arg::is_last_set);
         let mut positionals = Vec::new();
+        let mut last_positionals = Vec::new();
         for (key, value) in arguments.iter().filter(|(_, value)| !value.is_null()) {
             let arg = self
                 .args()
                 .find(|arg| property_name(arg) == *key)
                 .ok_or_else(|| self.unknown_argument(key))?;
             if arg.is_positional() {
-                positionals.push((arg.get_index().unwrap_or(usize::MAX), scalars(key, value)?));
+                let positional = (arg.get_index().unwrap_or(usize::MAX), scalars(key, value)?);
+                if arg.is_last_set() {
+                    last_positionals.push(positional);
+                } else {
+                    positionals.push(positional);
+                }
             } else {
                 push_option(&mut argv, arg, key, value)?;
             }
         }
-        if !positionals.is_empty() {
+        if has_last_positional {
+            positionals.sort_by_key(|(index, _)| *index);
+            if let Some(flag_like) = positionals
+                .iter()
+                .flat_map(|(_, values)| values)
+                .find(|value| value.starts_with('-'))
+            {
+                return Err(format!(
+                    "'{flag_like}' would be read as an option; it cannot start with '-'"
+                ));
+            }
+            argv.extend(positionals.into_iter().flat_map(|(_, values)| values));
+            if !last_positionals.is_empty() {
+                last_positionals.sort_by_key(|(index, _)| *index);
+                argv.push("--".to_string());
+                argv.extend(last_positionals.into_iter().flat_map(|(_, values)| values));
+            }
+        } else if !positionals.is_empty() {
             positionals.sort_by_key(|(index, _)| *index);
             argv.push("--".to_string());
             argv.extend(positionals.into_iter().flat_map(|(_, values)| values));
@@ -100,7 +165,7 @@ impl Tool {
         self.command.get_arguments().filter(|arg| {
             !arg.is_global_set()
                 && !arg.is_hide_set()
-                && arg.get_id().as_str() != "stdin"
+                && !matches!(arg.get_id().as_str(), "stdin" | "app_flag")
                 && !matches!(
                     arg.get_action(),
                     ArgAction::Help

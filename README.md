@@ -42,7 +42,7 @@ Each command prints one JSON envelope. A trimmed snapshot:
 
 ```json
 {
-  "version": "2.6",
+  "version": "2.7",
   "ok": true,
   "command": "snapshot",
   "data": {
@@ -61,11 +61,21 @@ Each command prints one JSON envelope. A trimmed snapshot:
 }
 ```
 
-- Refs carry their snapshot id. A bare `@e8` fails with `INVALID_ARGS`.
-- If the UI changed, an action returns `STALE_REF` or `AMBIGUOUS_TARGET`. Take a new snapshot and use its refs.
-- Actions are headless by default: no pointer movement, no focus change. Pass `--headed` for physical input.
+- **Refs belong to their snapshot.** A bare `@e8` is rejected with `INVALID_ARGS`. When the UI changes, an action
+  returns `STALE_REF` or `AMBIGUOUS_TARGET`: take a new snapshot and use its refs.
+- **Several windows** give `AMBIGUOUS_TARGET`; `snapshot` lists the candidate window ids in `error.details`. Pass one
+  with `--window-id`.
+- **Dense apps:** map first with `snapshot --skeleton --app Slack -i --compact`, then drill into one region with
+  `snapshot --root @s8f3k2p9:e3 -i --compact`.
+- **Headless by default.** Ref actions use the accessibility API without moving the pointer or taking focus. The global
+  `--headed` flag allows physical input.
+- **Post-action waits** observe the ref's original process. Window-owned refs stay pinned to their original window,
+  including refs captured from a sheet, alert, popover, focused view, or Linux menu. macOS application menus keep
+  their application-owned surface and need no document window. The wait reads the whole pinned window, so overlay
+  selectors share its scope. [Wait scope and results](https://agent-browser.dev/desktop/configuration#post-action-wait-flags)
+  describe the selector limits.
 - `type`, `set-value`, and `clipboard-set` accept `--stdin` for piped text, keeping it out of process arguments. Run secret steps as separate commands; batch JSON text appears in process arguments.
-- In PowerShell, quote every ref (`'@s8f3k2p9:e8'`), because a bare `@token` is the splatting operator.
+- **PowerShell.** Quote every ref (`'@s8f3k2p9:e8'`), because a bare `@token` is the splatting operator.
 
 The full walkthrough is in the [quick start](https://agent-browser.dev/desktop/quick-start).
 
@@ -111,11 +121,11 @@ Retry a failed command only when `error.disposition.retry` is `safe`. See [JSON 
 { "mcpServers": { "agent-desktop": { "command": "agent-desktop", "args": ["mcp"] } } }
 ```
 
-Global flags given to `mcp`, such as `--session`, `--headed` or `--trace`, apply to every call.
+Global flags given to `mcp`, such as `--session`, `--headed` or `--trace`, apply to every call except `sandbox exec`, whose guest command takes its own flags. A server started without `--session` acts in the session its own `desktop_session_start` created, until `desktop_session_end` or exit.
 
 ## Commands
 
-agent-desktop has 60 command names, 56 operational commands. The other four (`key-down`, `key-up`, `mouse-down`, `mouse-up`) refuse to run until a daemon can release a held key or button. [Commands](https://agent-browser.dev/desktop/commands) documents each one.
+agent-desktop has 61 command names, 57 operational commands. The other four (`key-down`, `key-up`, `mouse-down`, `mouse-up`) refuse to run until a daemon can release a held key or button. [Commands](https://agent-browser.dev/desktop/commands) documents each one.
 
 | Group | Commands |
 |---|---|
@@ -127,6 +137,7 @@ agent-desktop has 60 command names, 56 operational commands. The other four (`ke
 | Clipboard | `clipboard-get`, `clipboard-set`, `clipboard-clear` |
 | Wait | `wait` |
 | Sessions | `session`, `trace`, `cursor-overlay` |
+| Sandboxes | `sandbox` |
 | System | `status`, `permissions`, `version`, `batch`, `skills` |
 
 ## Platform support

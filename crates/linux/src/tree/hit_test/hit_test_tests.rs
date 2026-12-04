@@ -100,7 +100,7 @@ fn client(id: u32, pid: u32, title: &str) -> X11Client {
         id,
         hidden: false,
         pid: Some(pid),
-        title: title.to_owned(),
+        title: title.into(),
         extents: None,
         bounds: None,
     }
@@ -366,6 +366,9 @@ mod shadow;
 
 #[path = "hit_test_popup_tests.rs"]
 mod popup;
+
+#[path = "hit_test_scale_tests.rs"]
+mod scale;
 
 #[path = "hit_test_overlap_tests.rs"]
 mod overlap;

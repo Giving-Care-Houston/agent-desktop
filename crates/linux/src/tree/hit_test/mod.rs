@@ -6,8 +6,13 @@ use super::hit_test::hit_descent::{
 };
 use super::hit_test::hit_guard::{admits, aimable, pixel};
 use super::hit_test::hit_occlusion::occlusion;
-use super::hit_test::hit_verdict::{Landing, Standing, Verdict, decide, needs_landing};
-use super::placement::frame_geometry::{calibrate, to_pointer_frame, window_point};
+use super::hit_test::hit_verdict::{
+    Landing, Standing, Verdict, decide, needs_landing, require_self_hit,
+};
+use super::placement::frame_geometry::{
+    calibrate, calibrate_by_screen, frame_scale, scaled, to_pointer_frame, unscaled_point,
+    window_point,
+};
 use super::properties::toolkit_trust::{
     reports_global_position, stops_above_target, trusts_descent, trusts_same_window_landing,
 };
@@ -72,14 +77,18 @@ fn pre_guard(facts: &Facts, point: (i32, i32)) -> bool {
     }
 }
 
-fn intercepted_by_lander(lander: Option<Described>, origin: (i32, i32)) -> HitTestResult {
+fn intercepted_by_lander(
+    lander: Option<Described>,
+    origin: (i32, i32),
+    scale: i32,
+) -> HitTestResult {
     let lander = lander.unwrap_or_default();
     HitTestResult::InterceptedBy {
         role: lander.role,
         name: lander.name,
         bounds: lander
             .window_extents
-            .and_then(|extents| to_pointer_frame(origin, extents))
+            .and_then(|extents| to_pointer_frame(origin, scaled(extents, scale)?))
             .map(Into::into),
     }
 }
@@ -129,11 +138,23 @@ pub(crate) fn hit_test_via<W: HitWorld>(
     let origin = windowing
         .coordinate_origin
         .unwrap_or((own.client.x + shadow.0, own.client.y + shadow.1));
-    let Some(calibrated) = calibrate(&facts.toolkit, facts.screen, facts.window, Some(origin))
+    let scale = match facts.frame.extents {
+        Some(extents) if !reports_global_position(&facts.toolkit) => {
+            frame_scale(extents, own.client, own.shadow)
+        }
+        _ => 1,
+    };
+    let Some(window) = scaled(facts.window, scale) else {
+        return Ok(HitTestResult::Unknown);
+    };
+    let Some(calibrated) = calibrate(&facts.toolkit, facts.screen, window, Some(origin))
+        .or_else(|| calibrate_by_screen(&facts.toolkit, facts.screen, window, own.client))
     else {
         return Ok(HitTestResult::Unknown);
     };
-    let Some(window_at) = window_point(calibrated.window_origin, point) else {
+    let Some(window_at) =
+        window_point(calibrated.window_origin, point).map(|at| unscaled_point(at, scale))
+    else {
         return Ok(HitTestResult::Unknown);
     };
     if !admits(calibrated.rect, point) {
@@ -141,7 +162,7 @@ pub(crate) fn hit_test_via<W: HitWorld>(
     }
     let stacking = occlusion(&windowing.snapshot, windowing.client, point);
     let frame = windowing.descent_root.as_ref().unwrap_or(frame);
-    let standing = Standing {
+    let mut standing = Standing {
         descends: trusts_descent(&facts.toolkit),
         same_window: trusts_same_window_landing(&facts.toolkit),
         shallow: stops_above_target(&facts.toolkit),
@@ -152,14 +173,19 @@ pub(crate) fn hit_test_via<W: HitWorld>(
             frame,
             window_point: window_at,
         };
-        require_unambiguous_branch(world.nodes(), &probe, deadline)?;
+        standing.shallow |= require_unambiguous_branch(world.nodes(), &probe, deadline)?;
         let descent = descend(world.nodes(), frame, window_at, deadline)?;
         let located = locate(world.nodes(), &probe, descent.as_deref(), deadline)?;
         (located.landing, located.lander)
     } else {
         (Landing::NotRead, None)
     };
-    Ok(match decide(standing, landing, stacking) {
+    let verdict = require_self_hit(
+        calibrated.screen_only,
+        landing,
+        decide(standing, landing, stacking),
+    );
+    Ok(match verdict {
         Verdict::Reaches => HitTestResult::ReachesTarget,
         Verdict::CoveredBy { window, frame } => {
             let name = cover_name(&windowing.clients, window).or_else(|| {
@@ -175,7 +201,7 @@ pub(crate) fn hit_test_via<W: HitWorld>(
                 bounds: Some(frame.into()),
             }
         }
-        Verdict::SameWindowLander => intercepted_by_lander(lander, calibrated.window_origin),
+        Verdict::SameWindowLander => intercepted_by_lander(lander, calibrated.window_origin, scale),
         Verdict::Unknown => HitTestResult::Unknown,
     })
 }
@@ -215,7 +241,3 @@ pub(crate) fn pointer_hit_test(
 #[cfg(test)]
 #[path = "hit_test_tests.rs"]
 pub(crate) mod tests;
-
-#[cfg(test)]
-#[path = "shell_click_receiver_live_tests.rs"]
-mod shell_click_live_tests;

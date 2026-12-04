@@ -92,6 +92,7 @@ fn a_launch_marker_that_cannot_be_read_refuses_instead_of_protecting_by_name() {
 
 fn window(unshown: bool) -> ListedWindow {
     ListedWindow {
+        alert: false,
         app: 0,
         info: WindowInfo {
             id: "w-1".to_owned(),
@@ -155,4 +156,22 @@ fn an_unreachable_display_is_reported_as_the_display_not_as_unproven_ownership()
     .expect_err("no socket without a display");
     assert_eq!(error.code, ErrorCode::PlatformNotSupported);
     assert!(error.message.contains("display server is not running"));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_non_utf8_socket_name_does_not_hide_the_listener_that_owns_a_socket() {
+    use std::os::linux::net::SocketAddrExt;
+    use std::os::unix::net::SocketAddr;
+    let mut name = b"ad-owner-\xff\xfe\x80-".to_vec();
+    name.extend_from_slice(std::process::id().to_string().as_bytes());
+    let unrelated =
+        UnixListener::bind_addr(&SocketAddr::from_abstract_name(&name).unwrap()).unwrap();
+    let path = std::env::temp_dir().join(format!("ad-owner-utf8-{}.sock", std::process::id()));
+    let listener = UnixListener::bind(&path).unwrap();
+    let own = owns_socket(std::process::id(), &path);
+    drop(listener);
+    drop(unrelated);
+    std::fs::remove_file(path).unwrap();
+    assert!(own.unwrap());
 }

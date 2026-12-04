@@ -13,7 +13,11 @@ pub fn identity_unknown_error(entry: &RefEntry) -> AdapterError {
         ErrorCode::Timeout,
         "Strict resolution could not determine candidate identity from the live accessibility evidence",
     )
-    .with_suggestion("Retry after the target application finishes updating its accessibility tree")
+    .with_suggestion(
+        "Retry after the target application finishes updating its accessibility tree. \
+         A large window can need more time than the budget allows, so retry the \
+         same command with a larger --timeout-ms.",
+    )
     .with_disposition(crate::DeliverySemantics::not_delivered())
     .with_details(json!({
         "kind": "resolution_identity_unknown",
@@ -23,20 +27,40 @@ pub fn identity_unknown_error(entry: &RefEntry) -> AdapterError {
     }))
 }
 
-/// A tokenless ref that was not proven unique when it was captured.
-pub(crate) fn identity_not_unique(entry: &RefEntry) -> AdapterError {
+/// A tokenless ref captured from one of two or more identical elements. A
+/// complete read saw the others, so a new snapshot refuses it again.
+pub(crate) fn identity_twins(entry: &RefEntry) -> AdapterError {
     AdapterError::new(
         ErrorCode::AmbiguousTarget,
-        "Saved ref was not proven unique when it was captured, so it cannot be re-identified safely",
+        "Saved ref names one of two or more identical elements in the window, so it cannot be \
+         re-identified safely",
     )
     .with_suggestion(
-        "Either another element in the window matched it, or the window could not be read \
-         whole within the snapshot timeout. For a large window, retake the snapshot with a \
-         larger --timeout-ms. Identical twins are refused again by every snapshot; where \
-         headed pointer input is available, an explicit --headed coordinate click can pick one.",
+        "This ref was issued for one of several identical controls, hidden copies included (a view switch can make a hidden twin the visible one), so it cannot be told apart from its twins. Take a fresh snapshot and act on a control that has its own name or id, or snapshot a unique container with --root and use a ref from it. To read a twin's state, read the states on its node in the snapshot tree. If no control is unique, report the limitation to the user.",
     )
     .with_details(json!({
         "kind": "identity_not_unique",
+        "retryable": false,
+        "role": entry.identity.role,
+    }))
+    .with_disposition(crate::DeliverySemantics::not_delivered())
+}
+
+/// A tokenless ref whose capture could not prove it unique: the snapshot ran out
+/// of its budget before it read the whole window, or a node left a recorded field
+/// unread. More budget can prove it.
+pub(crate) fn identity_unproven(entry: &RefEntry) -> AdapterError {
+    AdapterError::new(
+        ErrorCode::AmbiguousTarget,
+        "Saved ref was not proven unique within the snapshot budget, so it cannot be \
+         re-identified safely",
+    )
+    .with_suggestion(
+        "The snapshot reported identity_unproven. Retake it with a larger --timeout-ms, and pass \
+         the same larger --timeout-ms to this command, which reads the whole window again.",
+    )
+    .with_details(json!({
+        "kind": "identity_unproven",
         "retryable": false,
         "role": entry.identity.role,
     }))
@@ -61,6 +85,84 @@ pub fn mark_deadline_elapsed(mut error: AdapterError) -> AdapterError {
     error.with_details(details)
 }
 
+pub(crate) fn ambiguous_live_match(entry: &RefEntry) -> AdapterError {
+    AdapterError::ambiguous_target(
+        "Two or more live elements match the saved ref's recorded role and stable identity",
+    )
+    .with_suggestion(format!(
+        "An element identical to the captured one appeared, so neither can be picked by ref and \
+         a new snapshot refuses both as twins. Act on a control that is unique in the window. {}",
+        crate::headed_mode_suggestion(
+            "moves the pointer to choose one by coordinate click, where physical input is available"
+        )
+    ))
+    .with_details(json!({
+        "kind": "saved_ref_ambiguous",
+        "retryable": false,
+        "complete": true,
+        "role": entry.identity.role,
+    }))
+}
+
+pub(crate) fn absent(entry: &RefEntry) -> AdapterError {
+    AdapterError::stale_ref_because("No live element matches the saved ref's recorded identity")
+        .with_details(json!({
+            "kind": "saved_ref_absent",
+            "retryable": false,
+            "complete": true,
+            "role": entry.identity.role,
+        }))
+}
+
 #[cfg(test)]
 #[path = "resolve_errors_tests.rs"]
 mod tests;
+
+/// The answer for an element token that no longer names the element it was
+/// taken from. `reason` names the check that failed; `depth` locates a broken
+/// ancestor link where the adapter checks one. No search ran, so the ref
+/// cannot have landed on a look-alike.
+pub fn element_token_stale(entry: &RefEntry, reason: &str, depth: Option<usize>) -> AdapterError {
+    let mut details = json!({
+        "kind": "retained_object_stale",
+        "retryable": false,
+        "reason": reason,
+        "pid": entry.process.pid,
+    });
+    if let Some(depth) = depth {
+        details["depth"] = depth.into();
+    }
+    AdapterError::stale_ref_because(
+        "The saved element no longer exists where its snapshot found it, or no longer matches",
+    )
+    .with_details(details)
+}
+
+/// Whether `error` says the retained element object itself is gone, as opposed
+/// to a live object that no longer matches the saved ref.
+pub fn is_dead_element_token(error: &AdapterError) -> bool {
+    error.code == ErrorCode::StaleRef
+        && error.details.as_ref().is_some_and(|details| {
+            details["kind"] == "retained_object_stale" && details["reason"] == "dead"
+        })
+}
+
+/// The answer for a ref handed to a resolver that re-identifies elements only
+/// through the element token captured with them, when the ref carries none.
+/// Nothing is searched for it.
+pub fn element_token_required(entry: &RefEntry) -> AdapterError {
+    AdapterError::new(
+        ErrorCode::StaleRef,
+        "This saved ref is re-identified only through the element token captured with it, \
+         and it carries none",
+    )
+    .with_suggestion(
+        "Run 'snapshot' to take a ref that carries an element token, then retry with the new ref",
+    )
+    .with_disposition(crate::DeliverySemantics::not_delivered())
+    .with_details(json!({
+        "kind": "element_token_required",
+        "retryable": false,
+        "role": entry.identity.role,
+    }))
+}

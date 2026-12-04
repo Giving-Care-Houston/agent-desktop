@@ -1,5 +1,6 @@
 use super::*;
 use crate::system::window::cg_window::WindowRecord;
+use agent_desktop_core::Deadline;
 
 fn record(app_name: &str, pid: i32, title: &str, window_number: i64) -> WindowRecord {
     WindowRecord {
@@ -69,11 +70,15 @@ fn verify_rejects_recycled_pid_with_wrong_application_identity() {
 }
 
 #[test]
-fn verify_rejects_title_mismatch_when_title_provided() {
+fn verify_accepts_changed_title_but_rejects_replaced_process_generation() {
     let pid = current_pid();
     let requested = win("w-100", pid, "Doc A");
-    let live = record("TextEdit", pid, "Doc B", 100);
-    assert!(verify_window_record(&requested, &live).is_err());
+    let mut live = record("TextEdit", pid, "Doc B", 100);
+    assert!(verify_window_record(&requested, &live).is_ok());
+    for generation in [None, Some("replacement-generation".into())] {
+        live.process_instance = generation;
+        assert!(verify_window_record(&requested, &live).is_err());
+    }
 }
 
 #[test]
@@ -97,7 +102,7 @@ fn resolved_window_preserves_verified_core_graphics_bounds() {
 #[test]
 fn capture_verification_rejects_expired_deadline_before_native_reads() {
     let requested = win("w-100", 10, "Untitled");
-    let error = resolve_capture_window(&requested, std::time::Instant::now())
+    let error = resolve_capture_window(&requested, Deadline::after(0).unwrap())
         .expect_err("expired capture verification");
 
     assert_eq!(error.code, ErrorCode::Timeout);
@@ -209,4 +214,33 @@ fn a_window_without_an_accessibility_element_is_not_reported_as_missing() {
     );
     assert!(error.message.contains("exists"));
     assert_ne!(error.code, agent_desktop_core::ErrorCode::WindowNotFound);
+}
+
+/// Giving the user their window back cannot refuse a window number that two
+/// accessibility windows carry: it raises the first one the application lists.
+#[test]
+fn a_restore_raises_the_first_of_two_accessibility_windows_for_one_number() {
+    use crate::tree::application_windows::{DuplicateWindows, numbered};
+
+    let windows = [(1_u8, Some(42_i64), true), (2_u8, Some(42_i64), true)];
+    let matched = numbered(
+        &windows,
+        42,
+        RESTORE_DUPLICATES,
+        |window| Ok(window.1),
+        |window| Ok(window.2),
+    )
+    .expect("a restore never refuses two windows for one number");
+
+    assert_eq!(matched, windows);
+    assert_eq!(first_listed(matched), Some((1, Some(42), true)));
+    let refused = numbered(
+        &windows,
+        42,
+        DuplicateWindows::Reject,
+        |window| Ok(window.1),
+        |window| Ok(window.2),
+    )
+    .expect_err("a window command refuses them");
+    assert_eq!(refused.code, agent_desktop_core::ErrorCode::AmbiguousTarget);
 }
