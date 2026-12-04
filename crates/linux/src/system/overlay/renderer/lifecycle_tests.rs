@@ -1,14 +1,11 @@
 use super::RendererEffect::{CloseEndpoint, DestroyWindows, Exit, Serve, Spawn};
-use super::RendererEvent::{
-    Answered, Cleared, Closed, DisplayLost, Drew, Idle, LockLost, LockWon, Refused,
-};
+use super::RendererEvent::{Cleared, Closed, DisplayLost, Drew, Idle, LockLost, LockWon, Refused};
 use super::RendererState::{Absent, Drawing, Exiting, Ready, Starting, Stopped};
 use super::*;
 
 const STATES: [RendererState; 6] = [Absent, Stopped, Starting, Ready, Drawing, Exiting];
-const EVENTS: [RendererEvent; 9] = [
+const EVENTS: [RendererEvent; 8] = [
     Refused,
-    Answered,
     LockWon,
     LockLost,
     Drew,
@@ -26,7 +23,7 @@ fn every_pair() -> impl Iterator<Item = (RendererState, RendererEvent)> {
 
 #[test]
 fn the_table_covers_every_state_and_event_without_a_surprise_serve_or_exit() {
-    assert_eq!(every_pair().count(), 54);
+    assert_eq!(every_pair().count(), 48);
     for (state, event) in every_pair() {
         let (_, effects) = step(state, event);
         assert_eq!(
@@ -104,15 +101,6 @@ fn a_client_meeting_refusals_spawns_exactly_once() {
             assert_eq!(spawns_over(refusals, start), 1, "{start:?} x{refusals}");
         }
     }
-}
-
-#[test]
-fn an_answer_ends_the_wait_and_never_spawns() {
-    let (state, effects) = step(Absent, Refused);
-    assert_eq!((state, effects), (Starting, vec![Spawn]));
-    assert_eq!(step(state, Answered), (Ready, vec![]));
-    assert_eq!(step(Absent, Answered), (Ready, vec![]));
-    assert!(step(Ready, Refused).1.is_empty());
 }
 
 #[test]

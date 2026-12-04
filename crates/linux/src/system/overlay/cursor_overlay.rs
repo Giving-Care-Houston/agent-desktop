@@ -72,6 +72,36 @@ pub(super) fn exclusive(deadline: Deadline, purpose: &str) -> Result<FileLock, A
     FileLock::acquire(&root.join(".x11-cursor.lock"), deadline, purpose)
 }
 
+/// Ends the windows an older version left on the display with
+/// `RETAIN_PERMANENT` for `session`. They have no renderer to ask.
+pub(super) fn remove_retained(display: &str, session: &str) -> Result<(), AdapterError> {
+    let (connection, index) = connect(display)?;
+    let root = connection.setup().roots[index].root;
+    let atom = replied(connection.intern_atom(false, OWNER))?.atom;
+    for window in replied(connection.query_tree(root))?.children {
+        let Ok(property) = connection
+            .get_property(false, window, atom, AtomEnum::STRING, 0, 1024)
+            .map_err(error)?
+            .reply()
+        else {
+            continue;
+        };
+        let Ok((owner, _)) = serde_json::from_slice::<(String, Option<String>)>(&property.value)
+        else {
+            continue;
+        };
+        if owner != session {
+            continue;
+        }
+        let attributes = replied(connection.get_window_attributes(window))?;
+        let geometry = replied(connection.get_geometry(window))?;
+        if attributes.override_redirect && geometry.depth == 32 {
+            checked(connection.kill_client(window))?;
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 #[path = "cursor_overlay_tests.rs"]
 mod tests;

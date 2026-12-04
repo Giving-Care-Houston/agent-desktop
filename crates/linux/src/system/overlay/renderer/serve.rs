@@ -61,7 +61,12 @@ impl Server {
     /// releases the lock on a renderer that no longer accepts.
     pub(crate) fn run(mut self) -> Result<(), AdapterError> {
         let served = self.serve();
-        self.apply(RendererEvent::Closed);
+        if !self
+            .apply(RendererEvent::Closed)
+            .contains(&RendererEffect::Exit)
+        {
+            return Err(error("The renderer closed without reaching its exit"));
+        }
         served
     }
 
