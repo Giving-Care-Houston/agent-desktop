@@ -52,6 +52,12 @@ pub(crate) fn any_entry_needs_permission_report(input: &str) -> bool {
     })
 }
 
+/// Parses every entry and rejects malformed input before any platform state
+/// or permission report is read.
+pub(crate) fn validate_entries(input: &str) -> Result<(), AppError> {
+    preparation::validate_entries(input)
+}
+
 pub(crate) fn execute(
     args: BatchArgs,
     adapter: &dyn PlatformAdapter,

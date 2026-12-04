@@ -283,6 +283,11 @@ fn a_mixed_up_wait_is_invalid_args_even_when_permission_is_denied() {
         let command = cli_wait(arguments);
         let error = validate_args(&command).expect_err("mode is refused before any report");
         assert_eq!(error.code(), "INVALID_ARGS", "{arguments:?}");
+        assert_eq!(
+            policy_for(&command),
+            PermissionNeed::Accessibility,
+            "{arguments:?}"
+        );
     }
 }
 
@@ -290,6 +295,23 @@ fn a_mixed_up_wait_is_invalid_args_even_when_permission_is_denied() {
 fn a_mixed_up_wait_is_refused_before_the_permission_report_is_read() {
     let command = cli_wait(&["--count", "2"]);
     let error = admit(&command, || panic!("the report must not be read")).unwrap_err();
+    assert_eq!(error.code(), "INVALID_ARGS");
+}
+
+#[test]
+fn a_bad_batch_entry_is_refused_before_the_permission_report_is_read() {
+    let command = Commands::Batch(crate::cli_args::batch::BatchArgs {
+        commands_json: concat!(
+            r#"[{"command":"wait","args":{"ms":50,"app":"X"}},"#,
+            r#"{"command":"snapshot","args":{}}]"#
+        )
+        .into(),
+        stop_on_error: false,
+        timeout_ms: 1,
+    });
+
+    let error = admit(&command, || panic!("the report must not be read")).unwrap_err();
+
     assert_eq!(error.code(), "INVALID_ARGS");
 }
 

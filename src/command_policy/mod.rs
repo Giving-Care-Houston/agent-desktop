@@ -31,7 +31,9 @@ pub(crate) fn policy_for(cmd: &Commands) -> PermissionNeed {
         | Commands::ListSurfaces(_)
         | Commands::ListNotifications(_) => Accessibility,
 
-        Commands::Wait(args) if args.mode.ms.is_some() => None,
+        Commands::Wait(args) if args.to_core().is_ok_and(|core| !core.needs_accessibility()) => {
+            None
+        }
         Commands::Wait(_) => Accessibility,
 
         Commands::Screenshot(a) if a.scope.app.is_some() || a.scope.window_id.is_some() => {
@@ -209,6 +211,7 @@ pub(crate) fn validate_args(cmd: &Commands) -> Result<(), AppError> {
             }
         }
         Commands::Wait(args) => args.to_core()?.validate_mode()?,
+        Commands::Batch(args) => crate::batch::validate_entries(&args.commands_json)?,
         Commands::DismissNotification(args)
             if args.expected_app.as_deref().is_none_or(str::is_empty)
                 && args.expected_title.as_deref().is_none_or(str::is_empty) =>
@@ -258,7 +261,6 @@ pub(crate) fn validate_args(cmd: &Commands) -> Result<(), AppError> {
         | Commands::Status
         | Commands::Permissions(_)
         | Commands::Version
-        | Commands::Batch(_)
         | Commands::Skills(_)
         | Commands::Session(_)
         | Commands::CursorOverlay(_)

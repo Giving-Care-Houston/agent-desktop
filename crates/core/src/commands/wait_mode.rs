@@ -106,6 +106,11 @@ impl WaitArgs {
     pub fn validate_mode(&self) -> Result<(), AppError> {
         WaitMode::from_args(self.clone()).map(|_| ())
     }
+
+    /// Whether this wait reads the accessibility tree or platform state.
+    pub fn needs_accessibility(&self) -> bool {
+        !matches!(WaitMode::from_args(self.clone()), Ok(WaitMode::Sleep(_)))
+    }
 }
 
 fn element_mode(args: WaitArgs) -> Result<WaitMode, AppError> {

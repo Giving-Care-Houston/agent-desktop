@@ -193,7 +193,8 @@ ABI. A bare `@eN` ref returns
   wait (`--event`, `--window-id`) is not exposed. Zero-initialize `AdWaitArgs` and
   validate the struct size against `AD_WAIT_ARGS_SIZE` / `ad_wait_args_size()`
   before calling. The output is a `{version, ok, command, data}` envelope freed with
-  `ad_free_string`. `ad_wait` blocks the calling thread up to `scope.timeout_ms` ms. A
+  `ad_free_string`. `ad_wait` blocks the calling thread up to `scope.timeout_ms` ms;
+  `scope.timeout_ms` is ignored for `mode.pause`, which ends after its duration. A
   concurrent `ad_adapter_destroy` does not invalidate an in-flight wait.
 
 - **Text input privacy.** On macOS, focus-fallback or headed text insertion may
