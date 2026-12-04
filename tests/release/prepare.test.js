@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { execFileSync, spawnSync } = require('node:child_process');
-const { mkdirSync, mkdtempSync, readFileSync, writeFileSync } = require('node:fs');
+const { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join, resolve } = require('node:path');
 const { test } = require('node:test');
@@ -12,6 +12,10 @@ function fixture() {
   writeFileSync(join(root, 'npm/package.json'), '{"version":"0.9.0"}');
   writeFileSync(join(root, 'Cargo.toml'), '[workspace.package]\nversion = "0.10.2"\n');
   writeFileSync(join(root, 'scripts/check-release-consistency.sh'), 'exit 0\n');
+  mkdirSync(join(root, '.github/workflows'), { recursive: true });
+  for (const workflow of ['ci.yml', 'supply-chain.yml']) {
+    writeFileSync(join(root, '.github/workflows', workflow), '');
+  }
   writeFileSync(join(root, 'tools/npm'), '#!/bin/sh\nprintf "%s\\n" "$TEST_NPM_VERSION"\n', { mode: 0o755 });
   writeFileSync(join(root, 'tools/gh'), `#!/bin/sh
 if [ "$1" = release ]; then exit "$TEST_GITHUB_STATUS"; fi
@@ -76,8 +80,8 @@ for (const scenario of [
     const checks = calls.filter((call) => call.includes('/actions/workflows/'));
     const tagCalls = calls.filter((call) => call.includes('/git/refs'));
     if (scenario.githubRelease === 'true') {
-      assert.equal(checks.length, scenario.initial ? 6 : 3);
-      for (const workflow of ['ci.yml', 'codeql.yml', 'supply-chain.yml']) {
+      assert.equal(checks.length, scenario.initial ? 4 : 2);
+      for (const workflow of ['ci.yml', 'supply-chain.yml']) {
         assert.ok(checks.some((call) => call.includes(`/workflows/${workflow}/runs`)));
       }
       for (const call of checks) {
@@ -95,13 +99,44 @@ for (const scenario of [
   });
 }
 
+test('waits only on workflows that exist in the repository', () => {
+  const script = readFileSync(resolve(__dirname, '../../scripts/wait-release-checks.sh'), 'utf8');
+  const list = script.match(/WORKFLOWS=\(([^)]+)\)/)?.[1].trim().split(/\s+/);
+  assert.ok(list?.length, 'wait-release-checks.sh must name its workflows');
+  for (const workflow of list) {
+    assert.ok(
+      existsSync(resolve(__dirname, '../../.github/workflows', workflow)),
+      `${workflow} must exist in .github/workflows`,
+    );
+  }
+});
+
+test('a removed workflow fails preparation instead of waiting', { skip: process.platform === 'win32' }, () => {
+  const { root } = fixture();
+  rmSync(join(root, '.github/workflows/supply-chain.yml'));
+  const output = join(root, 'output');
+  const log = join(root, 'gh.log');
+  writeFileSync(output, '');
+  writeFileSync(log, '');
+  const result = spawnSync('bash', [resolve(__dirname, '../../scripts/prepare-release.sh')], {
+    cwd: root, encoding: 'utf8',
+    env: { ...process.env, PATH: `${join(root, 'tools')}:${process.env.PATH}`,
+      GH_REPO: 'fixture/agent-desktop', GITHUB_OUTPUT: output,
+      TEST_NPM_VERSION: '0.10.1', TEST_GITHUB_STATUS: '1', TEST_GH_LOG: log,
+      TEST_INITIAL_STATE: 'missing' },
+  });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /supply-chain\.yml is not in \.github\/workflows/);
+  assert.equal(readFileSync(output, 'utf8'), '');
+  assert.doesNotMatch(readFileSync(log, 'utf8'), /\/git\/refs/);
+});
+
 test('unsuccessful checks and API errors prevent tag creation and release outputs', { skip: process.platform === 'win32' }, () => {
   for (const [workflow, state] of [
     ['ci.yml', 'completed failure'],
-    ['codeql.yml', 'completed cancelled'],
     ['supply-chain.yml', 'completed skipped'],
     ['ci.yml', 'completed neutral'],
-    ['codeql.yml', 'api-error'],
+    ['supply-chain.yml', 'api-error'],
   ]) {
     const { root } = fixture();
     const output = join(root, 'output');
