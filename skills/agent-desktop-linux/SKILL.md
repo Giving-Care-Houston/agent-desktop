@@ -72,7 +72,7 @@ use a private session and runtime directory for isolated work.
   Xwayland client, but native Wayland windows lack that route.
 - Authorized physical `type` sends a newline as `Return` on X11 too and refuses a tab and other control characters.
   On Wayland it sends a newline as `Return` and a tab as `Tab`, which can submit a form or move focus instead of inserting literal text.
-- Wayland per-window screenshots are unsupported; display capture uses a portal that can ask for consent.
+- Wayland per-window screenshots are unsupported; display capture uses a portal that can ask for consent. `list-displays` reads Mutter's DisplayConfig, then the compositor's `wl_output` and `xdg_output`; a compositor that answers neither is `PLATFORM_NOT_SUPPORTED`.
   Ask the user before a visible consent flow, and do not retry a pending request in a loop.
   GNOME draws monitors of different scales at the largest scale, so a `--screen` capture of a lower-scale monitor reports that larger scale in `scale_factor`. An image whose size fits no layout is `PLATFORM_NOT_SUPPORTED` with `details.reason: "display_mapping"`. A monitor turned by 90° or 270° reports the turned size, and a transform beyond the eight Wayland defines is `PLATFORM_NOT_SUPPORTED` with `details.reason: "monitor_transform"`.
 - X11 capture depends on compositing: a covered noncomposited window may have no readable pixels, and a

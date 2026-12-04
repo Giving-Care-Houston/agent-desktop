@@ -12,8 +12,8 @@ fn wayland_missing() -> AdapterError {
         "Displays cannot be listed on this Wayland session",
     )
     .with_suggestion(
-        "Run under GNOME, whose compositor answers the Mutter DisplayConfig \
-         interface; no other Wayland display source is measured",
+        "Run under a compositor that answers the Mutter DisplayConfig interface, \
+         or the wl_output and xdg_output protocols",
     )
 }
 
