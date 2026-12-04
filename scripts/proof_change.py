@@ -317,6 +317,31 @@ def changed_files(base, head):
     return [line for line in output.splitlines() if line]
 
 
+def base_has_gate(base):
+    result = subprocess.run(
+        ["git", "cat-file", "-e", f"{base}:scripts/proof_change.py"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    return result.returncode == 0
+
+
+def harness_changed(files):
+    prefixes = (
+        "tests/e2e/",
+        "tests/e2e-linux/",
+        "tests/e2e-windows/",
+        "tests/fixture-app/",
+        "tests/fixture-app-windows/",
+        "tests/real-apps/",
+        "proofs/",
+        "scripts/proof_change.py",
+        ".github/workflows/proof-",
+    )
+    return [path for path in files if path.startswith(prefixes)]
+
+
 def mapped_legs(legs, files, platform_name=None):
     required = []
     for leg in legs:
@@ -344,8 +369,14 @@ def check_command(args):
     if not required:
         print("no mapped proof required")
         return 0
-    proof_dir = Path(args.proof_dir).resolve()
     errors = []
+    changed_harness = harness_changed(files)
+    if args.trusted and changed_harness and base_has_gate(args.base):
+        errors.append(
+            "trusted proof cannot cover a mapped change that also edits the harness, fixture, oracle or gate: "
+            + ", ".join(changed_harness)
+        )
+    proof_dir = Path(args.proof_dir).resolve()
     for leg in required:
         summary_path = proof_dir / leg["id"] / "summary.json"
         if not summary_path.is_file():
@@ -447,6 +478,10 @@ def self_test():
             raise SystemExit("self-test: a fix does not require base failure")
         if expected_for_commit("refactor: move it", leg) != {"base": "same", "head": "same"}:
             raise SystemExit("self-test: a refactor does not require identical passes")
+        if not harness_changed(["tests/e2e/run.sh", "proofs/legs.json"]):
+            raise SystemExit("self-test: a harness path was not recognized")
+        if harness_changed(["crates/core/src/lib.rs"]):
+            raise SystemExit("self-test: a production path was treated as harness")
         saved_manifest = MANIFEST
         run_manifest = proof_dir / "legs.self.json"
         with open(run_manifest, "w", encoding="utf-8") as fh:

@@ -53,6 +53,8 @@ A local proof is feedback for the agent. It is not merge evidence: an agent can 
 
 The runner never trusts a leg's exit status alone as an oracle. It records the harness run and copies the harness's evidence reports. The leg manifest and harness are reviewed code; a new leg or oracle is a review decision.
 
+A trusted proof cannot cover a mapped change that also edits the harness, a fixture, an oracle or the proof gate. Merge that infrastructure change separately, then prove the product change against the new base.
+
 ## The rules a proof enforces
 
 - `fix`: base fails, head passes.
