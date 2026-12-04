@@ -318,11 +318,17 @@ fn a_mixed_up_wait_is_invalid_args_even_when_permission_is_denied() {
 
 #[test]
 fn a_batch_asks_for_a_permission_report_only_when_an_entry_reads_one() {
+    let needs = |json: &str| {
+        requires_permission_report(&Commands::Batch(crate::cli_args::batch::BatchArgs {
+            commands_json: json.into(),
+            stop_on_error: false,
+            timeout_ms: 1,
+        }))
+    };
     let sleeps = r#"[{"command":"wait","args":{"ms":50}},{"command":"wait","args":{"ms":5}}]"#;
     let reads = r#"[{"command":"wait","args":{"ms":50}},{"command":"wait","args":{"text":"hi"}}]"#;
-    let status = r#"[{"command":"status","args":{}}]"#;
-    assert!(!crate::batch::any_entry_needs_permission_report(sleeps));
-    assert!(crate::batch::any_entry_needs_permission_report(reads));
-    assert!(crate::batch::any_entry_needs_permission_report(status));
-    assert!(crate::batch::any_entry_needs_permission_report("not json"));
+    assert!(!needs(sleeps));
+    assert!(needs(reads));
+    assert!(needs(r#"[{"command":"status","args":{}}]"#));
+    assert!(needs("not json"));
 }
