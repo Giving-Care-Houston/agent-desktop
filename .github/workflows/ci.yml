@@ -42,6 +42,7 @@ jobs:
           PYTHONPYCACHEPREFIX=/tmp/agent-desktop-pycache python3 -m unittest discover -s tests/real-apps -p '*_test.py'
           PYTHONPYCACHEPREFIX=/tmp/agent-desktop-pycache python3 scripts/perf_ab_probe_test.py
           python3 -I -B scripts/test-linux-live-gate.py
+          python3 scripts/proof_change.py self-test
       - name: Validate GitHub Actions workflows
         env:
           ACTIONLINT_VERSION: 1.7.11
