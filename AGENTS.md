@@ -105,6 +105,7 @@ src/             agent-desktop binary: cli/, cli_args/, dispatch/, batch/, comma
                  diagnostic/, visual_debug/, mcp/
 skills/          agent skills, compiled into the binary
 tests/           golden fixtures, E2E harness per OS, FFI smoke tests
+proofs/          change-proof legs, runner contract, and per-change evidence
 probes/          raw platform measurements; FINDINGS.md rows are citable evidence
 apps/docs/       Geistdocs site served at agent-browser.dev/desktop as a Vercel Microfrontends child app
 ```
@@ -272,6 +273,25 @@ Every command prints one envelope. `docs/json-output.md` holds the full contract
   covers every ref action in headless and `--headed` mode.
 - CI runs fmt, the MSRV build, the core cross-compile checks, clippy and tests per OS, the core isolation check, a
   15 MB binary size check and the FFI header and panic guards.
+
+**Change proofs.** `proofs/legs.json` maps source paths to real-app legs. A change in a mapped path carries the proof
+for its platform: `fix` has a failing base run and a passing head run, `feat` has a failing or refused base run and a
+passing head run, and `refactor` has both runs passing. The runner executes the leg in detached base and head
+worktrees and copies the harness's independent evidence.
+
+```bash
+python3 scripts/proof_change.py required --platform linux --base origin/main --head HEAD
+python3 scripts/proof_change.py run --leg linux.native.full --base origin/main --head HEAD \
+  --base-expect fail --head-expect pass
+python3 scripts/proof_change.py check --platform linux --base origin/main --head HEAD
+```
+
+`check` derives the expectation from the head commit: `fix:` and `feat:` require base failure and head success,
+`refactor:` and `perf:` require both runs to pass.
+
+A local proof is feedback. Merge evidence is the trusted run from `proof-linux.yml` or `proof-macos.yml`, checked in
+the same job with `--trusted`. The map is a ratchet: a path with no leg is not covered yet, and a new leg or oracle is
+a review decision. Add a narrower leg when a harness grows a selector; do not add a second harness.
 
 ## Command surface
 

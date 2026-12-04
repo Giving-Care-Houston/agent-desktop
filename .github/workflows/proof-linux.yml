@@ -1,0 +1,70 @@
+name: proof-linux
+
+on:
+  pull_request:
+    paths:
+      - 'crates/core/src/actions/**'
+      - 'crates/core/src/actionability/**'
+      - 'crates/core/src/ref_action/**'
+      - 'crates/core/src/commands/clipboard_set.rs'
+      - 'crates/core/src/commands/clipboard_clear.rs'
+      - 'crates/linux/src/input/clipboard/**'
+      - 'src/dispatch/clipboard.rs'
+      - 'proofs/**'
+      - 'scripts/proof_change.py'
+      - '.github/workflows/proof-linux.yml'
+
+concurrency:
+  group: proof-linux-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  proof:
+    name: Linux change proof
+    runs-on: ${{ vars.LINUX_E2E_RUNNER }}
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    env:
+      AGENT_DESKTOP_PROOF_TRUSTED: "1"
+      PROOF_SUBJECT: ${{ github.event.pull_request.title }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Fetch the base branch
+        run: git fetch --no-tags origin "${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}"
+      - name: Stage the base checker
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="origin/${{ github.base_ref }}"
+          if git cat-file -e "$base:scripts/proof_change.py" 2>/dev/null &&
+             git cat-file -e "$base:proofs/legs.json" 2>/dev/null; then
+            git show "$base:scripts/proof_change.py" > "$RUNNER_TEMP/proof_change.base.py"
+            git show "$base:proofs/legs.json" > "$RUNNER_TEMP/legs.base.json"
+          else
+            cp scripts/proof_change.py "$RUNNER_TEMP/proof_change.base.py"
+            cp proofs/legs.json "$RUNNER_TEMP/legs.base.json"
+          fi
+          echo "PROOF_SCRIPT=$RUNNER_TEMP/proof_change.base.py" >> "$GITHUB_ENV"
+          echo "PROOF_MANIFEST=$RUNNER_TEMP/legs.base.json" >> "$GITHUB_ENV"
+      - name: Run every mapped Linux proof
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="origin/${{ github.base_ref }}"
+          head="${{ github.sha }}"
+          export AGENT_DESKTOP_PROOF_REPO="$GITHUB_WORKSPACE"
+          export AGENT_DESKTOP_PROOF_MANIFEST="$PROOF_MANIFEST"
+          legs="$(python3 "$PROOF_SCRIPT" required --platform linux --base "$base" --head "$head")"
+          if [ -z "$legs" ]; then
+            echo "no Linux proof required"
+            exit 0
+          fi
+          while IFS= read -r leg; do
+            python3 "$PROOF_SCRIPT" run --leg "$leg" --base "$base" --head "$head" --trusted
+          done <<< "$legs"
+          python3 "$PROOF_SCRIPT" check --platform linux --base "$base" --head "$head" --trusted --subject "$PROOF_SUBJECT"

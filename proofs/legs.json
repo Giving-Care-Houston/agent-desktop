@@ -1,0 +1,122 @@
+{
+  "schema": 1,
+  "legs": [
+    {
+      "id": "linux.ref_actions.scroll_headless_refusal",
+      "requirement": "A headless ref scroll on Settings is refused without changing the visible rows.",
+      "platform": "linux",
+      "command": [
+        "bash",
+        "tests/e2e-linux/run.sh",
+        "--tier",
+        "x11-openbox",
+        "--leg",
+        "ref_actions.scroll_headless_refusal"
+      ],
+      "timeout_s": 1800,
+      "expect": {
+        "base": "same",
+        "head": "same"
+      },
+      "maps": [
+        "crates/core/src/actionability/**",
+        "crates/core/src/ref_action/**"
+      ],
+      "report_glob": "**/*.json"
+    },
+    {
+      "id": "linux.native.full",
+      "requirement": "The Linux native suite observes every effect through AT-SPI, X11 and the app log.",
+      "platform": "linux",
+      "command": [
+        "bash",
+        "tests/e2e-linux/run.sh",
+        "--tier",
+        "x11-openbox"
+      ],
+      "timeout_s": 3600,
+      "expect": {
+        "base": "same",
+        "head": "same"
+      },
+      "maps": [
+        "crates/core/src/actions/**"
+      ],
+      "report_glob": "**/*.json"
+    },
+    {
+      "id": "linux.clipboard.text_roundtrip",
+      "requirement": "Clipboard text round trips against an independent X11 clipboard owner and reader.",
+      "platform": "linux",
+      "command": [
+        "bash",
+        "tests/e2e-linux/run.sh",
+        "--tier",
+        "x11-openbox",
+        "--leg",
+        "clipboard.text_roundtrip"
+      ],
+      "timeout_s": 1800,
+      "expect": {
+        "base": "same",
+        "head": "same"
+      },
+      "maps": [
+        "crates/core/src/commands/clipboard_set.rs",
+        "crates/core/src/commands/clipboard_clear.rs",
+        "crates/linux/src/input/clipboard/**",
+        "src/dispatch/clipboard.rs"
+      ],
+      "report_glob": "**/*.json"
+    },
+    {
+      "id": "macos.native.full",
+      "requirement": "The macOS native fixture suite observes every effect through an independent accessibility read.",
+      "platform": "macos",
+      "command": [
+        "bash",
+        "tests/e2e/run.sh"
+      ],
+      "env": {
+        "AGENT_DESKTOP_E2E_EXCLUSIVE": "1"
+      },
+      "timeout_s": 2700,
+      "expect": {
+        "base": "same",
+        "head": "same"
+      },
+      "maps": [
+        "crates/core/src/actions/**",
+        "crates/core/src/actionability/**",
+        "crates/core/src/ref_action/**",
+        "crates/macos/src/actions/**",
+        "crates/macos/src/notifications/**",
+        "crates/macos/src/system/key_dispatch.rs"
+      ]
+    },
+    {
+      "id": "windows.native.full",
+      "requirement": "The Windows native fixture suite observes effects through UI Automation and Win32 state.",
+      "platform": "windows",
+      "command": [
+        "pwsh",
+        "-NoProfile",
+        "-File",
+        "tests/e2e-windows/Run-E2E.ps1"
+      ],
+      "timeout_s": 2700,
+      "expect": {
+        "base": "same",
+        "head": "same"
+      },
+      "maps": [
+        "crates/core/src/actions/**",
+        "crates/core/src/actionability/**",
+        "crates/core/src/ref_action/**",
+        "crates/windows/src/actions/**",
+        "crates/windows/src/tree/**"
+      ],
+      "report_glob": "**/*.json"
+    }
+  ]
+}

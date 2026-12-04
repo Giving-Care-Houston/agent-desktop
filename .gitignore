@@ -27,6 +27,9 @@ dist/
 npm/bin/agent-desktop-*
 node_modules/
 
+# Change proofs
+/proof/
+
 # Coverage
 *.profraw
 *.profdata
