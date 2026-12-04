@@ -22,6 +22,10 @@ if [ "$1" = release ]; then exit "$TEST_GITHUB_STATUS"; fi
 printf "%s\\n" "$*" >> "$TEST_GH_LOG"
 case "$*" in
   *actions/workflows/*)
+    if [ "\${TEST_FAIL_ONCE:-}" = 1 ] && [ ! -f "\$TEST_GH_LOG.failed" ]; then
+      touch "\$TEST_GH_LOG.failed"
+      exit 1
+    fi
     case "$*" in
       *"/\${TEST_CHECK_WORKFLOW:-ci.yml}/"*) ;;
       *) printf "%s\\n" "completed success"; exit 0 ;;
@@ -129,6 +133,58 @@ test('a removed workflow fails preparation instead of waiting', { skip: process.
   assert.match(result.stderr, /supply-chain\.yml is not in \.github\/workflows/);
   assert.equal(readFileSync(output, 'utf8'), '');
   assert.doesNotMatch(readFileSync(log, 'utf8'), /\/git\/refs/);
+});
+
+test('retries a transient check API error before creating the tag', { skip: process.platform === 'win32' }, () => {
+  const { root, git } = fixture();
+  const source = git('rev-parse', 'HEAD');
+  const output = join(root, 'output');
+  const log = join(root, 'gh.log');
+  writeFileSync(output, '');
+  writeFileSync(log, '');
+  const result = spawnSync('bash', [resolve(__dirname, '../../scripts/prepare-release.sh')], {
+    cwd: root, encoding: 'utf8',
+    env: { ...process.env, PATH: `${join(root, 'tools')}:${process.env.PATH}`,
+      GH_REPO: 'fixture/agent-desktop', GITHUB_OUTPUT: output,
+      TEST_NPM_VERSION: '0.10.1', TEST_GITHUB_STATUS: '1', TEST_GH_LOG: log,
+      TEST_FAIL_ONCE: '1' },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const values = Object.fromEntries(readFileSync(output, 'utf8').trim().split('\n').map((line) => line.split('=')));
+  assert.equal(values.should_release, 'true');
+  assert.equal(values.source_sha, source);
+  const calls = readFileSync(log, 'utf8').trim().split('\n').filter(Boolean);
+  assert.equal(calls.filter((call) => call.includes('/actions/workflows/')).length, 3);
+  assert.equal(calls.filter((call) => call.includes('/git/refs')).length, 1);
+});
+
+test('a cancelled run names the commit to rerun', { skip: process.platform === 'win32' }, () => {
+  const { root } = fixture();
+  const output = join(root, 'output');
+  const log = join(root, 'gh.log');
+  writeFileSync(output, '');
+  writeFileSync(log, '');
+  const result = spawnSync('bash', [resolve(__dirname, '../../scripts/prepare-release.sh')], {
+    cwd: root, encoding: 'utf8',
+    env: { ...process.env, PATH: `${join(root, 'tools')}:${process.env.PATH}`,
+      GH_REPO: 'fixture/agent-desktop', GITHUB_OUTPUT: output,
+      TEST_NPM_VERSION: '0.10.1', TEST_GITHUB_STATUS: '1', TEST_GH_LOG: log,
+      TEST_CHECK_WORKFLOW: 'ci.yml', TEST_CHECK_STATE: 'completed cancelled' },
+  });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /was cancelled/);
+  assert.match(result.stderr, /Rerun it for that commit/);
+  assert.equal(readFileSync(output, 'utf8'), '');
+});
+
+test('main runs are not cancelled by later pushes', () => {
+  for (const workflow of ['ci.yml', 'supply-chain.yml']) {
+    const text = readFileSync(resolve(__dirname, '../../.github/workflows', workflow), 'utf8');
+    assert.ok(
+      text.includes("cancel-in-progress: ${{ github.event_name == 'pull_request' }}"),
+      `${workflow} must not cancel main runs`,
+    );
+  }
 });
 
 test('unsuccessful checks and API errors prevent tag creation and release outputs', { skip: process.platform === 'win32' }, () => {

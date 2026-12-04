@@ -8,10 +8,11 @@ After it merges to `main`, changes to `Cargo.toml` trigger the existing Release 
 An unchanged published version skips publication. Manual dispatch remains available for retries.
 
 Before creating a tag or building release artifacts, the workflow waits up to 60 minutes for CI and
-Supply Chain push runs on `main` to succeed for the exact release source commit. A failed or cancelled
-run blocks the release. Missing or unfinished checks block it until they pass or the wait times out.
-A workflow named in the wait script that no longer exists in `.github/workflows` fails preparation at once
-instead of waiting.
+Supply Chain push runs on `main` to succeed for the exact release source commit. Main runs no longer cancel
+each other, so a later merge cannot cancel the run being awaited. A failed run blocks the release. A cancelled
+run fails at once and names the commit to rerun. A transient GitHub API error is retried three times before it
+blocks the release, and missing or unfinished checks wait until they pass or the wait times out. A workflow
+named in the wait script that no longer exists in `.github/workflows` fails preparation at once instead of waiting.
 Retries of an existing tag check that tag's commit, even when `main` has advanced. Rerun failed checks
 for that commit before retrying Release.
 

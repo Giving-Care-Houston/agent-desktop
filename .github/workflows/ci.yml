@@ -9,7 +9,7 @@ on:
 # Cancel in-progress runs for the same ref so stale PR builds don't burn minutes.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Deny all permissions at workflow level; each job declares only what it needs.
 permissions: {}
