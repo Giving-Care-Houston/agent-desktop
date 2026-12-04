@@ -156,6 +156,9 @@ jobs:
       - name: Enforce architecture boundaries
         run: scripts/check-architecture.sh
 
+      - name: Enforce policy lane separation
+        run: scripts/check-policy-separation.sh
+
       - name: Enforce no delivery-plan references in source
         run: scripts/check-no-phase-references.sh
 

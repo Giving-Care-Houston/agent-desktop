@@ -46,8 +46,8 @@ bash scripts/perf-baseline-compare.sh                          # macOS perf A/B 
 of your real `~/.agent-desktop`. The pre-commit hook uses it.
 
 Enable the hook once per clone with `git config core.hooksPath .githooks`. For staged Rust or TOML changes it runs the
-source-rule scripts (`check-rust-file-size.sh`, `check-no-phase-references.sh`, `check-no-app-names.sh`, `check-stale-ref-constructor-misuse.sh`),
-fmt, clippy and library tests over the host set. FFI changes add the C ABI passthrough test and the cbindgen header
+source-rule scripts (`check-rust-file-size.sh`, `check-no-phase-references.sh`, `check-no-app-names.sh`,
+`check-policy-separation.sh`, `check-stale-ref-constructor-misuse.sh`), fmt, clippy and library tests over the host set. FFI changes add the C ABI passthrough test and the cbindgen header
 check. Bypass it only in an emergency: `git commit --no-verify` or `SKIP_PRECOMMIT=1 git commit ...`.
 
 ## Where the truth lives
@@ -162,11 +162,18 @@ from the MCP tool list with no MCP change. `mcp` itself is attached to the root 
 
 **Grounding rule.** `scripts/check-architecture.sh` (rules in `scripts/check_architecture.py`) runs in the pre-commit
 hook and in CI next to the source rules. Before it scans, it plants a violation of every rule, so a rule that stops
-detecting fails the gate. It fails when core depends on a platform or OS crate, a platform crate reaches another,
-core gains OS-conditional code outside its allow-list, a crate's top-level layout drifts, a capability is implemented
-in the wrong layer, core domains reach `commands/`, or a test file is not declared beside its code. Its lists (core
+detecting fails the gate. It fails when core depends on a platform or OS crate, a platform crate reaches another, core
+gains OS-conditional code outside its allow-list, a crate's top-level layout drifts, a capability is implemented in the
+wrong layer, core domains reach `commands/`, or a test file is not declared beside its code. Its lists (core
 dependencies, core domains, binary folders, OS allow-list) change only in review. The CI `cargo tree` isolation steps
 remain the transitive check.
+
+`scripts/check-policy-separation.sh` (rules in `scripts/check_policy_separation.py`) adds the policy-lane rule: every
+macOS input-synthesis function is classified as headed, background, branch, chain or exempt. A headed function carries
+a headed gate and calls no background helper, a background function is PID-targeted and carries no focus token, and a
+physical chain rung declares the effect it can take. It plants one violation per rule before scanning. Its
+`--strict-headless` mode also fails every background synthesis lane; that is the switch for the strict rule that
+headless commands never synthesize CoreGraphics input.
 
 ## Coding standards
 
