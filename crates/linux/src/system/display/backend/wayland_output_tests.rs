@@ -1,5 +1,6 @@
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -26,6 +27,48 @@ struct Binding {
 
 fn deadline(millis: u64) -> Deadline {
     Deadline::after(millis).expect("a deadline builds")
+}
+
+fn scratch_socket(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("ad-wayland-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("a scratch directory");
+    dir.join("wayland-0")
+}
+
+#[test]
+fn a_missing_wayland_socket_is_no_answer() {
+    let path = scratch_socket("missing");
+    let connected =
+        connect_bounded(&path, deadline(500)).expect("a missing socket is not an error");
+    assert!(connected.is_none());
+    std::fs::remove_dir_all(path.parent().expect("a scratch directory")).unwrap();
+}
+
+#[test]
+fn a_path_that_names_no_socket_is_no_answer() {
+    let path = scratch_socket("regular");
+    std::fs::write(&path, b"").expect("a regular file");
+    let connected =
+        connect_bounded(&path, deadline(500)).expect("a refused connect is not an error");
+    assert!(connected.is_none());
+    std::fs::remove_dir_all(path.parent().expect("a scratch directory")).unwrap();
+}
+
+#[test]
+fn a_listening_compositor_connects_within_the_deadline() {
+    let path = scratch_socket("listening");
+    let listener = std::os::unix::net::UnixListener::bind(&path).expect("a listening socket");
+    let mut client = connect_bounded(&path, deadline(500))
+        .expect("a bound socket connects")
+        .expect("a bound socket answers");
+    let (mut server, _) = listener.accept().expect("the client connects");
+    client.write_all(b"ping").expect("a writable stream");
+    let mut got = [0u8; 4];
+    server.read_exact(&mut got).expect("a readable stream");
+    assert_eq!(&got, b"ping");
+    drop(client);
+    drop(listener);
+    std::fs::remove_dir_all(path.parent().expect("a scratch directory")).unwrap();
 }
 
 fn word(bytes: &[u8], at: usize) -> u32 {

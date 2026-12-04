@@ -43,27 +43,36 @@ fn fnv64(parts: &[&[u8]]) -> u64 {
         })
 }
 
-/// The runtime directory of this user's session: the one `named` names, or
-/// else the login manager's `<login_root>/<uid>` when this user owns it. A
-/// process started without `XDG_RUNTIME_DIR`, such as one run from cron or
-/// ssh, so reaches the same renderer as the session that has it set.
+/// Whether `dir` is a directory this user owns that no other user can enter,
+/// which is what a runtime directory the renderer trusts has to be.
+fn private_directory(dir: &Path, uid: u32) -> bool {
+    fs::metadata(dir).is_ok_and(|metadata| {
+        metadata.is_dir() && metadata.uid() == uid && metadata.mode() & 0o077 == 0
+    })
+}
+
+/// The runtime directory of this user's session: the one `named` names when
+/// this user owns it and no other user can enter it, or else the login
+/// manager's `<login_root>/<uid>` when this user owns that one. A process
+/// started without `XDG_RUNTIME_DIR`, such as one run from cron or ssh, so
+/// reaches the same renderer as the session that has it set.
 pub(crate) fn runtime_directory(
     named: Option<OsString>,
     login_root: &Path,
     uid: u32,
 ) -> Option<PathBuf> {
-    let named = named.map(PathBuf::from).filter(|dir| dir.is_absolute());
+    let named = named
+        .map(PathBuf::from)
+        .filter(|dir| dir.is_absolute() && private_directory(dir, uid));
     named.or_else(|| {
         let login = login_root.join(uid.to_string());
-        let owned =
-            fs::metadata(&login).is_ok_and(|metadata| metadata.is_dir() && metadata.uid() == uid);
-        owned.then_some(login)
+        private_directory(&login, uid).then_some(login)
     })
 }
 
 /// The display without its screen number and without a `unix` host, so
 /// `:0`, `:0.0` and `unix:0.0` name one renderer.
-pub(crate) fn canonical_display(display: &str) -> String {
+pub(crate) fn endpoint_display_key(display: &str) -> String {
     let (host, rest) = display.split_once(':').unwrap_or(("", display));
     let host = if host == "unix" { "" } else { host };
     let number = rest.split_once('.').map_or(rest, |(number, _)| number);
@@ -94,7 +103,7 @@ impl Endpoint {
             Some(runtime) => runtime.join("agent-desktop"),
             None => state_root.join("cursor"),
         };
-        let display = canonical_display(display);
+        let display = endpoint_display_key(display);
         let name = format!(
             "cursor-{:016x}",
             fnv64(&[
@@ -233,10 +242,53 @@ pub(crate) fn trusts(
     peer_uid == own_uid && peer_executable.is_some() && peer_executable == own_executable
 }
 
+fn file_id(metadata: &fs::Metadata) -> (u64, u64) {
+    (metadata.dev(), metadata.ino())
+}
+
 fn executable(process: &str) -> Option<(u64, u64)> {
     fs::metadata(format!("/proc/{process}/exe"))
         .ok()
-        .map(|metadata| (metadata.dev(), metadata.ino()))
+        .map(|metadata| file_id(&metadata))
+}
+
+/// Whether the executable a process started from is no longer the file it
+/// started from: the kernel marks a replaced image with `" (deleted)"`, and a
+/// file that still exists under the same path answers another device and
+/// inode. A path that no longer resolves is a replacement too.
+pub(crate) fn binary_replaced(
+    exe_path: Option<&Path>,
+    startup_id: Option<(u64, u64)>,
+    current_path_id: Option<(u64, u64)>,
+) -> bool {
+    let deleted = exe_path.is_some_and(|path| path.to_string_lossy().ends_with(" (deleted)"));
+    deleted || (startup_id.is_some() && current_path_id != startup_id)
+}
+
+/// Whether this process's own executable was replaced or removed on disk,
+/// measured against the identity it had when the renderer started. A package
+/// upgrade renames a new file into place, so the running image keeps its own
+/// inode while the path answers a different one.
+pub(crate) fn own_executable_replaced(
+    exe_path: Option<&Path>,
+    startup_id: Option<(u64, u64)>,
+) -> bool {
+    let current = exe_path
+        .and_then(|path| fs::metadata(path).ok())
+        .map(|metadata| file_id(&metadata));
+    let link = fs::read_link("/proc/self/exe").ok();
+    binary_replaced(exe_path, startup_id, current)
+        || binary_replaced(link.as_deref(), startup_id, current)
+}
+
+/// This process's own executable path and the file identity of the image it
+/// runs, recorded when the renderer starts so a later upgrade is measurable.
+/// The identity is the image itself, which stays readable after the path is
+/// replaced.
+pub(crate) fn own_executable() -> Option<(PathBuf, (u64, u64))> {
+    let path = fs::read_link("/proc/self/exe").ok()?;
+    let metadata = fs::metadata("/proc/self/exe").ok()?;
+    Some((path, file_id(&metadata)))
 }
 
 /// The credentials the kernel recorded for the peer of `stream`, as

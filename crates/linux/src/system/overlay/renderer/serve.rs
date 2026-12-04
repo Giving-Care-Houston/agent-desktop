@@ -1,17 +1,22 @@
 //! The renderer's loop. It accepts one control per connection, plays it on
 //! the stage and answers once the server has the result on screen. Between
 //! controls it sleeps until the next session check, the idle limit or the
-//! display going away.
+//! display going away. A peer running the binary that replaced this one is
+//! refused and retires this renderer, so the new binary takes the lock.
 use std::io;
 use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use agent_desktop_core::AdapterError;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use serde_json::{Value, json};
 
-use super::endpoint::{Endpoint, parse_request, peer_is_trusted, read_line, write_line};
-use super::lifecycle::{RendererEffect, RendererEvent, RendererState, step};
+use super::endpoint::{
+    Endpoint, own_executable, own_executable_replaced, parse_request, peer_is_trusted, read_line,
+    write_line,
+};
+use super::lifecycle::{ServeEffect, ServeEvent, ServeState, step};
 use super::stage::Stage;
 use super::watch::{SessionWatch, classify, read_manifest};
 use crate::system::overlay::cursor_overlay::error;
@@ -32,27 +37,50 @@ pub(crate) fn reply(outcome: Result<(), String>) -> Value {
     }
 }
 
-pub(crate) struct Server {
-    stage: Stage,
-    listener: UnixListener,
-    endpoint: Endpoint,
-    state: RendererState,
-    watch: SessionWatch,
+/// The answer to a peer of the binary that replaced this renderer: still
+/// refused, and told that the renderer is retiring so the caller respawns.
+fn retired_reply() -> Value {
+    json!({"ok": false, "message": REFUSED_PEER, "retired": true})
+}
+
+/// The two instants the serving loop measures from: when it last read the
+/// sessions and since when it has drawn nothing.
+#[derive(Debug, Clone, Copy)]
+struct Timers {
     watched_at: Instant,
     idle_since: Instant,
 }
 
+impl Timers {
+    fn started() -> Self {
+        let now = Instant::now();
+        Self {
+            watched_at: now,
+            idle_since: now,
+        }
+    }
+}
+
+pub(crate) struct Server {
+    stage: Stage,
+    listener: UnixListener,
+    endpoint: Endpoint,
+    state: ServeState,
+    watch: SessionWatch,
+    timers: Timers,
+    own_exe: Option<(PathBuf, (u64, u64))>,
+}
+
 impl Server {
     pub(crate) fn new(stage: Stage, listener: UnixListener, endpoint: Endpoint) -> Self {
-        let now = Instant::now();
         Self {
             stage,
             listener,
             endpoint,
-            state: RendererState::Ready,
+            state: ServeState::Ready,
             watch: SessionWatch::default(),
-            watched_at: now,
-            idle_since: now,
+            timers: Timers::started(),
+            own_exe: own_executable(),
         }
     }
 
@@ -61,22 +89,19 @@ impl Server {
     /// releases the lock on a renderer that no longer accepts.
     pub(crate) fn run(mut self) -> Result<(), AdapterError> {
         let served = self.serve();
-        if !self
-            .apply(RendererEvent::Closed)
-            .contains(&RendererEffect::Exit)
-        {
+        if !self.apply(ServeEvent::Closed).contains(&ServeEffect::Exit) {
             return Err(error("The renderer closed without reaching its exit"));
         }
         served
     }
 
-    fn apply(&mut self, event: RendererEvent) -> Vec<RendererEffect> {
+    fn apply(&mut self, event: ServeEvent) -> Vec<ServeEffect> {
         let (next, effects) = step(self.state, event);
         self.state = next;
-        if effects.contains(&RendererEffect::DestroyWindows) {
+        if effects.contains(&ServeEffect::DestroyWindows) {
             let _ = self.stage.remove(None);
         }
-        if effects.contains(&RendererEffect::CloseEndpoint) {
+        if effects.contains(&ServeEffect::CloseEndpoint) {
             let _ = std::fs::remove_file(&self.endpoint.socket);
         }
         effects
@@ -87,37 +112,40 @@ impl Server {
             let now = Instant::now();
             self.watch_sessions(now);
             if self.stage.is_empty() {
-                if now.saturating_duration_since(self.idle_since) >= IDLE_EXIT
+                if now.saturating_duration_since(self.timers.idle_since) >= IDLE_EXIT
                     && self
-                        .apply(RendererEvent::Idle)
-                        .contains(&RendererEffect::CloseEndpoint)
+                        .apply(ServeEvent::Idle)
+                        .contains(&ServeEffect::CloseEndpoint)
                 {
                     return Ok(());
                 }
             } else {
-                self.idle_since = now;
+                self.timers.idle_since = now;
             }
             if self.stage.display_lost() {
-                self.apply(RendererEvent::DisplayLost);
+                self.apply(ServeEvent::DisplayLost);
                 return Err(error("The display closed the renderer's link"));
             }
             let readable = match self.wait(now) {
                 Ok(readable) => readable,
                 Err(fault) => {
-                    self.apply(RendererEvent::DisplayLost);
+                    self.apply(ServeEvent::DisplayLost);
                     return Err(error(fault));
                 }
             };
             if readable {
                 while let Ok((stream, _)) = self.listener.accept() {
-                    let _ = self.accept(&stream);
+                    if self.accept(&stream).unwrap_or(false) {
+                        self.apply(ServeEvent::DisplayLost);
+                        return Ok(());
+                    }
                 }
             }
         }
     }
 
     fn wait(&self, now: Instant) -> io::Result<bool> {
-        let next = self.watched_at + WATCH_EVERY;
+        let next = self.timers.watched_at + WATCH_EVERY;
         let timeout = next.saturating_duration_since(now).min(IDLE_EXIT);
         let mut fds = [
             PollFd::new(&self.listener, PollFlags::IN),
@@ -132,10 +160,10 @@ impl Server {
     }
 
     fn watch_sessions(&mut self, now: Instant) {
-        if now.saturating_duration_since(self.watched_at) < WATCH_EVERY {
+        if now.saturating_duration_since(self.timers.watched_at) < WATCH_EVERY {
             return;
         }
-        self.watched_at = now;
+        self.timers.watched_at = now;
         for session in self.stage.sessions() {
             if self
                 .watch
@@ -150,18 +178,35 @@ impl Server {
 
     fn settle(&mut self) {
         let event = if self.stage.is_empty() {
-            RendererEvent::Cleared
+            ServeEvent::Cleared
         } else {
-            RendererEvent::Drew
+            ServeEvent::Drew
         };
         self.apply(event);
     }
 
-    fn accept(&mut self, stream: &UnixStream) -> io::Result<()> {
+    /// Whether the binary this renderer runs from was replaced on disk, which
+    /// is the one reason to stop serving: the new binary is waiting for the
+    /// lock and every later request is for it.
+    fn executable_replaced(&self) -> bool {
+        let Some((path, id)) = &self.own_exe else {
+            return false;
+        };
+        own_executable_replaced(Some(path.as_path()), Some(*id))
+    }
+
+    /// Answers one connection. `Ok(true)` asks the loop to retire: the peer
+    /// belongs to the binary that replaced this renderer, and it was just
+    /// told to respawn.
+    fn accept(&mut self, stream: &UnixStream) -> io::Result<bool> {
         stream.set_nonblocking(false)?;
         stream.set_write_timeout(Some(CONNECTION_TIMEOUT))?;
         if !peer_is_trusted(stream) {
-            return write_line(stream, &reply(Err(REFUSED_PEER.to_owned())));
+            if self.executable_replaced() {
+                write_line(stream, &retired_reply())?;
+                return Ok(true);
+            }
+            return write_line(stream, &reply(Err(REFUSED_PEER.to_owned()))).map(|()| false);
         }
         let outcome = read_line(stream, CONNECTION_TIMEOUT)
             .map_err(|fault| fault.to_string())
@@ -173,6 +218,6 @@ impl Server {
                     .map_err(|fault| fault.message)
             });
         self.settle();
-        write_line(stream, &reply(outcome))
+        write_line(stream, &reply(outcome)).map(|()| false)
     }
 }

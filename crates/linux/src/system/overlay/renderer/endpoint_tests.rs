@@ -12,6 +12,7 @@ const WITHIN: Duration = Duration::from_millis(300);
 fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("ad-endpoint-{name}-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
     dir
 }
 
@@ -20,6 +21,11 @@ fn the_runtime_directory_falls_back_to_the_login_directory_the_user_owns() {
     let root = scratch("login");
     let uid = rustix::process::getuid().as_raw();
     fs::create_dir_all(root.join(uid.to_string())).unwrap();
+    fs::set_permissions(
+        root.join(uid.to_string()),
+        fs::Permissions::from_mode(0o700),
+    )
+    .unwrap();
     assert_eq!(
         runtime_directory(None, &root, uid),
         Some(root.join(uid.to_string()))
@@ -27,12 +33,40 @@ fn the_runtime_directory_falls_back_to_the_login_directory_the_user_owns() {
     assert_eq!(runtime_directory(None, &root, uid + 1), None);
     assert_eq!(
         runtime_directory(Some("/named".into()), &root, uid),
-        Some(PathBuf::from("/named"))
+        Some(root.join(uid.to_string())),
+        "a named directory that does not exist is not a directory to trust"
     );
     assert_eq!(
         runtime_directory(Some("relative".into()), &root, uid),
         Some(root.join(uid.to_string())),
         "a relative XDG_RUNTIME_DIR is not a directory to trust"
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_named_runtime_directory_must_be_private_to_the_user() {
+    let root = scratch("named");
+    let uid = rustix::process::getuid().as_raw();
+    let login = root.join("login");
+    fs::create_dir_all(login.join(uid.to_string())).unwrap();
+    fs::set_permissions(
+        login.join(uid.to_string()),
+        fs::Permissions::from_mode(0o700),
+    )
+    .unwrap();
+    let wide = root.join("wide");
+    fs::create_dir_all(&wide).unwrap();
+    fs::set_permissions(&wide, fs::Permissions::from_mode(0o777)).unwrap();
+    assert_eq!(
+        runtime_directory(Some(wide.clone().into_os_string()), &login, uid),
+        Some(login.join(uid.to_string())),
+        "an XDG_RUNTIME_DIR other users can write is not a directory to trust"
+    );
+    fs::set_permissions(&wide, fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(
+        runtime_directory(Some(wide.clone().into_os_string()), &login, uid),
+        Some(wide)
     );
     fs::remove_dir_all(root).unwrap();
 }
@@ -267,5 +301,30 @@ fn one_display_named_with_or_without_a_screen_or_unix_host_is_one_endpoint() {
     for other in [":1", "host:0", "host:0.0"] {
         assert_ne!(base, Endpoint::for_display(other, root, None), "{other}");
     }
-    assert_eq!(canonical_display("host:10.0"), "host:10");
+    assert_eq!(endpoint_display_key("host:10.0"), "host:10");
+}
+
+#[test]
+fn an_executable_that_still_answers_its_own_file_was_not_replaced() {
+    let path = Path::new("/usr/lib/agent-desktop");
+    let id = Some((1, 10));
+    assert!(!binary_replaced(Some(path), id, id));
+    assert!(!binary_replaced(Some(path), None, None));
+}
+
+#[test]
+fn a_new_file_at_the_executable_path_is_a_replacement() {
+    let path = Path::new("/usr/lib/agent-desktop");
+    assert!(binary_replaced(Some(path), Some((1, 10)), Some((1, 11))));
+}
+
+#[test]
+fn a_deleted_or_missing_executable_is_a_replacement() {
+    let deleted = Path::new("/usr/lib/agent-desktop (deleted)");
+    assert!(binary_replaced(Some(deleted), Some((1, 10)), Some((1, 10))));
+    assert!(binary_replaced(
+        Some(Path::new("/usr/lib/agent-desktop")),
+        Some((1, 10)),
+        None
+    ));
 }

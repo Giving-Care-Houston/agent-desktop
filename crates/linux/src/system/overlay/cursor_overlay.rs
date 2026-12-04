@@ -1,5 +1,5 @@
-//! The X11 cursor overlay: windows drawn by the renderer process, reached
-//! through the compositor backend.
+//! The X11 cursor overlay: windows drawn by the renderer process of the
+//! display.
 use x11rb::connection::Connection;
 use x11rb::cookie::{Cookie, VoidCookie};
 use x11rb::errors::ConnectionError;
@@ -10,8 +10,6 @@ use x11rb::x11_utils::TryParse;
 
 use agent_desktop_core::{AdapterError, CursorOverlayControl, Deadline, FileLock};
 
-use crate::system::display::backend;
-use crate::system::display::display_server::DisplayServer;
 use crate::system::display::route::Route;
 
 #[path = "cursor_overlay_capture.rs"]
@@ -56,14 +54,13 @@ pub(super) fn connect(display: &str) -> Result<(RustConnection, usize), AdapterE
 pub(crate) fn update(control: &CursorOverlayControl) -> Result<(), AdapterError> {
     control.validate()?;
     let deadline = Deadline::after(4_000)?;
-    let session = match crate::system::display::display_server::require(deadline)? {
-        Route::X11(display) => DisplayServer::X11(display),
-        Route::Wayland => DisplayServer::Wayland,
-    };
-    backend::cursor_overlay(&session, control, deadline)?.ok_or_else(|| {
-        AdapterError::not_supported("cursor overlay on Wayland")
-            .with_details(serde_json::json!({"rendered": false, "cause": "wayland_session"}))
-    })
+    match crate::system::display::display_server::require(deadline)? {
+        Route::X11(display) => {
+            crate::system::overlay::renderer::client::update(&display, control, deadline)
+        }
+        Route::Wayland => Err(AdapterError::not_supported("cursor overlay on Wayland")
+            .with_details(serde_json::json!({"rendered": false, "cause": "wayland_session"}))),
+    }
 }
 
 /// The lock that keeps a capture and an overlay update from overlapping.

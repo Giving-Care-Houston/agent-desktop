@@ -13,10 +13,7 @@ const MIN_CARET_HEIGHT: i32 = 10;
 
 /// The AT-SPI coordinate type a caret is read in: the screen, as an X11
 /// toolkit places characters.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum CoordSpace {
-    Screen = 0,
-}
+pub(crate) const ATSPI_COORD_TYPE_SCREEN: u32 = 0;
 
 fn usable(rect: Option<Extents>) -> Option<Extents> {
     rect.filter(|rect| rect.height > 0 && !is_sentinel(*rect))
@@ -38,12 +35,11 @@ pub(crate) fn caret_from(at: Option<Extents>, before: Option<Extents>) -> Option
     })
 }
 
-/// The insertion point of a text node in `space`. `None` when the node places
-/// none there; a node without the `Text` interface answers `None` too.
+/// The insertion point of a text node on the screen. `None` when the node
+/// places none there; a node without the `Text` interface answers `None` too.
 pub(crate) fn read_caret(
     connection: &zbus::Connection,
     element: &AtspiElement,
-    space: CoordSpace,
     deadline: Deadline,
 ) -> Result<Option<Extents>, AdapterError> {
     let text = BusText {
@@ -56,7 +52,10 @@ pub(crate) fn read_caret(
     };
     let character = |at: i32| -> Result<Option<Extents>, AdapterError> {
         Ok(text
-            .call_text::<(i32, i32, i32, i32)>("GetCharacterExtents", (at, space as u32))?
+            .call_text::<(i32, i32, i32, i32)>(
+                "GetCharacterExtents",
+                (at, ATSPI_COORD_TYPE_SCREEN),
+            )?
             .map(|(x, y, width, height)| Extents {
                 x,
                 y,

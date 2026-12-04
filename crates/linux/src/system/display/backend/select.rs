@@ -1,84 +1,51 @@
-//! Chooses the compositor backend that answers a capability.
+//! Chooses the compositor source that lists a session's displays.
 //!
-//! Property: for every session kind and every set of backends that are
-//! present, the backend chosen for a capability is a pure function of those
-//! inputs. A backend that is absent from the set, or whose `capabilities()`
-//! omits the capability, is never called, and the first backend in the
-//! session's order that answers `Some` wins; an error stops the walk. No
-//! module outside `backend` names a concrete backend.
-use agent_desktop_core::{AdapterError, CursorOverlayControl, Deadline, DisplayInfo};
+//! Property: the sources a session reaches are a pure function of its kind.
+//! Wayland tries Mutter and then `wl_output`: a source that answers `Some`
+//! wins, no later source runs, and an error stops the walk. X11 reads RandR
+//! and takes only Mutter's scales beside it, and an unavailable session
+//! reaches no source at all. No module outside `backend` names a source.
+use agent_desktop_core::{AdapterError, Deadline, DisplayInfo};
 
-use super::mutter::Mutter;
-use super::wayland_output::WaylandOutput;
-use super::x11::X11;
-use super::{BackendId, Capability, CompositorBackend};
+use super::{mutter, wayland_output, x11};
 use crate::system::display::display_server::DisplayServer;
 
-pub(super) fn order(session: &DisplayServer) -> &'static [BackendId] {
-    match session {
-        DisplayServer::Wayland => &[BackendId::Mutter, BackendId::WaylandOutput],
-        DisplayServer::X11(_) => &[BackendId::X11],
-        DisplayServer::Unavailable(_) => &[],
-    }
-}
-
-/// The first answer to `ask` among the present backends of `session` that
-/// offer `capability`, in the session's order.
-pub(super) fn answer<T>(
-    capability: Capability,
-    session: &DisplayServer,
-    backends: &[&dyn CompositorBackend],
-    mut ask: impl FnMut(&dyn CompositorBackend) -> Result<Option<T>, AdapterError>,
+/// The first source that answers, in order; an error stops the walk.
+pub(super) fn first_answer<T>(
+    sources: &[&dyn Fn() -> Result<Option<T>, AdapterError>],
 ) -> Result<Option<T>, AdapterError> {
-    for id in order(session) {
-        let Some(backend) = backends.iter().find(|backend| backend.id() == *id) else {
-            continue;
-        };
-        if !backend.capabilities().contains(&capability) {
-            continue;
-        }
-        if let Some(found) = ask(*backend)? {
+    for source in sources {
+        if let Some(found) = source()? {
             return Ok(Some(found));
         }
     }
     Ok(None)
 }
 
-fn ask_session<T>(
+/// The sources `session` reaches, as one direct dispatch over closures so the
+/// session's order is provable without a live compositor.
+fn dispatch<T>(
     session: &DisplayServer,
-    capability: Capability,
-    ask: impl FnMut(&dyn CompositorBackend) -> Result<Option<T>, AdapterError>,
+    wayland: &[&dyn Fn() -> Result<Option<T>, AdapterError>],
+    x11: &dyn Fn(&str) -> Result<Option<T>, AdapterError>,
 ) -> Result<Option<T>, AdapterError> {
-    let x11 = X11 {
-        display: match session {
-            DisplayServer::X11(display) => display.clone(),
-            _ => String::new(),
-        },
-    };
-    let backends: [&dyn CompositorBackend; 3] = [&Mutter, &WaylandOutput, &x11];
-    answer(capability, session, &backends, ask)
+    match session {
+        DisplayServer::Wayland => first_answer(wayland),
+        DisplayServer::X11(display) => x11(display),
+        DisplayServer::Unavailable(_) => Ok(None),
+    }
 }
 
-/// The displays the session's first answering backend reports, or `None`
-/// where no backend answers.
+/// The displays the session's first answering source reports, or `None` where
+/// no source answers.
 pub(crate) fn displays(
     session: &DisplayServer,
     deadline: Deadline,
 ) -> Result<Option<Vec<DisplayInfo>>, AdapterError> {
-    ask_session(session, Capability::Displays, |backend| {
-        backend.displays(deadline)
-    })
-}
-
-/// Draws one overlay control through the session's first answering backend,
-/// or `None` where no backend answers.
-pub(crate) fn cursor_overlay(
-    session: &DisplayServer,
-    control: &CursorOverlayControl,
-    deadline: Deadline,
-) -> Result<Option<()>, AdapterError> {
-    ask_session(session, Capability::CursorOverlay, |backend| {
-        backend.cursor_overlay(control, deadline)
+    let mutter = || mutter::displays(deadline);
+    let wl_output = || wayland_output::displays(deadline);
+    dispatch(session, &[&mutter, &wl_output], &|display| {
+        x11::displays(display, deadline)
     })
 }
 

@@ -1,10 +1,10 @@
-use super::RendererEffect::{CloseEndpoint, DestroyWindows, Exit, Serve, Spawn};
-use super::RendererEvent::{Cleared, Closed, DisplayLost, Drew, Idle, LockLost, LockWon, Refused};
-use super::RendererState::{Absent, Drawing, Exiting, Ready, Starting, Stopped};
+use super::ServeEffect::{CloseEndpoint, DestroyWindows, Exit, Serve, Spawn};
+use super::ServeEvent::{Cleared, Closed, DisplayLost, Drew, Idle, LockLost, LockWon, Refused};
+use super::ServeState::{Absent, Drawing, Exiting, Ready, Starting, Stopped};
 use super::*;
 
-const STATES: [RendererState; 6] = [Absent, Stopped, Starting, Ready, Drawing, Exiting];
-const EVENTS: [RendererEvent; 8] = [
+const STATES: [ServeState; 6] = [Absent, Stopped, Starting, Ready, Drawing, Exiting];
+const EVENTS: [ServeEvent; 8] = [
     Refused,
     LockWon,
     LockLost,
@@ -15,7 +15,7 @@ const EVENTS: [RendererEvent; 8] = [
     Closed,
 ];
 
-fn every_pair() -> impl Iterator<Item = (RendererState, RendererEvent)> {
+fn every_pair() -> impl Iterator<Item = (ServeState, ServeEvent)> {
     STATES
         .into_iter()
         .flat_map(|state| EVENTS.into_iter().map(move |event| (state, event)))
@@ -83,7 +83,7 @@ fn an_exiting_renderer_closes_its_endpoint_before_it_stops() {
     assert_eq!(step(Exiting, Closed), (Stopped, vec![Exit]));
 }
 
-fn spawns_over(refusals: usize, start: RendererState) -> usize {
+fn spawns_over(refusals: usize, start: ServeState) -> usize {
     let mut state = start;
     let mut spawned = 0;
     for _ in 0..refusals {

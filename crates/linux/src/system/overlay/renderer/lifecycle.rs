@@ -12,7 +12,7 @@
 
 /// Where one renderer, or the client reaching for it, stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum RendererState {
+pub(crate) enum ServeState {
     Absent,
     Stopped,
     Starting,
@@ -22,7 +22,7 @@ pub(crate) enum RendererState {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum RendererEvent {
+pub(crate) enum ServeEvent {
     /// Client: the renderer refused the connection, or hung up on it.
     Refused,
     /// Renderer: it holds the exclusive lock.
@@ -42,7 +42,7 @@ pub(crate) enum RendererEvent {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum RendererEffect {
+pub(crate) enum ServeEffect {
     Spawn,
     Serve,
     DestroyWindows,
@@ -51,17 +51,14 @@ pub(crate) enum RendererEffect {
     KeepWaiting,
 }
 
-use RendererEffect::{CloseEndpoint, DestroyWindows, Exit, KeepWaiting, Serve, Spawn};
-use RendererEvent::{Cleared, Closed, DisplayLost, Drew, Idle, LockLost, LockWon, Refused};
-use RendererState::{Absent, Drawing, Exiting, Ready, Starting, Stopped};
+use ServeEffect::{CloseEndpoint, DestroyWindows, Exit, KeepWaiting, Serve, Spawn};
+use ServeEvent::{Cleared, Closed, DisplayLost, Drew, Idle, LockLost, LockWon, Refused};
+use ServeState::{Absent, Drawing, Exiting, Ready, Starting, Stopped};
 
 /// The next state and the effects for `event` in `state`. A client starts in
 /// `Absent`, knowing of no renderer, and only ever meets `Refused`; a
 /// renderer only the other events.
-pub(crate) fn step(
-    state: RendererState,
-    event: RendererEvent,
-) -> (RendererState, Vec<RendererEffect>) {
+pub(crate) fn step(state: ServeState, event: ServeEvent) -> (ServeState, Vec<ServeEffect>) {
     match (state, event) {
         (Absent | Stopped, Refused) => (Starting, vec![Spawn]),
         (Starting, Refused) => (Starting, vec![KeepWaiting]),

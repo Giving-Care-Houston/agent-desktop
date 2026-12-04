@@ -4,16 +4,15 @@
 use std::os::unix::net::UnixListener;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use agent_desktop_core::{AdapterError, ErrorCode};
 
 use super::endpoint::Endpoint;
-use super::lifecycle::{RendererEffect, RendererEvent, RendererState, step};
+use super::lifecycle::{ServeEffect, ServeEvent, ServeState, step};
 use super::serve::Server;
 use super::stage::Stage;
-use crate::input::clipboard::owner::owner_spawn::reap_when_done;
 use crate::input::clipboard::owner::owner_spawn_spec::protect_lease_descriptor;
 
 /// Marks a process started as the renderer. Its value is the protocol
@@ -93,20 +92,20 @@ fn image() -> Option<PathBuf> {
         .flatten()
 }
 
-/// Starts the renderer for `display` and reaps it in the background.
-/// `Ok(false)` when this process cannot start it.
-pub(crate) fn start(display: &str) -> Result<bool, AdapterError> {
+/// Starts the renderer for `display` and returns it still running. `Ok(None)`
+/// when this process cannot start it; the caller reaps the child however its
+/// update ends.
+pub(crate) fn start(display: &str) -> Result<Option<Child>, AdapterError> {
     let Some(image) = image() else {
-        return Ok(false);
+        return Ok(None);
     };
     let read = |name: &str| std::env::var(name).ok();
     protect_lease_descriptor(&read);
-    let child = build_command(&image, display, &read)
+    build_command(&image, display, &read)
         .process_group(0)
         .spawn()
-        .map_err(failure)?;
-    reap_when_done(child).map_err(failure)?;
-    Ok(true)
+        .map(Some)
+        .map_err(failure)
 }
 
 fn run(display: &str) -> Result<(), AdapterError> {
@@ -114,13 +113,13 @@ fn run(display: &str) -> Result<(), AdapterError> {
     endpoint.prepare().map_err(failure)?;
     let lock = endpoint.take_lock(LOCK_WAIT_MS)?;
     let event = if lock.is_some() {
-        RendererEvent::LockWon
+        ServeEvent::LockWon
     } else {
-        RendererEvent::LockLost
+        ServeEvent::LockLost
     };
-    if !step(RendererState::Starting, event)
+    if !step(ServeState::Starting, event)
         .1
-        .contains(&RendererEffect::Serve)
+        .contains(&ServeEffect::Serve)
     {
         return Ok(());
     }
