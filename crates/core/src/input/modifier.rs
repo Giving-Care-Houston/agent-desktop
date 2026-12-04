@@ -17,6 +17,17 @@ pub enum Modifier {
     RightShift,
 }
 
+const SIDE_NAMES: [(&str, Modifier); 8] = [
+    ("lcmd", Modifier::LeftMeta),
+    ("rcmd", Modifier::RightMeta),
+    ("lctrl", Modifier::LeftCtrl),
+    ("rctrl", Modifier::RightCtrl),
+    ("lopt", Modifier::LeftAlt),
+    ("ropt", Modifier::RightAlt),
+    ("lshift", Modifier::LeftShift),
+    ("rshift", Modifier::RightShift),
+];
+
 impl Modifier {
     /// Parses a modifier name. Side-specific names are `lcmd`, `rcmd`, `lopt`, `ropt`,
     /// `lctrl`, `rctrl`, `lshift` and `rshift`.
@@ -26,16 +37,21 @@ impl Modifier {
             "ctrl" | "control" => Self::Ctrl,
             "alt" | "option" => Self::Alt,
             "shift" => Self::Shift,
-            "lcmd" => Self::LeftMeta,
-            "rcmd" => Self::RightMeta,
-            "lctrl" => Self::LeftCtrl,
-            "rctrl" => Self::RightCtrl,
-            "lopt" => Self::LeftAlt,
-            "ropt" => Self::RightAlt,
-            "lshift" => Self::LeftShift,
-            "rshift" => Self::RightShift,
-            _ => return None,
+            _ => {
+                return SIDE_NAMES
+                    .iter()
+                    .find(|(side_name, _)| *side_name == name)
+                    .map(|(_, modifier)| modifier.clone());
+            }
         })
+    }
+
+    /// Parses a side-specific name, ignoring ASCII case, without allocating.
+    pub fn side_from_name(name: &str) -> Option<Self> {
+        SIDE_NAMES
+            .iter()
+            .find(|(side_name, _)| side_name.eq_ignore_ascii_case(name))
+            .map(|(_, modifier)| modifier.clone())
     }
 
     /// The side-neutral modifier: `LeftMeta` and `RightMeta` become `Meta`.
@@ -50,6 +66,17 @@ impl Modifier {
     }
 
     pub fn is_side_specific(&self) -> bool {
-        self.generic() != *self
+        !matches!(self, Self::Meta | Self::Ctrl | Self::Alt | Self::Shift)
+    }
+
+    /// The side-neutral name used to compare shortcuts, with `meta_name` for
+    /// the platform's own name of the Meta key.
+    pub fn canonical_name(&self, meta_name: &'static str) -> &'static str {
+        match self.generic() {
+            Self::Ctrl => "ctrl",
+            Self::Alt => "alt",
+            Self::Shift => "shift",
+            _ => meta_name,
+        }
     }
 }

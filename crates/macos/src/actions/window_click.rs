@@ -7,28 +7,27 @@
 
 use agent_desktop_core::{
     ActionResult, ActionStep, AdapterError, Deadline, DeliveryObservation, DeliveryOutcome,
-    DeliverySemantics, ErrorCode, MouseButton, MouseEvent, MouseEventKind, OperationReport,
-    OperationTarget, Point, Rect, StepMechanism, WindowInfo, find_actionable, is_plain_click,
-    rect_contains, soft, to_screen,
+    DeliverySemantics, ErrorCode, MouseEvent, MouseEventKind, OperationReport, OperationTarget,
+    Point, Rect, StepMechanism, find_actionable, is_plain_click, rect_contains, soft, to_screen,
 };
-use core_graphics::event::{CGEventType, CGMouseButton, EventField};
+use core_graphics::event::{CGEventType, EventField};
 use std::time::Duration;
 
 use super::DeliveryTracker;
 use super::ax_perform::{advertises_action, perform_observed_action};
 use crate::input::mouse::window_click_pid::WindowClickRoute;
 use crate::input::mouse::{
-    create_event_with_source, ensure_budget, event_flags, event_source, sleep_bounded,
+    create_event_with_source, down_type, ensure_budget, event_flags, event_source, sleep_bounded,
+    to_cg_button, up_type,
 };
 use crate::system::window::cg_window::WindowRecord;
 use crate::system::window::cg_window_stack::capture_stack_once;
-use crate::system::window::window_resolve::{
-    exact_record, observation_window_element, parse_window_number, window_not_found,
-};
+use crate::system::window::window_address::{WindowUse, elements_for_known_number};
+use crate::system::window::window_resolve::{exact_record, parse_window_number, window_not_found};
 use crate::tree::hit_test::hit_at_position;
 use crate::tree::{AXElement, element_for_pid, properties::ax_ipc, surface_read};
 
-pub(super) const PRESS: &str = "AXPress";
+const PRESS: &str = "AXPress";
 const PRESS_HOLD: Duration = Duration::from_millis(10);
 const REPEAT_GAP: Duration = Duration::from_millis(30);
 
@@ -53,7 +52,7 @@ pub(crate) fn click_window(
     deadline: Deadline,
 ) -> Result<OperationReport, AdapterError> {
     click_resolved(window_id, event, deadline)
-        .map_err(|error| crate::actions::DeliveryTracker::default().annotate(error))
+        .map_err(|error| DeliveryTracker::default().annotate(error))
 }
 
 fn click_resolved(
@@ -68,7 +67,7 @@ fn click_resolved(
     let target = OperationTarget::for_window(&window)?;
     let landed = run(
         is_plain_click(&event),
-        || press_at(&window, pid, &screen, deadline),
+        || press_at(pid, number, &screen, deadline),
         || {
             let route = WindowClickRoute::new(pid, number, &event.point, &screen)?;
             deliver(&route, &event, deadline, &mut || {
@@ -197,15 +196,19 @@ fn press_step() -> ActionStep {
 /// target window and process, so a popup or a window of another application at
 /// the same point is never pressed. `None` means nothing there can be pressed.
 fn press_at(
-    window: &WindowInfo,
     pid: i32,
+    number: i64,
     screen: &Point,
     deadline: Deadline,
 ) -> Result<Option<DeliveryObservation>, AdapterError> {
-    let window = match observation_window_element(window, deadline) {
-        Ok(element) => element,
-        Err(error) if error.code == ErrorCode::Timeout => return Err(error),
-        Err(_) => return Ok(None),
+    let listed = soft(elements_for_known_number(
+        pid,
+        number,
+        WindowUse::Observation,
+        deadline,
+    ))?;
+    let Some(window) = listed.and_then(|windows| windows.into_iter().next()) else {
+        return Ok(None);
     };
     let Some(hit) = hit_at_position(&element_for_pid(pid), screen, deadline) else {
         return Ok(None);
@@ -240,34 +243,14 @@ fn belongs_to(
     if ax_ipc::pid(hit, deadline) != Ok(pid) {
         return Ok(false);
     }
-    let role = soft(surface_read::string(hit, "AXRole", deadline))?;
+    let role = soft(surface_read::string(hit, "AXRole", deadline))?.flatten();
     let owner = if role.as_deref() == Some("AXWindow") {
         Some(hit.clone())
     } else {
-        soft(surface_read::element(hit, "AXWindow", deadline))?
+        soft(surface_read::element(hit, "AXWindow", deadline))?.flatten()
     };
     Ok(owner
         .is_some_and(|owner| crate::tree::properties::capabilities::same_element(&owner, window)))
-}
-
-fn button_events(button: &MouseButton) -> (CGMouseButton, CGEventType, CGEventType) {
-    match button {
-        MouseButton::Left => (
-            CGMouseButton::Left,
-            CGEventType::LeftMouseDown,
-            CGEventType::LeftMouseUp,
-        ),
-        MouseButton::Right => (
-            CGMouseButton::Right,
-            CGEventType::RightMouseDown,
-            CGEventType::RightMouseUp,
-        ),
-        MouseButton::Middle => (
-            CGMouseButton::Center,
-            CGEventType::OtherMouseDown,
-            CGEventType::OtherMouseUp,
-        ),
-    }
 }
 
 fn deliver(
@@ -284,7 +267,8 @@ fn deliver(
         .unsent());
     };
     let source = event_source()?;
-    let (cg_button, down_type, up_type) = button_events(&event.button);
+    let cg_button = to_cg_button(&event.button);
+    let (down_type, up_type) = (down_type(&event.button), up_type(&event.button));
     let flags = event_flags(&event.modifiers);
     let make = |event_type| {
         create_event_with_source(&source, event_type, route.screen(), cg_button, flags)

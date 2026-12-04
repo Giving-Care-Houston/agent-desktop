@@ -1,5 +1,5 @@
 //! A click at a window-relative point delivered through UI Automation
-//! UI Automation only: no synthetic input, no pointer move, no focus change.
+//! only: no synthetic input, no pointer move, no focus change.
 //! The live window frame places the point, the element under it must belong to
 //! the target window's process and top-level window, and the element or a near
 //! ancestor takes the same click chain as `click <ref>`.
@@ -52,7 +52,7 @@ mod live {
     use agent_desktop_core::{
         Action, ActionResult, AdapterError, Deadline, ErrorCode, InteractionPolicy, MouseEvent,
         OperationReport, OperationTarget, WindowFilter, WindowInfo, find_actionable,
-        is_plain_click, nothing_actionable, to_screen,
+        nothing_actionable, require_plain_click, to_screen,
     };
 
     pub(super) fn click(
@@ -73,13 +73,7 @@ mod live {
         event: MouseEvent,
         deadline: Deadline,
     ) -> Result<(UIAElement, OperationTarget), AdapterError> {
-        if !is_plain_click(&event) {
-            return Err(AdapterError::new(
-                ErrorCode::ActionNotSupported,
-                "A window click without synthetic input supports a plain single left click only",
-            )
-            .unsent());
-        }
+        require_plain_click(&event)?;
         let window = live_window(window_id, deadline)?;
         let handle = crate::system::window::window_ops::parse_window_id(window_id)?;
         let frame = window.bounds.ok_or_else(|| {

@@ -32,6 +32,14 @@ pub(crate) fn side_key(modifier: &Modifier) -> Option<(u16, CGEventFlags)> {
     Some((key_code, flag | CGEventFlags::from_bits_retain(device)))
 }
 
+/// Refuses unsent a combo whose key has no code, without building the steps.
+pub(crate) fn validate(combo: &KeyCombo) -> Result<(), AdapterError> {
+    if combo.side_modifier_key().is_none() {
+        crate::input::keyboard::keyboard_map::key_code(combo)?;
+    }
+    Ok(())
+}
+
 /// Orders the physical keys of a combo. Side-specific modifiers go down as
 /// real keys, left to right, each carrying the flags of every key already held
 /// so apps that read the device bits see the true state. Side-neutral modifiers

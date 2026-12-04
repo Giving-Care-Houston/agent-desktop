@@ -48,7 +48,7 @@ impl WriteCode {
     }
 }
 
-pub(crate) fn unverified_error() -> AdapterError {
+fn unverified_error() -> AdapterError {
     AdapterError::new(
         ErrorCode::ActionFailed,
         "Selection was delivered but its effect could not be verified",
@@ -80,10 +80,7 @@ pub(crate) fn write_and_read_back(
         error,
     );
     let code = WriteCode::from_ax(error);
-    let shown = match code.readback_budget() {
-        Some(budget) => shown(budget),
-        None => false,
-    };
+    let shown = code.readback_budget().is_some_and(shown);
     settle_write(code, shown, classified)
 }
 

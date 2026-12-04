@@ -18,11 +18,12 @@ fn a_spreadsheet_cell_is_a_selection_target_in_its_own_right() {
 fn a_selection_that_appears_after_the_write_is_verified_and_one_that_never_does_is_not() {
     let deadline = agent_desktop_core::Deadline::standard().unwrap();
     let mut reads = 0;
-    assert!(super::settled(deadline, || {
+    let budget = super::super::selection_write::FULL_SETTLE;
+    assert!(super::settled_within(deadline, budget, || {
         reads += 1;
         reads == 3
     }));
-    assert!(!super::settled(deadline, || false));
+    assert!(!super::settled_within(deadline, budget, || false));
 }
 
 #[test]

@@ -10,6 +10,6 @@ pub struct KeyCombo {
 
 impl KeyCombo {
     pub fn side_modifier_key(&self) -> Option<Modifier> {
-        Modifier::from_name(&self.key.to_ascii_lowercase()).filter(Modifier::is_side_specific)
+        Modifier::side_from_name(&self.key)
     }
 }

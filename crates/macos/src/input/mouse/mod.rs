@@ -14,19 +14,11 @@ mod imp {
     pub(crate) fn event_flags(modifiers: &[Modifier]) -> CGEventFlags {
         modifiers.iter().fold(CGEventFlags::empty(), |flags, m| {
             flags
-                | match m {
-                    Modifier::Meta | Modifier::LeftMeta | Modifier::RightMeta => {
-                        CGEventFlags::CGEventFlagCommand
-                    }
-                    Modifier::Shift | Modifier::LeftShift | Modifier::RightShift => {
-                        CGEventFlags::CGEventFlagShift
-                    }
-                    Modifier::Alt | Modifier::LeftAlt | Modifier::RightAlt => {
-                        CGEventFlags::CGEventFlagAlternate
-                    }
-                    Modifier::Ctrl | Modifier::LeftCtrl | Modifier::RightCtrl => {
-                        CGEventFlags::CGEventFlagControl
-                    }
+                | match m.generic() {
+                    Modifier::Shift => CGEventFlags::CGEventFlagShift,
+                    Modifier::Alt => CGEventFlags::CGEventFlagAlternate,
+                    Modifier::Ctrl => CGEventFlags::CGEventFlagControl,
+                    _ => CGEventFlags::CGEventFlagCommand,
                 }
         })
     }
@@ -238,7 +230,7 @@ mod imp {
         ensure_budget(deadline, *delivery)
     }
 
-    fn to_cg_button(button: &MouseButton) -> CGMouseButton {
+    pub(crate) fn to_cg_button(button: &MouseButton) -> CGMouseButton {
         match button {
             MouseButton::Left => CGMouseButton::Left,
             MouseButton::Right => CGMouseButton::Right,
@@ -246,7 +238,7 @@ mod imp {
         }
     }
 
-    fn down_type(button: &MouseButton) -> CGEventType {
+    pub(crate) fn down_type(button: &MouseButton) -> CGEventType {
         match button {
             MouseButton::Left => CGEventType::LeftMouseDown,
             MouseButton::Right => CGEventType::RightMouseDown,
@@ -254,7 +246,7 @@ mod imp {
         }
     }
 
-    fn up_type(button: &MouseButton) -> CGEventType {
+    pub(crate) fn up_type(button: &MouseButton) -> CGEventType {
         match button {
             MouseButton::Left => CGEventType::LeftMouseUp,
             MouseButton::Right => CGEventType::RightMouseUp,
@@ -300,8 +292,8 @@ pub(crate) use crate::input::mouse::mouse_drag::synthesize_drag;
 
 #[cfg(target_os = "macos")]
 pub(crate) use imp::{
-    create_event_with_source, ensure_budget, event_flags, event_source, post_event_with_source,
-    sleep_bounded, validate_point,
+    create_event_with_source, down_type, ensure_budget, event_flags, event_source,
+    post_event_with_source, sleep_bounded, to_cg_button, up_type, validate_point,
 };
 
 #[cfg(all(test, target_os = "macos", feature = "interactive-tests"))]

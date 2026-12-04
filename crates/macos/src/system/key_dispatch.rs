@@ -63,7 +63,7 @@ fn press_for_app_focus(
     {
         return post_delivery_process_result(process, step);
     }
-    crate::input::keyboard::key_plan::plan_steps(combo)?;
+    crate::input::keyboard::key_plan::validate(combo)?;
     crate::system::process::process_identity::require_core(process)?;
     crate::system::focus::verify_app_focused(pid, deadline)?;
     crate::system::process::process_identity::require_core(process)?;
@@ -92,7 +92,7 @@ fn press_for_app_background(
     {
         return post_delivery_process_result(process, step);
     }
-    crate::input::keyboard::key_plan::plan_steps(combo)?;
+    crate::input::keyboard::key_plan::validate(combo)?;
     if chord_needs_frontmost(combo, policy) {
         let frontmost = crate::system::focus::is_app_frontmost(pid, deadline)?;
         if let Some(refusal) = background_chord_refusal(combo, frontmost) {

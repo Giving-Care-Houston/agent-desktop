@@ -9,8 +9,8 @@
 
 use agent_desktop_core::{
     ActionResult, AdapterError, Deadline, ErrorCode, InteractionLease, MouseEvent, OperationReport,
-    OperationTarget, Rect, WindowInfo, find_actionable, is_plain_click, nothing_actionable, soft,
-    to_screen,
+    OperationTarget, WindowInfo, find_actionable, local_in_frame, nothing_actionable,
+    require_plain_click, soft,
 };
 
 use zbus::Connection;
@@ -64,7 +64,7 @@ fn is_pressable(
     deadline: Deadline,
 ) -> Result<bool, AdapterError> {
     let handle = element.clone().into_native_handle();
-    let Some(view) = soft(read_node_view(bus, &handle, deadline).map(Some))? else {
+    let Some(view) = soft(read_node_view(bus, &handle, deadline))? else {
         return Ok(false);
     };
     Ok(view
@@ -93,12 +93,7 @@ pub(crate) fn click_window(
     event: &MouseEvent,
     lease: &InteractionLease,
 ) -> Result<OperationReport, AdapterError> {
-    if !is_plain_click(event) {
-        return Err(unsent(
-            ErrorCode::ActionNotSupported,
-            "A window click through the accessibility bus is a single plain left click",
-        ));
-    }
+    require_plain_click(event)?;
     let deadline = lease.deadline();
     let session = bus.get(deadline)?;
     let connection = session.inner();
@@ -112,13 +107,10 @@ pub(crate) fn click_window(
             "The window's frame could not be read",
         )
     })?;
-    let origin = Rect {
-        x: 0.0,
-        y: 0.0,
-        width: f64::from(frame.width),
-        height: f64::from(frame.height),
-    };
-    let local = to_screen(&origin, &event.point)?;
+    let local = local_in_frame(
+        (f64::from(frame.width), f64::from(frame.height)),
+        &event.point,
+    )?;
     let point = (local.x as i32, local.y as i32);
     let mut nodes = BusNodes {
         connection,

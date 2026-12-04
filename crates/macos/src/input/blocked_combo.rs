@@ -37,12 +37,7 @@ fn combo_to_string(combo: &KeyCombo) -> String {
 }
 
 fn modifier_name(modifier: &Modifier) -> &'static str {
-    match modifier {
-        Modifier::Meta | Modifier::LeftMeta | Modifier::RightMeta => "cmd",
-        Modifier::Ctrl | Modifier::LeftCtrl | Modifier::RightCtrl => "ctrl",
-        Modifier::Alt | Modifier::LeftAlt | Modifier::RightAlt => "alt",
-        Modifier::Shift | Modifier::LeftShift | Modifier::RightShift => "shift",
-    }
+    modifier.canonical_name("cmd")
 }
 
 /// Canonicalizes a `mod+...+key` string for safety comparison and returns

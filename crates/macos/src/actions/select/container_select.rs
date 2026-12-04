@@ -19,10 +19,6 @@ pub(crate) fn role_activates_by_selection(role: &str) -> bool {
 /// A selection write is applied asynchronously: the application answers at
 /// once and updates the attribute later. The wait is bounded by the budget the
 /// write's result code earns and the caller's deadline.
-pub(crate) fn settled(deadline: agent_desktop_core::Deadline, holds: impl FnMut() -> bool) -> bool {
-    settled_within(deadline, super::selection_write::FULL_SETTLE, holds)
-}
-
 pub(crate) fn settled_within(
     deadline: agent_desktop_core::Deadline,
     budget: std::time::Duration,

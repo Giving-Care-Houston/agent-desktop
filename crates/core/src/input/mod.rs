@@ -1,5 +1,6 @@
 pub(crate) mod clipboard_content;
 pub(crate) mod clipboard_format;
+pub(crate) mod dedup_stable;
 pub(crate) mod direction;
 pub(crate) mod drag_params;
 pub(crate) mod key_combo;

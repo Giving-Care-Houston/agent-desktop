@@ -6,7 +6,7 @@
 
 use crate::{AdapterError, ErrorCode, MouseButton, MouseEvent, MouseEventKind, Point, Rect};
 
-pub const ANCESTOR_DEPTH: usize = 4;
+const ANCESTOR_DEPTH: usize = 4;
 
 /// The only click an accessibility action can stand for: left button, one
 /// click, no modifiers.
@@ -16,10 +16,10 @@ pub fn is_plain_click(event: &MouseEvent) -> bool {
         && matches!(event.kind, MouseEventKind::Click { count: 1 })
 }
 
-/// The screen point of a window-relative point, refused unsent when it lies
-/// outside the frame, which spans `[0, size)` in each axis.
-pub fn to_screen(frame: &Rect, local: &Point) -> Result<Point, AdapterError> {
-    let inside = (0.0..frame.width).contains(&local.x) && (0.0..frame.height).contains(&local.y);
+/// Refuses unsent a window-relative point outside a window of this
+/// `(width, height)`, which spans `[0, size)` in each axis.
+pub fn local_in_frame(size: (f64, f64), local: &Point) -> Result<Point, AdapterError> {
+    let inside = (0.0..size.0).contains(&local.x) && (0.0..size.1).contains(&local.y);
     if !inside {
         return Err(AdapterError::new(
             ErrorCode::InvalidArgs,
@@ -27,10 +27,29 @@ pub fn to_screen(frame: &Rect, local: &Point) -> Result<Point, AdapterError> {
         )
         .unsent());
     }
+    Ok(local.clone())
+}
+
+/// The screen point of a window-relative point, refused unsent when it lies
+/// outside the frame.
+pub fn to_screen(frame: &Rect, local: &Point) -> Result<Point, AdapterError> {
+    let local = local_in_frame((frame.width, frame.height), local)?;
     Ok(Point {
         x: frame.x + local.x,
         y: frame.y + local.y,
     })
+}
+
+/// Refuses unsent every click an accessibility press cannot stand for.
+pub fn require_plain_click(event: &MouseEvent) -> Result<(), AdapterError> {
+    if is_plain_click(event) {
+        return Ok(());
+    }
+    Err(AdapterError::new(
+        ErrorCode::ActionNotSupported,
+        "A window click without synthetic input supports a plain single left click only",
+    )
+    .unsent())
 }
 
 /// Whether the half-open rectangle holds the point.
@@ -49,27 +68,25 @@ pub fn find_actionable<T, E>(
     mut parent: impl FnMut(&T) -> Result<Option<T>, E>,
 ) -> Result<Option<T>, E> {
     let mut current = start;
-    for climbed in 0..=ANCESTOR_DEPTH {
+    for _ in 0..ANCESTOR_DEPTH {
         if actionable(&current)? {
             return Ok(Some(current));
         }
-        if climbed < ANCESTOR_DEPTH {
-            match parent(&current)? {
-                Some(next) => current = next,
-                None => return Ok(None),
-            }
+        match parent(&current)? {
+            Some(next) => current = next,
+            None => return Ok(None),
         }
     }
-    Ok(None)
+    Ok(actionable(&current)?.then_some(current))
 }
 
 /// A failed read of an optional property counts as absent, except a timeout,
 /// which ends the search because the answer is unknown.
-pub fn soft<T>(read: Result<Option<T>, AdapterError>) -> Result<Option<T>, AdapterError> {
+pub fn soft<T>(read: Result<T, AdapterError>) -> Result<Option<T>, AdapterError> {
     match read {
         Err(error) if error.code == ErrorCode::Timeout => Err(error),
         Err(_) => Ok(None),
-        Ok(value) => Ok(value),
+        Ok(value) => Ok(Some(value)),
     }
 }
 

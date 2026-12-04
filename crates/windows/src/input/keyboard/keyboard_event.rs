@@ -74,7 +74,7 @@ impl Chord {
     fn plan(combo: &KeyCombo) -> Result<Self, AdapterError> {
         match combo.side_modifier_key() {
             Some(side) => Ok(Self {
-                modifier_vks: unique_vks(
+                modifier_vks: agent_desktop_core::dedup_stable(
                     combo
                         .modifiers
                         .iter()
@@ -124,21 +124,11 @@ fn press_chord(
     Ok(())
 }
 
-fn unique_vks(vks: impl IntoIterator<Item = u16>) -> Vec<u16> {
-    let mut unique: Vec<u16> = Vec::new();
-    for vk in vks {
-        if !unique.contains(&vk) {
-            unique.push(vk);
-        }
-    }
-    unique
-}
-
 /// The caller's modifiers, plus any the active layout needs to produce this
 /// character. A layout modifier the caller already holds in either side
 /// (`lshift` covers the layout's Shift) is not pressed a second time.
 fn chord_modifiers(combo: &KeyCombo, resolved: keyboard_map::ResolvedKey) -> Vec<u16> {
-    let mut vks = unique_vks(combo.modifiers.iter().map(modifier_vk));
+    let mut vks = agent_desktop_core::dedup_stable(combo.modifiers.iter().map(modifier_vk));
     for vk in resolved.layout_modifier_vks() {
         let held_in_family = combo
             .modifiers

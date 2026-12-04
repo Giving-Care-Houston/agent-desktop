@@ -140,12 +140,13 @@ mod imp {
     }
 
     pub(crate) fn clickable(element: &UIAElement) -> bool {
-        let invokable = invoke_available(element);
         is_selectable_item(element)
             || is_tab_item(element)
             || legacy_default_action_available(element)
-            || invokable
-            || disclosure_goal(element, invokable).is_some()
+            || {
+                let invokable = invoke_available(element);
+                invokable || disclosure_goal(element, invokable).is_some()
+            }
     }
 
     fn is_selectable_item(element: &UIAElement) -> bool {

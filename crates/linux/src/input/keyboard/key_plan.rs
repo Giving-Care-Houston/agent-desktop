@@ -126,16 +126,7 @@ pub(crate) fn plan_combo(map: &Keymap, combo: &KeyCombo) -> Result<Plan, Adapter
 }
 
 fn held_keysyms(modifiers: &[Modifier]) -> Vec<u32> {
-    let mut keysyms: Vec<u32> = Vec::new();
-    for keysym in distinct_modifiers(modifiers)
-        .into_iter()
-        .map(modifier_keysym)
-    {
-        if !keysyms.contains(&keysym) {
-            keysyms.push(keysym);
-        }
-    }
-    keysyms
+    agent_desktop_core::dedup_stable(modifiers.iter().map(modifier_keysym))
 }
 
 pub(crate) fn plan_keysyms(combo: &KeyCombo) -> Result<Vec<KeysymStep>, AdapterError> {

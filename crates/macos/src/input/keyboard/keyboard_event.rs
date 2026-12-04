@@ -102,7 +102,6 @@ fn post_pairs(
     delivery: &mut crate::actions::DeliveryTracker,
     total: usize,
 ) -> Result<(), AdapterError> {
-    ensure_budget(deadline, total, *delivery)?;
     let mut held = HeldKeys::new(CgEventSink { target_pid });
     for (down, up) in events {
         ensure_budget(deadline, total, *delivery)?;

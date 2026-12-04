@@ -166,11 +166,11 @@ impl Keymap {
 }
 
 fn modifier_row(modifier: &Modifier) -> usize {
-    match modifier {
-        Modifier::Shift | Modifier::LeftShift | Modifier::RightShift => SHIFT_ROW,
-        Modifier::Ctrl | Modifier::LeftCtrl | Modifier::RightCtrl => CONTROL_ROW,
-        Modifier::Alt | Modifier::LeftAlt | Modifier::RightAlt => ALT_ROW,
-        Modifier::Meta | Modifier::LeftMeta | Modifier::RightMeta => SUPER_ROW,
+    match modifier.generic() {
+        Modifier::Shift => SHIFT_ROW,
+        Modifier::Ctrl => CONTROL_ROW,
+        Modifier::Alt => ALT_ROW,
+        _ => SUPER_ROW,
     }
 }
 
