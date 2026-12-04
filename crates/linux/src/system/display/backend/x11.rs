@@ -7,7 +7,7 @@ use crate::system::display::{decide_x11, fault_error};
 use crate::system::x11::{self, MonitorReader, MonitorSource};
 
 /// The X server of an X11 session: RandR monitors, with Mutter's scales where
-/// it answers, and the in-process cursor overlay.
+/// it answers, and the cursor overlay drawn by the renderer process.
 pub(super) struct X11 {
     pub(super) display: String,
 }
@@ -37,6 +37,6 @@ impl CompositorBackend for X11 {
         control: &CursorOverlayControl,
         deadline: Deadline,
     ) -> Result<Option<()>, AdapterError> {
-        crate::system::overlay::cursor_overlay::draw(&self.display, control, deadline).map(Some)
+        crate::system::overlay::renderer::client::update(&self.display, control, deadline).map(Some)
     }
 }
