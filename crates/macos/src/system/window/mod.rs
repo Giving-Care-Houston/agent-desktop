@@ -1,6 +1,7 @@
 pub(crate) mod cg_window;
 pub(crate) mod cg_window_exact;
 pub(crate) mod cg_window_listing;
+pub(crate) mod cg_window_stack;
 pub(crate) mod popup_window;
 pub(crate) mod window_address;
 pub(crate) mod window_ax_state;

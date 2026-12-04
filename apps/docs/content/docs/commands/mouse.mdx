@@ -139,11 +139,14 @@ agent-desktop mouse-click --window-id <id> --window-xy 120,48 [--button left|rig
 
 `--window-id` with `--window-xy` needs no `--headed`. It never raises the window, changes the front app, or moves the pointer. The adapter reads the window's live bounds when the command runs, never from a snapshot, so the point stays correct after the window moves.
 
+The click has two steps. First it presses the accessibility element under the point, searched only inside the target window's app, so a window that is covered or off screen still works. If nothing there can be pressed, or the click is not a plain left click, it posts a click to the window's process only. That second step needs the window on screen and uncovered.
+
 Nothing is sent, with `disposition.delivery` of `not_delivered`, when:
 
 - the window id is unknown (`WINDOW_NOT_FOUND`);
 - the point is negative, not finite, or outside the window (`INVALID_ARGS`);
-- a window of another app covers the point, or a window of the same app that sits below it would be reordered (`ACTION_FAILED` or `WINDOW_NOT_FOUND`).
+- the second step is needed and a window of another app covers the point, or a window of the same app that sits below it would be reordered (`ACTION_FAILED` or `ACTION_NOT_SUPPORTED`);
+- the second step is needed and the window is not on screen (`ACTION_NOT_SUPPORTED`).
 
 A delivered click reports `delivered_unverified`. Read the effect with a fresh `snapshot` or `get`. The response echoes `window_id`, `window_x`, `window_y`, and `count`.
 

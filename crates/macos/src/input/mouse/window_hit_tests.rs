@@ -54,11 +54,11 @@ fn to_screen_refuses_every_point_outside_the_half_open_frame() {
 }
 
 #[test]
-fn an_unlisted_window_is_unknown() {
+fn a_window_missing_from_the_on_screen_stack_is_not_on_screen() {
     let stack = [record(2, 20, FRAME(), true)];
     assert_eq!(
         admit(&stack, 1, &FRAME(), &point(150.0, 150.0)),
-        Err(Refusal::UnknownWindow)
+        Err(Refusal::NotOnScreen)
     );
 }
 

@@ -14,7 +14,8 @@ use super::window_click_cg::{PidClick, deliver};
 use super::window_click_ladder::{Landed, is_plain_click, run};
 use super::window_click_route::WindowClickRoute;
 use super::window_hit::{Refusal, admit, to_screen};
-use crate::system::window::cg_window::{WindowRecord, WindowRecordScope, capture_once};
+use crate::system::window::cg_window::WindowRecord;
+use crate::system::window::cg_window_stack::capture_stack_once;
 
 pub(crate) fn click_window(
     window_id: &str,
@@ -44,7 +45,6 @@ fn click_resolved(
     let (pid, number, frame) = (record.pid, record.window_number, record.bounds);
     let window = record.into_window_info(false, None, false)?;
     let screen = to_screen(frame, &event.point).map_err(|r| r.into_error(window_id))?;
-    admit_now(window_id, number, &frame, &screen, until)?;
     let target = OperationTarget::for_window(&window)?;
     let mut recheck = || admit_now(window_id, number, &frame, &screen, until);
     let landed = run(
@@ -84,7 +84,7 @@ fn admit_now(
     screen: &Point,
     until: Deadline,
 ) -> Result<(), AdapterError> {
-    let stack = capture_once(until, WindowRecordScope::All)?;
+    let stack = capture_stack_once(until)?;
     admit(&stack, number, frame, screen).map_err(|refusal| refusal.into_error(window_id))
 }
 

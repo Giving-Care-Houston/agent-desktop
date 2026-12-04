@@ -170,9 +170,14 @@ pub(crate) fn records_from_dictionaries(
 }
 
 pub(super) fn window_dictionaries() -> Result<Vec<WindowDictionary>, AdapterError> {
+    dictionaries_with(window_list_options())
+}
+
+pub(super) fn dictionaries_with(
+    options: core_graphics::window::CGWindowListOption,
+) -> Result<Vec<WindowDictionary>, AdapterError> {
     use crate::tree::properties::cf_type::borrowed_cf_dictionary;
     use core_graphics::display::CGDisplay;
-    let options = window_list_options();
     let array = CGDisplay::window_list_info(options, None).ok_or_else(|| {
         inventory_error("CGWindowListCopyWindowInfo returned null instead of a window inventory")
     })?;

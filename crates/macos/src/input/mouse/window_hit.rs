@@ -47,7 +47,7 @@ pub(super) fn admit(
     let record = stack
         .iter()
         .find(|record| record.window_number == target)
-        .ok_or(Refusal::UnknownWindow)?;
+        .ok_or(Refusal::NotOnScreen)?;
     if !record.visible {
         return Err(Refusal::NotOnScreen);
     }
