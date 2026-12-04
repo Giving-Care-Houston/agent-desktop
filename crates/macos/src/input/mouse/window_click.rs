@@ -127,7 +127,7 @@ pub(super) fn admit(
     let covering = stack
         .iter()
         .take_while(|above| above.window_number != target)
-        .find(|above| above.visible && covers(&above.bounds, screen));
+        .find(|above| above.visible && agent_desktop_core::rect_contains(&above.bounds, screen));
     match covering {
         None => Ok(()),
         Some(above) if above.pid == record.pid => Err(Refusal::LowerSibling {
@@ -138,13 +138,6 @@ pub(super) fn admit(
             window_number: above.window_number,
         }),
     }
-}
-
-fn covers(bounds: &Rect, point: &Point) -> bool {
-    point.x >= bounds.x
-        && point.x < bounds.x + bounds.width
-        && point.y >= bounds.y
-        && point.y < bounds.y + bounds.height
 }
 
 impl Refusal {

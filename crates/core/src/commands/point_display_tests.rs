@@ -4,6 +4,7 @@ use crate::adapter::{ActionOps, InputOps, ObservationOps, SystemOps};
 use crate::refs::{RefEntry, RefMap, refs_store::RefStore, refs_test_support::HomeGuard};
 
 use super::*;
+use crate::Rect;
 
 fn display(x: f64, y: f64, width: f64, height: f64) -> DisplayInfo {
     DisplayInfo {
