@@ -8,9 +8,9 @@
 //! raised.
 
 use agent_desktop_core::{
-    ActionResult, ActionStep, AdapterError, Deadline, ErrorCode, InteractionLease, MouseEvent,
-    OperationReport, OperationTarget, Rect, StepMechanism, WindowInfo, find_actionable,
-    is_plain_click, nothing_actionable, soft, to_screen,
+    ActionResult, AdapterError, Deadline, ErrorCode, InteractionLease, MouseEvent, OperationReport,
+    OperationTarget, Rect, WindowInfo, find_actionable, is_plain_click, nothing_actionable, soft,
+    to_screen,
 };
 
 use zbus::Connection;
@@ -27,8 +27,6 @@ use crate::tree::element::ancestry;
 use crate::tree::hit_test::hit_descent::{BusNodes, NodeSource, descend};
 use crate::tree::surfaces::window_extents::read_window_extents_async;
 use crate::tree::{AtspiElement, atspi_element};
-
-const STEP_LABEL: &str = "Action.DoAction";
 
 fn unsent(code: ErrorCode, message: &str) -> AdapterError {
     AdapterError::new(code, message).unsent()
@@ -74,7 +72,11 @@ fn is_pressable(
         .is_some_and(|names| resolve_verb(names, click_verbs(view.role())).is_some()))
 }
 
-fn press(bus: &SharedBus, element: &AtspiElement, deadline: Deadline) -> Result<(), AdapterError> {
+fn press(
+    bus: &SharedBus,
+    element: &AtspiElement,
+    deadline: Deadline,
+) -> Result<ActionResult, AdapterError> {
     let handle = element.clone().into_native_handle();
     let target = Target {
         bus,
@@ -82,8 +84,7 @@ fn press(bus: &SharedBus, element: &AtspiElement, deadline: Deadline) -> Result<
         element: atspi_element(&handle)?,
         deadline,
     };
-    click(&target)?;
-    Ok(())
+    click(&target)
 }
 
 pub(crate) fn click_window(
@@ -163,13 +164,9 @@ pub(crate) fn click_window(
         },
     )?
     .ok_or_else(nothing_actionable)?;
-    press(bus, &element, deadline)?;
+    let result = press(bus, &element, deadline)?;
     Ok(OperationReport::new(
-        ActionResult::delivered_unverified("mouse-click").with_steps(vec![
-            ActionStep::succeeded(STEP_LABEL)
-                .with_mechanism(StepMechanism::SemanticApi)
-                .with_verified(false),
-        ]),
+        result,
         OperationTarget::for_window(&info)?,
     ))
 }
