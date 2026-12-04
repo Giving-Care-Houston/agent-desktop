@@ -1,4 +1,4 @@
-use super::window_offset;
+use super::{HeaderSlot, child_indices, window_offset};
 
 #[test]
 fn only_an_unbroken_run_inside_the_table_has_an_offset() {
@@ -20,4 +20,21 @@ fn only_an_unbroken_run_inside_the_table_has_an_offset() {
             }
         }
     }
+}
+
+#[test]
+fn header_slot_decides_the_source_index_a_ref_path_addresses() {
+    let after = child_indices(100, 3, Some(HeaderSlot::AfterRows(105)));
+    assert_eq!(after.index_of(0), 100);
+    assert_eq!(after.index_of(2), 102);
+    assert_eq!(after.index_of(3), 105);
+
+    let before = child_indices(100, 3, Some(HeaderSlot::BeforeRows));
+    let ordered: Vec<usize> = (0..4).map(|position| before.index_of(position)).collect();
+    assert_eq!(ordered, [0, 101, 102, 103]);
+    assert!(ordered.windows(2).all(|pair| pair[0] < pair[1]));
+
+    let plain = child_indices(100, 3, None);
+    assert_eq!(plain.index_of(0), 100);
+    assert_eq!(plain.index_of(2), 102);
 }

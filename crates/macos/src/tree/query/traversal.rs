@@ -204,7 +204,7 @@ impl LocatorTraversal {
             return Ok((Vec::new(), false));
         }
         let total = read.elements.len();
-        let source_offset = read.source_offset;
+        let source_indices = read.source_indices;
         let mut children = Vec::new();
         let mut predecessors_complete = read.prefix_certain;
         for (child_index, child) in read.elements.into_iter().enumerate() {
@@ -225,7 +225,7 @@ impl LocatorTraversal {
                     let edge_complete = retained_edge_certainty(&mut predecessors_complete, true);
                     children.push(
                         subtree
-                            .with_source_child_index(source_offset + child_index)
+                            .with_source_child_index(source_indices.index_of(child_index))
                             .with_predecessors_complete(edge_complete),
                     );
                 }
