@@ -120,7 +120,7 @@ function validateContributors(lines) {
   }
 }
 
-function releaseNotes(markdown, version) {
+function releaseNotes(markdown, version, { requireContributors = true } = {}) {
   if (!validVersion(version)) throw new Error('Expected a valid release version, such as 1.2.3');
   const lines = markdown.split(/\r?\n/);
   const visible = visibleLines(lines);
@@ -147,9 +147,11 @@ function releaseNotes(markdown, version) {
   for (const group of groups) {
     if (!hasChanges(group.lines)) throw new Error(`Change group ${group.title} is empty or contains only placeholders`);
   }
-  const contributors = sections.filter((section) => section.name === 'contributors');
-  if (contributors.length !== 1) throw new Error('Release notes must contain exactly one Contributors section');
-  validateContributors(contributors[0].lines);
+  if (requireContributors) {
+    const contributors = sections.filter((section) => section.name === 'contributors');
+    if (contributors.length !== 1) throw new Error('Release notes must contain exactly one Contributors section');
+    validateContributors(contributors[0].lines);
+  }
   let start = release.index + 1;
   let stop = end;
   while (start < stop && !lines[start].trim()) start += 1;
@@ -160,9 +162,14 @@ function releaseNotes(markdown, version) {
 
 if (require.main === module) {
   try {
-    const [version, path = 'CHANGELOG.md', ...extra] = process.argv.slice(2);
-    if (!version || extra.length) throw new Error('Usage: node scripts/release-notes.js VERSION [PATH|-]');
-    const notes = releaseNotes(readFileSync(path === '-' ? 0 : path, 'utf8'), version);
+    const args = process.argv.slice(2);
+    const requireContributors = args[0] !== '--allow-missing-contributors';
+    if (!requireContributors) args.shift();
+    const [version, path = 'CHANGELOG.md', ...extra] = args;
+    if (!version || extra.length) {
+      throw new Error('Usage: node scripts/release-notes.js [--allow-missing-contributors] VERSION [PATH|-]');
+    }
+    const notes = releaseNotes(readFileSync(path === '-' ? 0 : path, 'utf8'), version, { requireContributors });
     process.stdout.write(notes);
   } catch (error) {
     process.stderr.write(`${error.message}\n`);

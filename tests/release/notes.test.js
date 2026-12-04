@@ -97,6 +97,20 @@ test('requires exactly one populated Contributors section', () => {
   }
 });
 
+test('allows a legacy section without contributor credits when asked', () => {
+  const legacyBody = body.slice(0, body.indexOf('### Contributors')).trimEnd() + '\n';
+  assert.throws(() => releaseNotes(entry(legacyBody), '1.2.3'), /Contributors/);
+  assert.equal(releaseNotes(entry(legacyBody), '1.2.3', { requireContributors: false }), legacyBody);
+});
+
+test('CLI flag extracts a legacy section without contributor credits', (t) => {
+  const legacyBody = body.slice(0, body.indexOf('### Contributors')).trimEnd() + '\n';
+  const cli = cliFixture(t, entry(legacyBody));
+  const result = cli(['--allow-missing-contributors', '1.2.3', 'CHANGELOG.md']);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, legacyBody);
+});
+
 test('validates GitHub handle syntax and refuses bots and duplicate credits', () => {
   for (const credit of ['- @-alice', '- @alice-', '- @a--b', '- @a_b', '- @a.b', '- @éclair', `- @${'a'.repeat(40)}`, '- @dependabot[bot]', '- @github-actions[bot]', '- @', '- Alice', '- @Alice extra']) {
     const content = body.replace('- @Alice\n- @dev-two', credit);

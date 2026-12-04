@@ -16,7 +16,7 @@ if [ "$SOURCE_VERSION" != "${RELEASE_VERSION:-}" ]; then
 fi
 NOTES_FILE=$(mktemp "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/agent-desktop-release-notes.XXXXXX")
 trap 'rm -f "$NOTES_FILE"' EXIT
-git show "${RELEASE_SOURCE_SHA}:CHANGELOG.md" | node "${SCRIPT_DIR}/release-notes.js" "$RELEASE_VERSION" - > "$NOTES_FILE"
+git show "${RELEASE_SOURCE_SHA}:CHANGELOG.md" | node "${SCRIPT_DIR}/release-notes.js" --allow-missing-contributors "$RELEASE_VERSION" - > "$NOTES_FILE"
 TAG_NAME="v${RELEASE_VERSION}"
 if ! gh release view "$TAG_NAME" >/dev/null 2>&1; then
   gh release create "$TAG_NAME" \

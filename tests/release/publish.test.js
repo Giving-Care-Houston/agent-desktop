@@ -26,6 +26,8 @@ const authoredNotes = [
 const changelog = '# Changelog\n\n## [Unreleased]\n\nFuture work must not leak.\n\n'
   + '## [0.10.2](https://example.invalid/compare/v0.10.1...v0.10.2) (2026-11-05)\n\n'
   + authoredNotes + '\n## 0.10.1\n\nOlder notes must not leak.\n';
+const legacyNotes = authoredNotes.slice(0, authoredNotes.indexOf('### Contributors')).trimEnd() + '\n';
+const legacyChangelog = changelog.replace(authoredNotes, legacyNotes);
 const archives = [
   './agent-desktop-darwin-arm64.tar.gz',
   './agent-desktop-linux-x64.tar.gz',
@@ -138,6 +140,17 @@ test('creates a release with exact pinned notes and uploads all archives and che
   assert.equal(existsSync(join(f.root, 'publish-backticks')), false);
 });
 
+test('publishes legacy pinned notes that predate contributor credits', { skip: process.platform === 'win32' }, (t) => {
+  const f = fixture(t, { markdown: legacyChangelog });
+  const { result, calls } = f.publish();
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stderr, '');
+  assert.equal(calls.length, 3);
+  assert.deepEqual(calls[0].args, viewArgs);
+  assert.equal(calls[1].notes, legacyNotes);
+  assert.deepEqual(calls[2].args, uploadArgs);
+});
+
 test('an existing release only uploads assets without creating or editing its body', { skip: process.platform === 'win32' }, (t) => {
   const f = fixture(t);
   const { result, calls } = f.publish({ TEST_RELEASE_EXISTS: '1' });
@@ -196,7 +209,6 @@ test('validates pinned notes before gh despite a corrected current changelog', {
   for (const scenario of [
     { name: 'missing changelog at source', markdown: null, error: /CHANGELOG\.md/i },
     { name: 'missing release entry', markdown: changelog.replaceAll('0.10.2', '0.10.3'), error: /0\.10\.2.*not found/i },
-    { name: 'missing contributor credits', markdown: changelog.replace(/### Contributors\n[\s\S]*?(?=\n## 0\.10\.1)/, ''), error: /Contributors/i },
   ]) {
     await t.test(scenario.name, (t) => {
       const f = fixture(t, { markdown: scenario.markdown });
