@@ -109,7 +109,6 @@ for (const scenario of [
 }
 
 for (const scenario of [
-  { name: 'invalid release notes', file: 'CHANGELOG.md', content: notesWithoutCredit, error: /contributor|credit/i },
   { name: 'inconsistent Cargo version', file: 'Cargo.toml', content: '[workspace.package]\nversion = "0.10.1"\n', error: /inconsistent version metadata/i },
 ]) {
   test(`existing tag with ${scenario.name} fails despite a fixed checkout`, { skip: process.platform === 'win32' }, () => {
@@ -130,6 +129,25 @@ for (const scenario of [
     assert.equal(calls, '');
   });
 }
+
+test('republishes a legacy tag whose changelog predates contributor credits', { skip: process.platform === 'win32' }, () => {
+  const { root, git } = fixture();
+  writeFileSync(join(root, 'CHANGELOG.md'), notesWithoutCredit);
+  git('add', '.');
+  git('commit', '-qm', 'test: create legacy release source');
+  const source = git('rev-parse', 'HEAD');
+  git('tag', '--no-sign', '-m', 'test: legacy release fixture', 'v0.10.2');
+  writeFileSync(join(root, 'CHANGELOG.md'), changelog);
+  git('add', '.');
+  git('commit', '-qm', 'test: restore current changelog');
+  const { result, values, calls } = prepare(root, '0.10.2', '1');
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, '');
+  assert.equal(values.should_release, 'false');
+  assert.equal(values.needs_github_release, 'true');
+  assert.equal(values.source_sha, source);
+  assert.equal(calls, '');
+});
 
 test('release checkout accepts only commits in the triggering history', { skip: process.platform === 'win32' }, () => {
   const { root, git } = fixture();
