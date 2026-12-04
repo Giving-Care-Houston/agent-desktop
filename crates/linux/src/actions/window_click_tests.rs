@@ -1,7 +1,8 @@
-use super::{foreground_targets, require_clear, require_no_foreground, same_bus};
-use crate::tree::AtspiElement;
+use super::{foreground_targets, logical_point, require_clear, require_no_foreground, same_bus};
+use crate::tree::{AtspiElement, Extents};
 use agent_desktop_core::{
-    AdapterError, DeclaredEffect, DeliverySemantics, Effect, ErrorCode, InteractionPolicy,
+    AdapterError, DeclaredEffect, DeliverySemantics, Effect, ErrorCode, InteractionPolicy, Point,
+    Rect,
 };
 
 fn node(path: &str) -> AtspiElement {
@@ -87,22 +88,53 @@ fn an_unreadable_ancestor_is_refused_unsent_without_headed() {
 }
 
 #[test]
-fn the_landing_node_the_pressed_node_and_its_four_nearest_ancestors_are_checked() {
-    let chain = [
-        node("/a"),
-        node("/b"),
-        node("/c"),
-        node("/d"),
-        node("/e"),
-        node("/f"),
-    ];
+fn a_single_hop_hit_still_climbs_real_ancestors_for_foreground_checks() {
+    let chain = [node("/combo/button")];
+    let parent_of = |el: &AtspiElement| {
+        Ok(match el.path() {
+            "/combo/button" => Some(node("/combo")),
+            "/combo" => Some(node("/panel")),
+            _ => None,
+        })
+    };
 
-    assert_eq!(
-        paths(&foreground_targets(&chain, &node("/e"))),
-        ["/f", "/e", "/d", "/c", "/b", "/a"]
-    );
-    assert_eq!(
-        paths(&foreground_targets(&chain, &node("/f"))),
-        ["/f", "/e", "/d", "/c", "/b"]
-    );
+    let targets = foreground_targets(&chain, &node("/combo/button"), parent_of).unwrap();
+
+    assert_eq!(paths(&targets), ["/combo/button", "/combo", "/panel"]);
+}
+
+#[test]
+fn an_ancestor_climb_error_surfaces_so_headless_fails_closed() {
+    let chain = [node("/button")];
+    let err = foreground_targets(&chain, &node("/button"), |_| {
+        Err(AdapterError::new(ErrorCode::ActionFailed, "parent fault"))
+    })
+    .unwrap_err();
+
+    assert_eq!(err.code, ErrorCode::ActionFailed);
+}
+
+#[test]
+fn scaled_x11_window_points_validate_in_listed_units_and_unscale_for_atspi() {
+    let frame = Extents {
+        x: 0,
+        y: 0,
+        width: 400,
+        height: 300,
+    };
+    let listed = Some(Rect {
+        x: 100.0,
+        y: 200.0,
+        width: 800.0,
+        height: 600.0,
+    });
+
+    let mapped = logical_point(frame, listed, &Point { x: 600.0, y: 400.0 }).unwrap();
+    assert_eq!(mapped, (300, 200));
+
+    let outside = logical_point(frame, listed, &Point { x: 800.0, y: 100.0 }).unwrap_err();
+    assert_eq!(outside.code, ErrorCode::InvalidArgs);
+
+    let unscaled = logical_point(frame, None, &Point { x: 120.0, y: 80.0 }).unwrap();
+    assert_eq!(unscaled, (120, 80));
 }

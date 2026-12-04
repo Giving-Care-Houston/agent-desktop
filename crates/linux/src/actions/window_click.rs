@@ -9,8 +9,9 @@
 
 use agent_desktop_core::{
     Action, ActionRequest, ActionResult, AdapterError, Deadline, DeclaredEffect, Effect, ErrorCode,
-    InteractionLease, InteractionPolicy, MouseEvent, OperationReport, OperationTarget, WindowInfo,
-    covered, find_actionable, local_in_frame, nothing_actionable, require_plain_click, soft,
+    InteractionLease, InteractionPolicy, MouseEvent, OperationReport, OperationTarget, Point, Rect,
+    WindowInfo, covered, find_actionable, local_in_frame, nothing_actionable, require_plain_click,
+    soft,
 };
 
 use futures_util::future::join;
@@ -25,11 +26,12 @@ use crate::system::{REGISTRY_ROOT_PATH, SharedBus, owner_process_id, within};
 use crate::tree::capabilities::action_read::read_node_view;
 use crate::tree::element::ancestry;
 use crate::tree::hit_test::hit_descent::{BusNodes, NodeSource, descend, same};
+use crate::tree::placement::frame_geometry::{frame_scale, unscaled_point};
 use crate::tree::properties::toolkit_trust::{ToolkitKind, kind, read_toolkit};
 use crate::tree::surfaces::window_extents::read_window_extents_async;
 use crate::tree::{AtspiElement, Extents, ReadPurpose, atspi_element, read_node_for};
 
-const ANCESTOR_LIMIT: usize = 4;
+const FOREGROUND_ANCESTOR_LIMIT: usize = 16;
 const OPENS_DIALOG: &str = "opens_dialog";
 
 fn unsent(code: ErrorCode, message: &str) -> AdapterError {
@@ -174,26 +176,74 @@ fn push_unique(targets: &mut Vec<AtspiElement>, node: AtspiElement) {
     }
 }
 
+/// Converts a window-relative point in the listed bounds' units into logical
+/// AT-SPI window coordinates. On scaled X11 windows, `listed` is in physical
+/// pixels while AT-SPI `frame` is in logical pixels, so the point is checked
+/// against `listed` and scaled down by the proven integer factor.
+fn logical_point(
+    frame: Extents,
+    listed: Option<Rect>,
+    point: &Point,
+) -> Result<(i32, i32), AdapterError> {
+    let listed = listed.filter(|bounds| bounds.width > 0.0 && bounds.height > 0.0);
+    let size = listed.map_or((f64::from(frame.width), f64::from(frame.height)), |b| {
+        (b.width, b.height)
+    });
+    let checked = local_in_frame(size, point)?;
+    let scale = listed.map_or(1, |bounds| {
+        frame_scale(
+            frame,
+            Extents {
+                x: bounds.x.round() as i32,
+                y: bounds.y.round() as i32,
+                width: bounds.width.round() as i32,
+                height: bounds.height.round() as i32,
+            },
+            (0, 0, 0, 0),
+        )
+    });
+    Ok(unscaled_point((checked.x as i32, checked.y as i32), scale))
+}
+
 /// The nodes a click could show a foreground effect from: the landing node at
-/// the point, the node whose press is sent, and the four nearest ancestors of it
-/// that the descent verified. A combo box, menu button or dialog owner above the
-/// pressed child is one of them, so a click inside it is refused with it.
-fn foreground_targets(chain: &[AtspiElement], element: &AtspiElement) -> Vec<AtspiElement> {
+/// the point, the pressed node, and its live ancestors up to the window
+/// (climbing `parent` so a single-hop hit query cannot skip a combo box, menu
+/// button or dialog owner above a deep descendant). Returns `Err` when an
+/// ancestor cannot be read or the climb does not reach the window within the
+/// cap, so headless callers fail closed.
+fn foreground_targets(
+    chain: &[AtspiElement],
+    element: &AtspiElement,
+    mut parent: impl FnMut(&AtspiElement) -> Result<Option<AtspiElement>, AdapterError>,
+) -> Result<Vec<AtspiElement>, AdapterError> {
     let mut targets: Vec<AtspiElement> = Vec::new();
-    if let Some(landing) = chain.last() {
-        push_unique(&mut targets, landing.clone());
-    }
+    let start = chain.last().unwrap_or(element);
+    push_unique(&mut targets, start.clone());
     push_unique(&mut targets, element.clone());
-    let above = chain
-        .iter()
-        .position(|node| same(node, element))
-        .unwrap_or_else(|| chain.len().saturating_sub(1));
-    chain[..above]
-        .iter()
-        .rev()
-        .take(ANCESTOR_LIMIT)
-        .for_each(|ancestor| push_unique(&mut targets, ancestor.clone()));
-    targets
+    let mut current = start.clone();
+    let mut reached_top = false;
+    for _ in 0..FOREGROUND_ANCESTOR_LIMIT {
+        let Some(next) = parent(&current)? else {
+            reached_top = true;
+            break;
+        };
+        if targets.iter().any(|seen| same(seen, &next)) && !same(&next, element) {
+            reached_top = true;
+            break;
+        }
+        push_unique(&mut targets, next.clone());
+        current = next;
+    }
+    if !reached_top {
+        return Err(unsent(
+            ErrorCode::ActionFailed,
+            "Ancestor chain exceeded foreground inspection depth",
+        ));
+    }
+    for ancestor in chain.iter().rev() {
+        push_unique(&mut targets, ancestor.clone());
+    }
+    Ok(targets)
 }
 
 pub(crate) fn click_window(
@@ -217,11 +267,7 @@ pub(crate) fn click_window(
             "The window's frame could not be read",
         )
     })?;
-    let local = local_in_frame(
-        (f64::from(frame.width), f64::from(frame.height)),
-        &event.point,
-    )?;
-    let point = (local.x as i32, local.y as i32);
+    let point = logical_point(frame, info.bounds, &event.point)?;
     let mut nodes = BusNodes {
         connection,
         deadline,
@@ -265,16 +311,34 @@ pub(crate) fn click_window(
         },
     )?
     .ok_or_else(nothing_actionable)?;
-    let mut request = ActionRequest::headless(Action::Click);
-    request.policy = policy;
-    let targets = foreground_targets(&chain, &element);
-    require_clear(
-        policy,
-        targets.iter().map(|target| {
-            let handle = target.clone().into_native_handle();
-            foreground_effect(bus, &handle, &request, deadline)
-        }),
-    )?;
+    if !policy.allow_focus_steal {
+        let mut request = ActionRequest::headless(Action::Click);
+        request.policy = policy;
+        let targets = match foreground_targets(&chain, &element, |node| {
+            Ok(nodes
+                .verified_parent(node)?
+                .filter(|parent| {
+                    *parent != window && same_bus(parent.bus_name(), window.bus_name())
+                })
+                .map(|mut parent| {
+                    parent.set_ancestry(ancestry::child(&window, None));
+                    parent
+                }))
+        }) {
+            Ok(targets) => targets,
+            Err(_) => {
+                require_no_foreground(policy, Some(declared_unreadable()))?;
+                Vec::new()
+            }
+        };
+        require_clear(
+            policy,
+            targets.iter().map(|target| {
+                let handle = target.clone().into_native_handle();
+                foreground_effect(bus, &handle, &request, deadline)
+            }),
+        )?;
+    }
     let result = press(bus, &element, deadline)?;
     Ok(OperationReport::new(
         result,
