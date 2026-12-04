@@ -172,6 +172,8 @@ fn different_home_subprocess_contends_and_crash_releases() {
         .env("AGENT_DESKTOP_LOCK_HELPER_READY", &ready)
         .env("AGENT_DESKTOP_LOCK_HELPER_ROOT", &interaction_root)
         .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
         .spawn()
         .unwrap();
     assert!(
@@ -210,6 +212,8 @@ fn inherited_descriptor_survives_parent_drop_and_crash_releases() {
             inherited.as_raw_fd().to_string(),
         )
         .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
         .spawn()
         .unwrap();
     let ready_deadline = std::time::Instant::now() + Duration::from_secs(2);
