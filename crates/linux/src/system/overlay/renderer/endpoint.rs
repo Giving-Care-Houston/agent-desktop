@@ -70,13 +70,15 @@ pub(crate) fn runtime_directory(
     })
 }
 
-/// The display without its screen number and without a `unix` host, so
-/// `:0`, `:0.0` and `unix:0.0` name one renderer.
+/// The display with its screen number preserved and its `unix` host stripped,
+/// with an omitted screen normalized to `.0`, so `:0`, `:0.0` and `unix:0.0`
+/// share one renderer while `:0.1` gets its own.
 pub(crate) fn endpoint_display_key(display: &str) -> String {
     let (host, rest) = display.split_once(':').unwrap_or(("", display));
     let host = if host == "unix" { "" } else { host };
-    let number = rest.split_once('.').map_or(rest, |(number, _)| number);
-    format!("{host}:{number}")
+    let (number, screen) = rest.split_once('.').unwrap_or((rest, "0"));
+    let screen = if screen.is_empty() { "0" } else { screen };
+    format!("{host}:{number}.{screen}")
 }
 
 impl Endpoint {

@@ -280,16 +280,22 @@ fn a_sealed_socket_is_mode_0600() {
 }
 
 #[test]
-fn one_display_named_with_or_without_a_screen_or_unix_host_is_one_endpoint() {
+fn one_screen_with_or_without_zero_or_unix_host_is_one_endpoint() {
     let root = Path::new("/state");
     let base = Endpoint::for_display(":0", root, None);
-    for same in [":0.0", ":0.1", "unix:0", "unix:0.0"] {
+    for same in [":0.0", "unix:0", "unix:0.0"] {
         assert_eq!(base, Endpoint::for_display(same, root, None), "{same}");
     }
-    for other in [":1", "host:0", "host:0.0"] {
+    assert_eq!(
+        Endpoint::for_display(":0.1", root, None),
+        Endpoint::for_display("unix:0.1", root, None),
+    );
+    for other in [":0.1", ":1", "host:0", "host:0.0"] {
         assert_ne!(base, Endpoint::for_display(other, root, None), "{other}");
     }
-    assert_eq!(endpoint_display_key("host:10.0"), "host:10");
+    assert_eq!(endpoint_display_key("host:10"), "host:10.0");
+    assert_eq!(endpoint_display_key("host:10.0"), "host:10.0");
+    assert_eq!(endpoint_display_key("host:10.1"), "host:10.1");
 }
 
 #[test]
