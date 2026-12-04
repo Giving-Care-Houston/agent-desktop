@@ -122,7 +122,7 @@ run() {
 }
 
 if command -v node >/dev/null 2>&1; then
-    run "Docs changelog parity on a release bump" node scripts/check-docs-changelog.js
+    run "Docs changelog covers a release bump" node scripts/check-docs-changelog.js
 else
     printf 'pre-commit: node not found in PATH — skipping the docs changelog gate (CI gate)\n'
 fi

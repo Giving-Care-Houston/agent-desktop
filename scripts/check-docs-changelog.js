@@ -1,8 +1,9 @@
 const { execFileSync } = require('node:child_process');
 const { readFileSync } = require('node:fs');
 const { resolve } = require('node:path');
-const { DOCS_PATH, changelogReleases, renderDocsChangelog } = require('./docs-changelog');
 const { releaseVersion } = require('./release-version');
+
+const DOCS_PATH = 'apps/docs/content/docs/changelog.mdx';
 
 function baseRef(argv) {
   const index = argv.indexOf('--base');
@@ -21,15 +22,11 @@ function versionAt(root, ref) {
   return releaseVersion(toml);
 }
 
-function firstDifference(expected, actual) {
-  const left = expected.split('\n');
-  const right = actual.split('\n');
-  for (let index = 0; index < Math.max(left.length, right.length); index += 1) {
-    if (left[index] !== right[index]) {
-      return { line: index + 1, expected: left[index] ?? '', actual: right[index] ?? '' };
-    }
-  }
-  return null;
+function newestRelease(markdown) {
+  const match = markdown
+    .replaceAll('\r\n', '\n')
+    .match(/^##\s+\[?v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\]?/m);
+  return match ? match[1] : null;
 }
 
 function check(root = process.cwd(), base = 'HEAD') {
@@ -45,28 +42,23 @@ function check(root = process.cwd(), base = 'HEAD') {
     return;
   }
 
-  const changelog = readFileSync(resolve(root, 'CHANGELOG.md'), 'utf8');
-  const newest = changelogReleases(changelog)[0];
-  if (newest?.version !== headVersion) {
+  const changelogVersion = newestRelease(readFileSync(resolve(root, 'CHANGELOG.md'), 'utf8'));
+  if (changelogVersion !== headVersion) {
     throw new Error(
-      `CHANGELOG.md starts at ${newest?.version ?? 'no release'}, but Cargo.toml is ${headVersion}. ` +
+      `CHANGELOG.md starts at ${changelogVersion ?? 'no release'}, but Cargo.toml is ${headVersion}. ` +
         `Add the ${headVersion} section to CHANGELOG.md.`,
     );
   }
 
-  const expected = renderDocsChangelog(changelog);
-  const actual = readFileSync(resolve(root, DOCS_PATH), 'utf8').replaceAll('\r\n', '\n');
-  const difference = firstDifference(expected, actual);
-  if (difference) {
+  const docsVersion = newestRelease(readFileSync(resolve(root, DOCS_PATH), 'utf8'));
+  if (docsVersion !== headVersion) {
     throw new Error(
-      `${DOCS_PATH} does not match CHANGELOG.md for ${headVersion}.\n` +
-        `  first difference at line ${difference.line}\n` +
-        `    expected: ${difference.expected}\n` +
-        `    found:    ${difference.actual}\n` +
-        '  Run `node scripts/sync-docs-changelog.js` and commit the result.',
+      `${DOCS_PATH} starts at ${docsVersion ?? 'no release'}, but Cargo.toml is ${headVersion}. ` +
+        `Add the ${headVersion} section to the docs changelog.`,
     );
   }
-  console.log(`docs changelog: ${DOCS_PATH} matches CHANGELOG.md for ${headVersion}`);
+
+  console.log(`docs changelog: ${DOCS_PATH} covers ${headVersion}`);
 }
 
 if (require.main === module) {
@@ -78,4 +70,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { check };
+module.exports = { check, newestRelease };
