@@ -72,7 +72,7 @@ struct Chord {
 
 impl Chord {
     fn plan(combo: &KeyCombo) -> Result<Self, AdapterError> {
-        match side_modifier_key(combo) {
+        match combo.side_modifier_key() {
             Some(side) => Ok(Self {
                 modifier_vks: unique_vks(
                     combo
@@ -92,10 +92,6 @@ impl Chord {
             }
         }
     }
-}
-
-fn side_modifier_key(combo: &KeyCombo) -> Option<Modifier> {
-    Modifier::from_name(&combo.key.to_ascii_lowercase()).filter(Modifier::is_side_specific)
 }
 
 fn press_chord(

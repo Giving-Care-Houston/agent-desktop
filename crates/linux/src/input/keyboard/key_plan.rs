@@ -69,8 +69,7 @@ pub(crate) fn key_up_steps(codes: &[(Modifier, u8)]) -> Vec<Step> {
 /// as key `rctrl` with modifiers `[LeftCtrl]`) is a modifier-only press: the
 /// name joins the held modifiers and no key is looked up for it.
 pub(crate) fn modifier_only_chord(combo: &KeyCombo) -> Option<Vec<Modifier>> {
-    let side =
-        Modifier::from_name(&combo.key.to_ascii_lowercase()).filter(Modifier::is_side_specific)?;
+    let side = combo.side_modifier_key()?;
     Some(
         combo
             .modifiers

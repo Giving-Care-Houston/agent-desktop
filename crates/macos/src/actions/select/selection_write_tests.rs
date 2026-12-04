@@ -4,7 +4,7 @@ use accessibility_sys::{
     kAXErrorNoValue, kAXErrorNotImplemented, kAXErrorSuccess,
 };
 
-use super::{FULL_SETTLE, REFUSED_SETTLE, Resolution, WriteCode};
+use super::{FULL_SETTLE, REFUSED_SETTLE, WriteCode, settle_write};
 
 #[test]
 fn ax_codes_classify_by_whether_the_write_may_have_landed() {
@@ -28,21 +28,33 @@ fn ax_codes_classify_by_whether_the_write_may_have_landed() {
 
 #[test]
 fn every_write_that_was_sent_is_read_back_and_only_a_visible_refusal_changes_nothing() {
-    use Resolution as R;
     use WriteCode as W;
-    let table = [
-        (W::Accepted, true, R::Verified),
-        (W::Accepted, false, R::Unverified),
-        (W::Uncertain, true, R::Verified),
-        (W::Uncertain, false, R::Uncertain),
-        (W::Refused, true, R::Verified),
-        (W::Refused, false, R::NotDelivered),
-        (W::NotSent, true, R::NotSent),
-        (W::NotSent, false, R::NotSent),
-    ];
-    for (code, shown, expected) in table {
-        assert_eq!(code.resolve(shown), expected, "{code:?} shown={shown}");
-    }
+    use agent_desktop_core::{
+        AdapterError, DeliveryObservation, DeliveryOutcome, DeliverySemantics,
+    };
+    let verified = DeliveryOutcome::Delivered(DeliveryObservation::Verified);
+    assert_eq!(settle_write(W::Accepted, true, Ok(true)).unwrap(), verified);
+    assert_eq!(
+        settle_write(W::Uncertain, true, Ok(true)).unwrap(),
+        verified
+    );
+    assert_eq!(settle_write(W::Refused, true, Ok(true)).unwrap(), verified);
+    assert_eq!(
+        settle_write(W::Accepted, false, Ok(true))
+            .unwrap_err()
+            .disposition,
+        DeliverySemantics::delivered_unverified()
+    );
+    assert_eq!(
+        settle_write(W::Refused, false, Ok(true)).unwrap(),
+        DeliveryOutcome::NotDelivered
+    );
+    assert!(settle_write(W::Uncertain, false, Err(AdapterError::permission_denied())).is_err());
+    assert_eq!(
+        settle_write(W::NotSent, true, Ok(true)).unwrap(),
+        DeliveryOutcome::NotDelivered
+    );
+    assert!(settle_write(W::NotSent, false, Err(AdapterError::permission_denied())).is_err());
 }
 
 #[test]

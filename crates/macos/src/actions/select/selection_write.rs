@@ -16,15 +16,6 @@ pub(crate) enum WriteCode {
     NotSent,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Resolution {
-    Verified,
-    NotDelivered,
-    Unverified,
-    Uncertain,
-    NotSent,
-}
-
 impl WriteCode {
     #[cfg(any(target_os = "macos", test))]
     pub(crate) fn from_ax(error: i32) -> Self {
@@ -55,16 +46,6 @@ impl WriteCode {
             Self::NotSent => None,
         }
     }
-
-    pub(crate) fn resolve(self, shown: bool) -> Resolution {
-        match (self, shown) {
-            (Self::NotSent, _) => Resolution::NotSent,
-            (_, true) => Resolution::Verified,
-            (Self::Accepted, false) => Resolution::Unverified,
-            (Self::Uncertain, false) => Resolution::Uncertain,
-            (Self::Refused, false) => Resolution::NotDelivered,
-        }
-    }
 }
 
 pub(crate) fn unverified_error() -> AdapterError {
@@ -84,7 +65,6 @@ pub(crate) fn write_and_read_back(
     deadline: agent_desktop_core::Deadline,
     shown: impl Fn(Duration) -> bool,
 ) -> Result<agent_desktop_core::DeliveryOutcome, AdapterError> {
-    use agent_desktop_core::{DeliveryObservation, DeliveryOutcome};
     use core_foundation::base::TCFType;
     let cf_attr = core_foundation::string::CFString::new(attribute);
     let error = crate::tree::properties::ax_ipc::set_attribute_value(
@@ -100,16 +80,26 @@ pub(crate) fn write_and_read_back(
         error,
     );
     let code = WriteCode::from_ax(error);
-    let Some(budget) = code.readback_budget() else {
-        return classified.map(|_| DeliveryOutcome::NotDelivered);
+    let shown = match code.readback_budget() {
+        Some(budget) => shown(budget),
+        None => false,
     };
-    match code.resolve(shown(budget)) {
-        Resolution::Verified => Ok(DeliveryOutcome::Delivered(DeliveryObservation::Verified)),
-        Resolution::NotDelivered => Ok(DeliveryOutcome::NotDelivered),
-        Resolution::Unverified => Err(unverified_error()),
-        Resolution::Uncertain | Resolution::NotSent => {
-            classified.map(|_| DeliveryOutcome::NotDelivered)
-        }
+    settle_write(code, shown, classified)
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn settle_write(
+    code: WriteCode,
+    shown: bool,
+    classified: Result<bool, AdapterError>,
+) -> Result<agent_desktop_core::DeliveryOutcome, AdapterError> {
+    use agent_desktop_core::{DeliveryObservation, DeliveryOutcome};
+    match (code, shown) {
+        (WriteCode::NotSent, _) => classified.map(|_| DeliveryOutcome::NotDelivered),
+        (_, true) => Ok(DeliveryOutcome::Delivered(DeliveryObservation::Verified)),
+        (WriteCode::Accepted, false) => Err(unverified_error()),
+        (WriteCode::Uncertain, false) => classified.map(|_| DeliveryOutcome::NotDelivered),
+        (WriteCode::Refused, false) => Ok(DeliveryOutcome::NotDelivered),
     }
 }
 

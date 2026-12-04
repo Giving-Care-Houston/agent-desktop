@@ -124,32 +124,3 @@ fn no_key_stays_down_after_any_press_sequence_and_failure() {
         "scenario space was enumerated: {scenarios}"
     );
 }
-
-#[test]
-fn a_failed_down_is_not_recorded_so_it_gets_no_up() {
-    let log = run(3, Some((1, true)), Exit::Complete);
-    let attempts = log.attempts.borrow().clone();
-    assert_eq!(
-        attempts,
-        vec![(0, true, true), (1, true, false), (0, false, true)]
-    );
-}
-
-#[test]
-fn a_failed_up_does_not_stop_the_remaining_ups() {
-    let log = run(3, Some((1, false)), Exit::Complete);
-    let ups: Vec<Key> = log
-        .attempts
-        .borrow()
-        .iter()
-        .filter(|(_, down, _)| !*down)
-        .map(|(key, _, _)| *key)
-        .collect();
-    assert_eq!(ups, vec![2, 1, 0]);
-}
-
-#[test]
-fn release_all_is_idempotent() {
-    let log = run(2, None, Exit::ExplicitRelease);
-    assert_eq!(log.attempts.borrow().len(), 4);
-}

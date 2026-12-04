@@ -4,9 +4,7 @@
 //! the target window's process and top-level window, and the element or a near
 //! ancestor takes the same click chain as `click <ref>`.
 
-use agent_desktop_core::{
-    ActionResult, AdapterError, Deadline, MouseEvent, OperationReport, OperationTarget, covered,
-};
+use agent_desktop_core::{AdapterError, Deadline, MouseEvent, OperationReport, covered};
 
 #[cfg(target_os = "windows")]
 pub(crate) fn click_window(
@@ -24,16 +22,6 @@ pub(crate) fn click_window(
     _deadline: Deadline,
 ) -> Result<OperationReport, AdapterError> {
     Err(AdapterError::not_supported("mouse_click_for_window"))
-}
-
-/// The report of an action that runs only after its target is built, so a
-/// target that cannot be built never follows a landed action.
-fn deliver_to_target(
-    target: Result<OperationTarget, AdapterError>,
-    act: impl FnOnce() -> Result<ActionResult, AdapterError>,
-) -> Result<OperationReport, AdapterError> {
-    let target = target?;
-    Ok(OperationReport::new(act()?, target))
 }
 
 fn admit_hit(
@@ -55,7 +43,7 @@ fn admit_hit(
 
 #[cfg(target_os = "windows")]
 mod live {
-    use super::{admit_hit, deliver_to_target};
+    use super::admit_hit;
     use crate::actions::click::{click_steps, clickable};
     use crate::tree::automation::automation_client;
     use crate::tree::element::UIAElement;
@@ -73,10 +61,11 @@ mod live {
         deadline: Deadline,
     ) -> Result<OperationReport, AdapterError> {
         let (element, target) = locate(window_id, event, deadline).map_err(AdapterError::unsent)?;
-        deliver_to_target(Ok(target), || {
-            let steps = click_steps(&element, InteractionPolicy::default(), deadline)?;
-            Ok(ActionResult::from_execution(&Action::Click, steps))
-        })
+        let steps = click_steps(&element, InteractionPolicy::default(), deadline)?;
+        Ok(OperationReport::new(
+            ActionResult::from_execution(&Action::Click, steps),
+            target,
+        ))
     }
 
     fn locate(

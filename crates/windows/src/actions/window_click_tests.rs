@@ -1,21 +1,5 @@
 use super::*;
 use agent_desktop_core::ErrorCode;
-use std::cell::Cell;
-
-#[test]
-fn a_target_that_cannot_be_built_stops_the_action_before_it_runs() {
-    let ran = Cell::new(false);
-    let error = deliver_to_target(
-        Err(AdapterError::new(ErrorCode::Internal, "no token")),
-        || {
-            ran.set(true);
-            Ok(ActionResult::delivered_unverified("click"))
-        },
-    )
-    .expect_err("no target");
-    assert_eq!(error.code, ErrorCode::Internal);
-    assert!(!ran.get());
-}
 
 #[test]
 fn a_hit_of_another_process_or_top_level_window_is_refused() {

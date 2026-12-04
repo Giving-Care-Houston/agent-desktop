@@ -6,19 +6,31 @@
 //! window.
 
 use agent_desktop_core::{
-    ActionResult, ActionStep, AdapterError, Deadline, DeliveryObservation, DeliverySemantics,
-    ErrorCode, MouseEvent, OperationReport, OperationTarget, Point, Rect, StepMechanism,
-    is_plain_click, rect_contains, to_screen,
+    ActionResult, ActionStep, AdapterError, Deadline, DeliveryObservation, DeliveryOutcome,
+    DeliverySemantics, ErrorCode, MouseButton, MouseEvent, MouseEventKind, OperationReport,
+    OperationTarget, Point, Rect, StepMechanism, WindowInfo, find_actionable, is_plain_click,
+    rect_contains, soft, to_screen,
 };
+use core_graphics::event::{CGEventType, CGMouseButton, EventField};
+use std::time::Duration;
 
-use super::window_click_deliver::deliver;
-use super::window_click_press::press_at;
+use super::DeliveryTracker;
+use super::ax_perform::{advertises_action, perform_observed_action};
 use crate::input::mouse::window_click_pid::WindowClickRoute;
+use crate::input::mouse::{
+    create_event_with_source, ensure_budget, event_flags, event_source, sleep_bounded,
+};
 use crate::system::window::cg_window::WindowRecord;
 use crate::system::window::cg_window_stack::capture_stack_once;
-use crate::system::window::window_resolve::{parse_window_number, window_not_found};
+use crate::system::window::window_resolve::{
+    exact_record, observation_window_element, parse_window_number, window_not_found,
+};
+use crate::tree::hit_test::hit_at_position;
+use crate::tree::{AXElement, element_for_pid, properties::ax_ipc, surface_read};
 
 pub(super) const PRESS: &str = "AXPress";
+const PRESS_HOLD: Duration = Duration::from_millis(10);
+const REPEAT_GAP: Duration = Duration::from_millis(30);
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Refusal {
@@ -70,12 +82,10 @@ fn click_resolved(
 }
 
 fn live_record(window_id: &str, deadline: Deadline) -> Result<WindowRecord, AdapterError> {
-    let unknown = || Refusal::UnknownWindow.into_error(window_id);
-    let number = parse_window_number(window_id)
+    parse_window_number(window_id)
         .filter(|number| u32::try_from(*number).is_ok())
-        .ok_or_else(unknown)?;
-    crate::system::window::cg_window_exact::exact_window_record_until(number, deadline)?
-        .ok_or_else(unknown)
+        .ok_or_else(|| Refusal::UnknownWindow.into_error(window_id))?;
+    exact_record(window_id, deadline)
 }
 
 /// The press rung runs for a plain left click only, because a press cannot
@@ -180,6 +190,131 @@ fn report(landed: Landed) -> ActionResult {
 
 fn press_step() -> ActionStep {
     ActionStep::succeeded(PRESS).with_mechanism(StepMechanism::SemanticApi)
+}
+
+/// Presses the element under a screen point of the window, or the nearest
+/// ancestor that advertises `AXPress`. The hit element must belong to the
+/// target window and process, so a popup or a window of another application at
+/// the same point is never pressed. `None` means nothing there can be pressed.
+fn press_at(
+    window: &WindowInfo,
+    pid: i32,
+    screen: &Point,
+    deadline: Deadline,
+) -> Result<Option<DeliveryObservation>, AdapterError> {
+    let window = match observation_window_element(window, deadline) {
+        Ok(element) => element,
+        Err(error) if error.code == ErrorCode::Timeout => return Err(error),
+        Err(_) => return Ok(None),
+    };
+    let Some(hit) = hit_at_position(&element_for_pid(pid), screen, deadline) else {
+        return Ok(None);
+    };
+    if !belongs_to(&hit, pid, &window, deadline)? {
+        return Ok(None);
+    }
+    let pressable = find_actionable(
+        hit,
+        |element| Ok::<_, AdapterError>(advertises_action(element, PRESS, deadline) == Some(true)),
+        |element| {
+            Ok(surface_read::element(element, "AXParent", deadline)
+                .ok()
+                .flatten())
+        },
+    )?;
+    let Some(element) = pressable else {
+        return Ok(None);
+    };
+    Ok(match perform_observed_action(&element, PRESS, deadline)? {
+        DeliveryOutcome::Delivered(observation) => Some(observation),
+        _ => None,
+    })
+}
+
+fn belongs_to(
+    hit: &AXElement,
+    pid: i32,
+    window: &AXElement,
+    deadline: Deadline,
+) -> Result<bool, AdapterError> {
+    if ax_ipc::pid(hit, deadline) != Ok(pid) {
+        return Ok(false);
+    }
+    let role = soft(surface_read::string(hit, "AXRole", deadline))?;
+    let owner = if role.as_deref() == Some("AXWindow") {
+        Some(hit.clone())
+    } else {
+        soft(surface_read::element(hit, "AXWindow", deadline))?
+    };
+    Ok(owner
+        .is_some_and(|owner| crate::tree::properties::capabilities::same_element(&owner, window)))
+}
+
+fn button_events(button: &MouseButton) -> (CGMouseButton, CGEventType, CGEventType) {
+    match button {
+        MouseButton::Left => (
+            CGMouseButton::Left,
+            CGEventType::LeftMouseDown,
+            CGEventType::LeftMouseUp,
+        ),
+        MouseButton::Right => (
+            CGMouseButton::Right,
+            CGEventType::RightMouseDown,
+            CGEventType::RightMouseUp,
+        ),
+        MouseButton::Middle => (
+            CGMouseButton::Center,
+            CGEventType::OtherMouseDown,
+            CGEventType::OtherMouseUp,
+        ),
+    }
+}
+
+fn deliver(
+    route: &WindowClickRoute,
+    event: &MouseEvent,
+    deadline: Deadline,
+    verify: &mut dyn FnMut() -> Result<(), AdapterError>,
+) -> Result<(), AdapterError> {
+    let MouseEventKind::Click { count } = event.kind else {
+        return Err(AdapterError::new(
+            ErrorCode::InvalidArgs,
+            "Window input requires a mouse click",
+        )
+        .unsent());
+    };
+    let source = event_source()?;
+    let (cg_button, down_type, up_type) = button_events(&event.button);
+    let flags = event_flags(&event.modifiers);
+    let make = |event_type| {
+        create_event_with_source(&source, event_type, route.screen(), cg_button, flags)
+    };
+    let mut delivery = DeliveryTracker::default();
+    let moved = make(CGEventType::MouseMoved)?;
+    verify()?;
+    route.stamp(&moved);
+    moved.post_to_pid(route.pid());
+    delivery.mark_delivered();
+    sleep_bounded(deadline, REPEAT_GAP, delivery)?;
+    for state in 1..=count {
+        ensure_budget(deadline, delivery)?;
+        let down = make(down_type).map_err(|error| delivery.annotate(error))?;
+        let up = make(up_type).map_err(|error| delivery.annotate(error))?;
+        down.set_integer_value_field(EventField::MOUSE_EVENT_CLICK_STATE, i64::from(state));
+        up.set_integer_value_field(EventField::MOUSE_EVENT_CLICK_STATE, i64::from(state));
+        verify().map_err(|error| delivery.annotate(error))?;
+        route.stamp(&down);
+        down.post_to_pid(route.pid());
+        delivery.mark_delivered();
+        let held = sleep_bounded(deadline, PRESS_HOLD, delivery);
+        route.stamp(&up);
+        up.post_to_pid(route.pid());
+        held?;
+        if state < count {
+            sleep_bounded(deadline, REPEAT_GAP, delivery)?;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

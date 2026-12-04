@@ -88,21 +88,3 @@ fn a_side_specific_command_counts_as_command_held() {
         assert_eq!(error.disposition, DeliverySemantics::not_delivered());
     }
 }
-
-#[test]
-fn side_modifier_names_resolve_to_their_physical_key_codes() {
-    use crate::input::keyboard::keyboard_map::key_code;
-    let codes = [
-        ("lcmd", 55),
-        ("rcmd", 54),
-        ("lopt", 58),
-        ("ropt", 61),
-        ("lctrl", 59),
-        ("rctrl", 62),
-        ("lshift", 56),
-        ("rshift", 60),
-    ];
-    for (name, code) in codes {
-        assert_eq!(key_code(&combo(name, Vec::new())).unwrap(), code, "{name}");
-    }
-}

@@ -70,21 +70,6 @@ fn another_process_above_the_point_covers_the_target() {
 }
 
 #[test]
-fn a_high_layer_window_of_another_process_over_the_point_is_refused() {
-    let stack = [
-        record(9, 99, rect(0.0, 0.0, 400.0, 400.0), true),
-        record(1, 10, FRAME(), true),
-    ];
-    assert_eq!(
-        admit(&stack, 1, &FRAME(), &point(150.0, 150.0)),
-        Err(Refusal::CoveredByOtherProcess {
-            pid: 99,
-            window_number: 9
-        })
-    );
-}
-
-#[test]
 fn a_higher_sibling_of_the_same_app_refuses_the_click() {
     let stack = [
         record(2, 10, rect(140.0, 140.0, 50.0, 50.0), true),

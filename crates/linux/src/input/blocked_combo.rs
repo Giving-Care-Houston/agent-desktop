@@ -35,7 +35,7 @@ pub(crate) fn is_blocked(combo: &KeyCombo) -> bool {
 /// A side-specific modifier name used as the key is blocked as its generic
 /// keysym, so `press lcmd` is refused exactly as `press super` is.
 fn blocked_key(combo: &KeyCombo) -> Option<u32> {
-    match Modifier::from_name(&combo.key.to_ascii_lowercase()).filter(Modifier::is_side_specific) {
+    match combo.side_modifier_key() {
         Some(side) => Some(modifier_keysym(&side.generic())),
         None => keysym_for_key(&combo.key).ok(),
     }

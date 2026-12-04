@@ -32,17 +32,13 @@ pub(crate) fn side_key(modifier: &Modifier) -> Option<(u16, CGEventFlags)> {
     Some((key_code, flag | CGEventFlags::from_bits_retain(device)))
 }
 
-pub(crate) fn side_modifier_key(key: &str) -> Option<Modifier> {
-    Modifier::from_name(key).filter(Modifier::is_side_specific)
-}
-
 /// Orders the physical keys of a combo. Side-specific modifiers go down as
 /// real keys, left to right, each carrying the flags of every key already held
 /// so apps that read the device bits see the true state. Side-neutral modifiers
 /// only set flags. The final key is a normal key, or the last side-specific
 /// modifier when the combo holds modifiers only.
 pub(crate) fn plan_steps(combo: &KeyCombo) -> Result<Vec<KeyStep>, AdapterError> {
-    let key_modifier = side_modifier_key(&combo.key);
+    let key_modifier = combo.side_modifier_key();
     let neutral: Vec<Modifier> = combo
         .modifiers
         .iter()
