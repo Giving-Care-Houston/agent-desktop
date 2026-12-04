@@ -29,8 +29,9 @@ impl SystemOps for MacOSAdapter {
         &self,
         deadline: Deadline,
     ) -> Result<InteractionLease, AdapterError> {
+        let root = crate::system::interaction_lock_root::interaction_lock_root()?;
         let Some(raw) = std::env::var_os(agent_desktop_core::INTERACTION_LEASE_FD_ENV) else {
-            return agent_desktop_core::acquire_unix_interaction_lease(deadline);
+            return agent_desktop_core::acquire_unix_interaction_lease(deadline, &root);
         };
         let raw = raw.into_string().map_err(|_| {
             AdapterError::new(
@@ -50,7 +51,7 @@ impl SystemOps for MacOSAdapter {
                 "Inherited interaction lease FD must be a nonnegative integer",
             ));
         }
-        agent_desktop_core::adopt_inherited_unix_interaction_lease(fd, deadline)
+        agent_desktop_core::adopt_inherited_unix_interaction_lease(fd, deadline, &root)
     }
 
     fn permission_report(&self, deadline: Deadline) -> Result<PermissionReport, AdapterError> {

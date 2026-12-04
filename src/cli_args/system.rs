@@ -7,10 +7,6 @@ fn default_launch_timeout() -> u64 {
     30000
 }
 
-fn default_wait_timeout() -> u64 {
-    30000
-}
-
 /// The app a command targets, written as `APP` or `--app APP`. Batch JSON
 /// names it with the `app` key.
 #[derive(Args, Debug, Deserialize, Default)]
@@ -274,12 +270,13 @@ pub(crate) struct WaitArgs {
     pub predicate: WaitPredicateArgs,
     #[arg(
         long,
-        default_value = "30000",
-        help = "Timeout in milliseconds for element/window/text waits"
+        help = "Timeout in milliseconds for every wait except a duration (default 30000)"
     )]
-    #[serde(default = "default_wait_timeout")]
-    pub timeout: u64,
-    #[arg(long, help = "Scope element, window, or text wait to this application")]
+    pub timeout: Option<u64>,
+    #[arg(
+        long,
+        help = "Scope a window, text, menu, surface, notification or event wait to this app"
+    )]
     pub app: Option<String>,
 }
 

@@ -23,6 +23,7 @@ pub(crate) mod snapshot_tree;
 pub(crate) mod stdin;
 pub(crate) mod system;
 pub(crate) mod trace;
+pub(crate) mod wait_core;
 
 pub(crate) use snapshot::SnapshotArgs;
 

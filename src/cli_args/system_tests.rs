@@ -79,7 +79,7 @@ fn wait_args_batch_json_flat_event_payload_deserializes_into_flattened_group() {
     assert_eq!(args.event.event.as_deref(), Some("app-launched"));
     assert_eq!(args.event.window_id.as_deref(), Some("w-7"));
     assert!(args.mode.element.is_none());
-    assert_eq!(args.timeout, 30000);
+    assert_eq!(args.timeout, None);
 }
 
 /// The three-way sibling flatten (`mode`/`event`/`predicate`) must still

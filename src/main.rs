@@ -276,19 +276,13 @@ fn execute_with_adapter(
 
     let adapter = build_adapter();
     let adapter: &dyn agent_desktop_core::PlatformAdapter = &adapter;
-    let report = if command_policy::requires_permission_report(&cmd) {
-        match deadline
+    let report = command_policy::admit(&cmd, || {
+        deadline
             .map_or_else(agent_desktop_core::Deadline::standard, Ok)
             .map_err(AppError::from)
             .and_then(|deadline| adapter.permission_report(deadline).map_err(AppError::from))
-        {
-            Ok(report) => report,
-            Err(err) => return Err(pre_dispatch_error(err)),
-        }
-    } else {
-        agent_desktop_core::PermissionReport::default()
-    };
-    command_policy::preflight(&cmd, &report)?;
+            .map_err(pre_dispatch_error)
+    })?;
     command_policy::preflight_context(&cmd, context)?;
 
     if debug.debug && report.screen_recording_denied() {

@@ -85,6 +85,7 @@ Request `--cdp` only for the step that needs it. `close-app` ends the exposure. 
 - Lifecycle verification: put an action immediately before its event `wait` in the same
   batch so the baseline is captured before the action; a later event wait can miss an
   already-completed transition. A surface a click opens late is a state: `wait --surface <kind> --app <app>`.
+  A timed-out event `wait` that took a baseline has no recovery hint (`details.retryable: false`): the event may predate its baseline, so a retry repeats the miss; check state with `wait --window`, `wait --surface` or `list-windows`, or put the action in the batch. `wait <ms>` needs no permission; `wait` options of another mode return `INVALID_ARGS`.
 - Several windows or copies of one app make `wait --text|--surface|--menu`, `list-surfaces` and `close-app` return `AMBIGUOUS_TARGET`; repeat with `--window-id <id>` from `list-windows`. `get` and `is` take `--timeout-ms`.
 - Targeting: use `find` when the role or name is known; explore a large window with
   a skeleton snapshot and a `--root` drill.
@@ -195,6 +196,5 @@ Do not bypass a blocked shortcut with `--force` unless the user authorized its
 effect. Notification indices are positions, not identities: list again and copy
 the expected app and title before a single-item mutation.
 
-Batch is not a transaction and does not roll back earlier entries.
-Never read a value through an app's own Copy command: it replaces the user's clipboard.
+Batch is not a transaction and does not roll back earlier entries. Never read a value through an app's own Copy command: it replaces the user's clipboard.
 Treat snapshots, screenshots, notification bodies, clipboard reads, and session artifacts as sensitive data.

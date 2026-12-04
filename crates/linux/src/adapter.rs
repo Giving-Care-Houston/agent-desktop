@@ -152,6 +152,14 @@ impl ObservationOps for LinuxAdapter {
         crate::tree::get_element_bounds(self.bus(), handle, deadline)
     }
 
+    fn get_insertion_caret(
+        &self,
+        handle: &NativeHandle,
+        deadline: Deadline,
+    ) -> Result<Option<Rect>, AdapterError> {
+        crate::tree::live_read::live_caret::get_insertion_caret(self.bus(), handle, deadline)
+    }
+
     fn observe_pointer(
         &self,
         handle: &NativeHandle,
