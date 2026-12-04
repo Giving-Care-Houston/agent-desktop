@@ -33,6 +33,8 @@ symlink resolves to the file macOS records the grant against). Automation may re
   a hosted control such as a permission password field works while its owner runs. A stale token never falls back to a
   look-alike search; refs from older binaries keep the host check. Elements without a token follow the core skill's
   uniqueness rule.
+- `launch` takes a display name, the name in the Mac's own language (`Calculadora`) or a bundle ID. On a running app,
+  `--env` and a non-path `--arg` refuse with `not_delivered`.
 - `list-windows` also lists a floating or panel window an app raises above the normal level, as accessory apps do with
   settings and panels, while it is on screen.
 - `list-windows` also lists a window on another Space or in full screen. `snapshot` and ref actions reach it without
@@ -53,10 +55,7 @@ symlink resolves to the file macOS records the grant against). Automation may re
   popover can appear a moment after the click that opens it: read it with `snapshot --app <app> --surface popover`.
 - `list-surfaces` lists the sheets, alerts and popovers of every window, not only the focused one. A modal dialog and a
   system service panel, such as AirDrop from a share, are `alert` surfaces; there is no `dialog` kind.
-- Notifications read Notification Center. `list-notifications` refuses with `POLICY_DENIED` while Notification Center is
-  closed because opening it takes focus, and works headless once the panel is open. On layouts with a grouped menu bar clock, a headed open requires the clock to be visible and unobstructed. `dismiss-notification`,
-  `dismiss-all-notifications` and `notification-action` always require `--headed`; use `--headed` only when the user
-  asks.
+- Notifications read Notification Center. `list-notifications` refuses with `POLICY_DENIED` while Notification Center is closed because opening it takes focus, and works headless once the panel is open. On layouts with a grouped menu bar clock, a headed open requires the clock to be visible and unobstructed. `dismiss-notification`, `dismiss-all-notifications` and `notification-action` always require `--headed`; use `--headed` only when the user asks.
 - Headless menu-opening and dialog-opening actions can refuse before delivery. A label ending in an ellipsis predicts a
   dialog; it does not prove one exists. A click on a button inside a popover refuses with `kind: popover_command`: a
   share item starts a service whose window takes the front. Stop on a headed-only refusal rather than changing mode.
