@@ -9,6 +9,10 @@ use x11rb::x11_utils::TryParse;
 
 use agent_desktop_core::{AdapterError, CursorOverlayControl, Deadline, FileLock};
 
+use crate::system::display::backend;
+use crate::system::display::display_server::DisplayServer;
+use crate::system::display::route::Route;
+
 #[path = "cursor_overlay_capture.rs"]
 mod capture;
 #[path = "cursor_overlay_draw.rs"]
@@ -50,20 +54,28 @@ fn connect(display: &str) -> Result<(RustConnection, usize), AdapterError> {
 pub(crate) fn update(control: &CursorOverlayControl) -> Result<(), AdapterError> {
     control.validate()?;
     let deadline = Deadline::after(4_000)?;
-    let display = match crate::system::display::display_server::require(deadline)? {
-        crate::system::display::route::Route::X11(display) => display,
-        crate::system::display::route::Route::Wayland => {
-            return Err(AdapterError::not_supported("cursor overlay on Wayland")
-                .with_details(serde_json::json!({"rendered": false, "cause": "wayland_session"})));
-        }
+    let session = match crate::system::display::display_server::require(deadline)? {
+        Route::X11(display) => DisplayServer::X11(display),
+        Route::Wayland => DisplayServer::Wayland,
     };
+    backend::cursor_overlay(&session, control, deadline)?.ok_or_else(|| {
+        AdapterError::not_supported("cursor overlay on Wayland")
+            .with_details(serde_json::json!({"rendered": false, "cause": "wayland_session"}))
+    })
+}
+
+pub(crate) fn draw(
+    display: &str,
+    control: &CursorOverlayControl,
+    deadline: Deadline,
+) -> Result<(), AdapterError> {
     let root = agent_desktop_core::session::agent_desktop_dir().map_err(error)?;
     let _lock = FileLock::acquire(
         &root.join(".x11-cursor.lock"),
         deadline,
         "cursor overlay update",
     )?;
-    let control = control.clone();
+    let (display, control) = (display.to_owned(), control.clone());
     crate::system::x11::start(move || apply(&display, &control))
         .finish(deadline)
         .ok_or_else(|| AdapterError::timeout("The X11 cursor overlay did not answer in time"))?

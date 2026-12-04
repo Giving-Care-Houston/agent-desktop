@@ -5,9 +5,13 @@ use agent_desktop_core::{AdapterError, Deadline, ErrorCode};
 use zbus::Connection;
 use zbus::zvariant::OwnedValue;
 
+use super::{BackendId, Capability, CompositorBackend};
 use crate::system::bus::bus_deadline::within;
 use crate::system::bus::bus_slice::within_slice;
 use crate::system::bus::session_bus::SessionBus;
+use crate::system::display::decide;
+use crate::system::display::display_server::DisplayServer;
+use agent_desktop_core::DisplayInfo;
 
 const SERVICE: &str = "org.gnome.Mutter.DisplayConfig";
 const PATH: &str = "/org/gnome/Mutter/DisplayConfig";
@@ -15,7 +19,7 @@ const INTERFACE: &str = "org.gnome.Mutter.DisplayConfig";
 const LOGICAL_LAYOUT: u32 = 1;
 
 /// The share of an X11 listing Mutter may take to supply scales.
-pub(crate) const OPTIONAL_SLICE: Duration = Duration::from_millis(500);
+pub(super) const OPTIONAL_SLICE: Duration = Duration::from_millis(500);
 
 /// One logical monitor as Mutter reports it. The reply carries position,
 /// scale, transform, the primary flag and the connectors driving it, but no
@@ -161,9 +165,7 @@ fn open_session(
 /// The compositor's logical monitor list, or `None` when the session bus has
 /// no Mutter answering it. Only the deadline itself and a monitor this tool
 /// cannot turn are errors.
-pub(crate) fn logical_monitors(
-    deadline: Deadline,
-) -> Result<Option<Vec<LogicalMonitor>>, AdapterError> {
+fn logical_monitors(deadline: Deadline) -> Result<Option<Vec<LogicalMonitor>>, AdapterError> {
     let Some(session) = open_session(deadline, deadline)? else {
         return Ok(None);
     };
@@ -179,7 +181,7 @@ pub(crate) fn logical_monitors(
 /// is reported as absent instead of spending the caller's budget, and so is a
 /// reply this tool cannot turn: an X11 listing reads its bounds from RandR and
 /// takes only the scales from here.
-pub(crate) fn logical_monitors_within(
+pub(super) fn logical_monitors_within(
     deadline: Deadline,
     slice: Duration,
 ) -> Result<Option<Vec<LogicalMonitor>>, AdapterError> {
@@ -194,6 +196,26 @@ pub(crate) fn logical_monitors_within(
     })
 }
 
+/// The Mutter `DisplayConfig` service on the session bus.
+pub(super) struct Mutter;
+
+impl CompositorBackend for Mutter {
+    fn id(&self) -> BackendId {
+        BackendId::Mutter
+    }
+
+    fn capabilities(&self) -> &'static [Capability] {
+        &[Capability::Displays]
+    }
+
+    fn displays(&self, deadline: Deadline) -> Result<Option<Vec<DisplayInfo>>, AdapterError> {
+        let Some(logical) = logical_monitors(deadline)? else {
+            return Ok(None);
+        };
+        decide(DisplayServer::Wayland, None, Some(logical)).map(Some)
+    }
+}
+
 #[cfg(test)]
-#[path = "display_mutter_tests.rs"]
+#[path = "mutter_tests.rs"]
 mod tests;
