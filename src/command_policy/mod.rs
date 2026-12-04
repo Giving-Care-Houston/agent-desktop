@@ -139,14 +139,16 @@ pub(crate) fn preflight_context(
 }
 
 pub(crate) fn requires_permission_report(cmd: &Commands) -> bool {
-    policy_for(cmd) != PermissionNeed::None
-        || matches!(
-            cmd,
-            Commands::Status | Commands::Permissions(_) | Commands::Batch(_)
-        )
+    match cmd {
+        Commands::Batch(args) => {
+            crate::batch::any_entry_needs_permission_report(&args.commands_json)
+        }
+        Commands::Status | Commands::Permissions(_) => true,
+        _ => policy_for(cmd) != PermissionNeed::None,
+    }
 }
 
-fn validate_args(cmd: &Commands) -> Result<(), AppError> {
+pub(crate) fn validate_args(cmd: &Commands) -> Result<(), AppError> {
     match cmd {
         Commands::Snapshot(args) => {
             if let Some(root) = &args.root {
@@ -197,11 +199,7 @@ fn validate_args(cmd: &Commands) -> Result<(), AppError> {
                 validate_ref_id(ref_id)?;
             }
         }
-        Commands::Wait(args) => {
-            if let Some(ref_id) = &args.mode.element {
-                validate_ref_id(ref_id)?;
-            }
-        }
+        Commands::Wait(args) => crate::dispatch::core_wait_args(args)?.validate_mode()?,
         Commands::DismissNotification(args)
             if args.expected_app.as_deref().is_none_or(str::is_empty)
                 && args.expected_title.as_deref().is_none_or(str::is_empty) =>

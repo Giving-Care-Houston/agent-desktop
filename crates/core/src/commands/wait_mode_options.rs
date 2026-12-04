@@ -129,6 +129,6 @@ fn foreign_option(option: &OwnedOption, kind: WaitKind) -> AppError {
 
 fn missing_wait_mode() -> AppError {
     AppError::invalid_input(
-        "Provide a duration (ms), --menu, --notification, --event, --element <ref>, --window <title>, or --text <text>",
+        "Provide a duration (ms), --menu, --menu-closed, --notification, --surface, --event, --element <ref>, --window <title>, or --text <text>",
     )
 }

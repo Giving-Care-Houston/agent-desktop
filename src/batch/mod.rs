@@ -31,8 +31,26 @@ mod baseline_tests;
 mod open_system_surface_parity_tests;
 
 #[cfg(test)]
+#[path = "wait_preflight_tests.rs"]
+mod wait_preflight_tests;
+
+#[cfg(test)]
 #[path = "sandbox_tests.rs"]
 mod sandbox_tests;
+
+/// A batch asks the platform for a permission report only when some entry
+/// reads one. Input that does not parse asks for it, so the entry error
+/// still surfaces from the normal preparation path.
+pub(crate) fn any_entry_needs_permission_report(input: &str) -> bool {
+    let Ok(items) = agent_desktop_core::commands::batch::parse_commands(input) else {
+        return true;
+    };
+    items.into_iter().any(|item| {
+        parse_command(item).map_or(true, |command| {
+            crate::command_policy::requires_permission_report(&command)
+        })
+    })
+}
 
 pub(crate) fn execute(
     args: BatchArgs,

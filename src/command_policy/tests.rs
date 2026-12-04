@@ -12,7 +12,7 @@ fn permission_report_is_collected_only_for_permission_consumers() {
     let status = Commands::Status;
     let list_displays = Commands::ListDisplays;
     let batch = Commands::Batch(crate::cli_args::batch::BatchArgs {
-        commands_json: "[]".into(),
+        commands_json: r#"[{"command":"status","args":{}}]"#.into(),
         stop_on_error: false,
         timeout_ms: 1,
     });
@@ -265,7 +265,6 @@ fn every_other_wait_still_needs_accessibility() {
         &["--notification"],
         &["--event", "window-opened"],
         &["--element", VALID_REF_ID],
-        &["50", "--action", "type"],
     ] {
         let command = cli_wait(arguments);
         assert_eq!(
@@ -298,4 +297,32 @@ fn batch_wait_policy_matches_the_direct_command() {
             preflight(&batched, &denied_report()).is_ok()
         );
     }
+}
+
+#[test]
+fn a_mixed_up_wait_is_invalid_args_even_when_permission_is_denied() {
+    for arguments in [
+        &["50", "--action", "type"][..],
+        &["50", "--app", "Finder"],
+        &["50", "--timeout", "100"],
+        &["--count", "2"],
+        &["--surface", "sheet", "--menu"],
+    ] {
+        let command = cli_wait(arguments);
+        let error = validate_args(&command).expect_err("mode is refused before any report");
+        assert_eq!(error.code(), "INVALID_ARGS", "{arguments:?}");
+        let error = preflight(&command, &denied_report()).expect_err("preflight refuses it");
+        assert_eq!(error.code(), "INVALID_ARGS", "{arguments:?}");
+    }
+}
+
+#[test]
+fn a_batch_asks_for_a_permission_report_only_when_an_entry_reads_one() {
+    let sleeps = r#"[{"command":"wait","args":{"ms":50}},{"command":"wait","args":{"ms":5}}]"#;
+    let reads = r#"[{"command":"wait","args":{"ms":50}},{"command":"wait","args":{"text":"hi"}}]"#;
+    let status = r#"[{"command":"status","args":{}}]"#;
+    assert!(!crate::batch::any_entry_needs_permission_report(sleeps));
+    assert!(crate::batch::any_entry_needs_permission_report(reads));
+    assert!(crate::batch::any_entry_needs_permission_report(status));
+    assert!(crate::batch::any_entry_needs_permission_report("not json"));
 }

@@ -188,7 +188,8 @@ ABI. A bare `@eN` ref returns
   `mode.pause` (`AdOptionalU64`, ms), `mode.element`, `mode.window` (waits for a
   window with that title), `mode.text`, or one of `mode.surfaces.menu`,
   `.menu_closed`, `.notification`; add the `predicate` group (`predicate`,
-  `value`, `action`, `count`) and `scope.timeout_ms` / `scope.app`. The CLI event
+  `value`, `action`, `count`) and `scope.timeout_ms` / `scope.app`. `scope.app` is refused with `mode.pause` or
+  `mode.element` (`INVALID_ARGS`). The CLI event
   wait (`--event`, `--window-id`) is not exposed. Zero-initialize `AdWaitArgs` and
   validate the struct size against `AD_WAIT_ARGS_SIZE` / `ad_wait_args_size()`
   before calling. The output is a `{version, ok, command, data}` envelope freed with

@@ -254,11 +254,7 @@ pub(crate) fn parse_event_kind(event: &str) -> Result<EventKind, AppError> {
     })
 }
 
-const EVENT_TIMEOUT_ADVICE: &str = "The baseline is captured when this wait starts, so an event that \
-    already happened before that point cannot be seen, and retrying this wait repeats the same miss. \
-    Check the current state with a state wait (wait --window <title> or wait --surface <kind>) or with \
-    list-windows. To wait on an action's effect, put the action and the event wait in one batch so the \
-    baseline is taken before the action runs.";
+const EVENT_TIMEOUT_ADVICE: &str = "An event wait sees only events after its baseline, which is taken when the wait starts, or before the earlier entries run inside a batch. An event that already happened cannot be seen, so retrying this wait repeats the same miss. Check the current state with a state wait (wait --window <title> or wait --surface <kind>) or with list-windows. When an action causes the event, put the action and the event wait in one batch.";
 
 fn timeout_err(
     event: &str,
@@ -273,7 +269,6 @@ fn timeout_err(
         "event": event,
         "app": app,
         "timeout_ms": timeout_ms,
-        "retryable": false,
         "baseline_counts": baseline.map(|base| json!({
             "windows": base.windows.len(),
             "apps": base.apps.len(),
@@ -283,14 +278,14 @@ fn timeout_err(
     if let Some(err) = last_error {
         details["last_error"] = err;
     }
-    Err(AppError::Adapter(
-        AdapterError::timeout(format!(
-            "Event '{event}' did not occur within {timeout_ms}ms"
-        ))
-        .with_suggestion(EVENT_TIMEOUT_ADVICE)
-        .with_details(details)
-        .with_disposition(crate::DeliverySemantics::uncertain()),
-    ))
+    let mut error = AdapterError::timeout(format!(
+        "Event '{event}' did not occur within {timeout_ms}ms"
+    ));
+    if baseline.is_some() {
+        details["retryable"] = json!(false);
+        error = error.with_suggestion(EVENT_TIMEOUT_ADVICE);
+    }
+    Err(AppError::Adapter(error.with_details(details)))
 }
 
 #[cfg(test)]

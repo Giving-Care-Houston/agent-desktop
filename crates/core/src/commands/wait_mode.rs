@@ -103,6 +103,12 @@ impl WaitMode {
 impl WaitArgs {
     /// True when the arguments parse to a plain duration wait, which reads no
     /// accessibility state and so needs no permission.
+    /// Refuses arguments that do not name exactly one wait mode with only
+    /// the options that mode owns, before any platform state is read.
+    pub fn validate_mode(&self) -> Result<(), AppError> {
+        WaitMode::from_args(self.clone()).map(|_| ())
+    }
+
     pub fn waits_on_duration_only(&self) -> bool {
         matches!(WaitMode::from_args(self.clone()), Ok(WaitMode::Sleep(_)))
     }
@@ -132,7 +138,7 @@ fn event_mode(args: WaitArgs) -> Result<WaitMode, AppError> {
 pub(crate) fn ambiguous_wait_mode() -> AppError {
     AppError::invalid_input_with_suggestion(
         "wait accepts exactly one mode",
-        "Use one of: ms, --element, --window, --text, --menu, --menu-closed, --notification, or --event.",
+        "Use one of: ms, --element, --window, --text, --menu, --menu-closed, --notification, --surface, or --event.",
     )
 }
 

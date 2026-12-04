@@ -276,6 +276,7 @@ fn execute_with_adapter(
 
     let adapter = build_adapter();
     let adapter: &dyn agent_desktop_core::PlatformAdapter = &adapter;
+    command_policy::validate_args(&cmd)?;
     let report = if command_policy::requires_permission_report(&cmd) {
         match deadline
             .map_or_else(agent_desktop_core::Deadline::standard, Ok)

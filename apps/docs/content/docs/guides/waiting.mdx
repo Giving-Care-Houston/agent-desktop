@@ -74,7 +74,7 @@ agent-desktop batch '[
 
 On Linux this returned the new window 144 ms after the launch; the [`wait` reference](/desktop/commands/wait#event) shows the result. A misspelled `--app` makes closing events such as `app-terminated` return at once with `target_unresolved: true`, so check the name with `list-apps` first.
 
-An event wait that times out returns `TIMEOUT` with `disposition.retry` set to `unsafe` and no retry hint. Retrying the same wait repeats the miss, because an event that happened before the baseline cannot be seen. Check the current state with `wait --window TITLE --app APP`, `wait --surface KIND --app APP`, or `list-windows`, or put the action and the event wait in one batch.
+An event wait that times out after it took a baseline returns `TIMEOUT` with `details.retryable: false` and no retry hint. Retrying the same wait repeats the miss, because an event that happened before the baseline cannot be seen. Check the current state with `wait --window TITLE --app APP`, `wait --surface KIND --app APP`, or `list-windows`, or put the action and the event wait in one batch.
 
 ## Wait for a menu
 

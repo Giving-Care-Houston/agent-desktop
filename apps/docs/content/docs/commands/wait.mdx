@@ -38,8 +38,8 @@ agent-desktop wait --event KIND [--app NAME] [--window TITLE] [--window-id ID]
     <tr><td><code>--surface KIND</code></td><td>none</td><td>Wait until a surface of this kind is open in the app: <code>popover</code>, <code>sheet</code>, <code>alert</code>, <code>menu</code>, or <code>any</code>. A surface that is already open matches at once.</td></tr>
     <tr><td><code>--event KIND</code></td><td>none</td><td>Wait for a lifecycle signal: <code>window-opened</code>, <code>window-closed</code>, <code>app-launched</code>, <code>app-terminated</code>, <code>focus-changed</code>, <code>surface-appeared</code>, or <code>surface-dismissed</code>.</td></tr>
     <tr><td><code>--window-id ID</code></td><td>none</td><td>Narrow <code>window-opened</code>, <code>window-closed</code>, or <code>focus-changed</code> to one window.</td></tr>
-    <tr><td><code>--app NAME</code></td><td>none</td><td>Scope a window, text, menu, notification, surface, or event wait to one application. Element and time waits ignore it. A surface wait resolves the application once, at the start; without it the uniquely focused window's application is used, and a missing or ambiguous one is <code>APP_NOT_FOUND</code> or <code>AMBIGUOUS_TARGET</code>.</td></tr>
-    <tr><td><code>--timeout MS</code></td><td><code>30000</code></td><td>Timeout for every mode except <code>MS</code>, at most 86400000.</td></tr>
+    <tr><td><code>--app NAME</code></td><td>none</td><td>Scope a window, text, menu, notification, surface, or event wait to one application. Element and time waits refuse it with <code>INVALID_ARGS</code>. A surface wait resolves the application once, at the start; without it the uniquely focused window's application is used, and a missing or ambiguous one is <code>APP_NOT_FOUND</code> or <code>AMBIGUOUS_TARGET</code>.</td></tr>
+    <tr><td><code>--timeout MS</code></td><td><code>30000</code></td><td>Timeout for every mode except <code>MS</code>, which refuses it with <code>INVALID_ARGS</code>; at most 86400000.</td></tr>
   </tbody>
 </table>
 

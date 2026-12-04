@@ -157,3 +157,22 @@ fn surface_event_accepts_app_scope() {
 
     assert!(validate_wait_mode(&request).is_ok());
 }
+
+#[test]
+fn mode_lists_in_errors_name_every_mode_flag() {
+    let missing = WaitMode::from_args(args(mode())).err().expect("no mode");
+    let ambiguous = WaitMode::from_args(args(WaitModeArgs {
+        text: Some("a".into()),
+        window: Some("b".into()),
+        ..mode()
+    }))
+    .err()
+    .expect("two modes");
+    let text = format!(
+        "{missing:?} {ambiguous:?} {}",
+        missing.suggestion().unwrap_or_default()
+    );
+    for flag in ["--surface", "--menu-closed"] {
+        assert!(text.contains(flag), "{flag} missing from {text}");
+    }
+}
