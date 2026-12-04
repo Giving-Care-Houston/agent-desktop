@@ -261,7 +261,7 @@ pub(crate) mod fixture {
     pub(crate) fn modifier_events() -> Vec<(u16, bool)> {
         key_sink::recorded()
             .into_iter()
-            .map(|event| (event.vk, event.flags != 0))
+            .map(|event| (event.vk, event.flags & 0x0002 != 0))
             .collect()
     }
 
@@ -278,8 +278,6 @@ pub(crate) mod mouse_send;
 #[path = "mouse_tests.rs"]
 mod tests;
 pub(crate) mod window_click;
-#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-mod window_click_decide;
 
 #[cfg(all(test, target_os = "windows"))]
 #[path = "mouse_wheel_tests.rs"]

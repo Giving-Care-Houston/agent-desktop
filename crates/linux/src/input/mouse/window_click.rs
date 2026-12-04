@@ -7,16 +7,14 @@
 //! raised.
 
 use agent_desktop_core::{
-    ActionResult, ActionStep, AdapterError, Deadline, ErrorCode, InteractionLease, MouseButton,
-    MouseEvent, MouseEventKind, OperationReport, OperationTarget, StepMechanism, WindowInfo,
+    ActionResult, ActionStep, AdapterError, Deadline, ErrorCode, InteractionLease, MouseEvent,
+    OperationReport, OperationTarget, Rect, StepMechanism, WindowInfo, find_actionable,
+    is_plain_click, nothing_actionable, to_screen,
 };
 use std::cell::RefCell;
 
 use zbus::Connection;
 
-use super::window_click_plan::{
-    ANCESTOR_DEPTH, Refusal, find_pressable, same_application, window_point,
-};
 use crate::actions::action_call::{do_action, resolve_verb};
 use crate::actions::context::Target;
 use crate::actions::write::mutation::WriteReply;
@@ -36,32 +34,8 @@ fn unsent(code: ErrorCode, message: &str) -> AdapterError {
     AdapterError::new(code, message).unsent()
 }
 
-fn refuse(refusal: Refusal) -> AdapterError {
-    match refusal {
-        Refusal::Outside => unsent(
-            ErrorCode::InvalidArgs,
-            "--window-xy lies outside the window's current frame",
-        )
-        .with_suggestion("Read the window bounds with 'list-windows' and aim inside them"),
-        Refusal::NoGeometry => unsent(
-            ErrorCode::ActionFailed,
-            "The window reports no frame, so the point cannot be placed",
-        ),
-    }
-}
-
-fn require_plain_click(event: &MouseEvent) -> Result<(), AdapterError> {
-    match event.kind {
-        MouseEventKind::Click { count: 1 }
-            if matches!(event.button, MouseButton::Left) && event.modifiers.is_empty() =>
-        {
-            Ok(())
-        }
-        _ => Err(unsent(
-            ErrorCode::ActionNotSupported,
-            "A window click through the accessibility bus is a single plain left click",
-        )),
-    }
+fn same_bus(hit: &str, window: &str) -> bool {
+    !hit.is_empty() && hit == window
 }
 
 fn locate_window(
@@ -146,7 +120,12 @@ pub(crate) fn click_window(
     event: &MouseEvent,
     lease: &InteractionLease,
 ) -> Result<OperationReport, AdapterError> {
-    require_plain_click(event)?;
+    if !is_plain_click(event) {
+        return Err(unsent(
+            ErrorCode::ActionNotSupported,
+            "A window click through the accessibility bus is a single plain left click",
+        ));
+    }
     let deadline = lease.deadline();
     let session = bus.get(deadline)?;
     let connection = session.inner();
@@ -160,7 +139,14 @@ pub(crate) fn click_window(
             "The window's frame could not be read",
         )
     })?;
-    let point = window_point(&frame, &event.point).map_err(refuse)?;
+    let origin = Rect {
+        x: 0.0,
+        y: 0.0,
+        width: f64::from(frame.width),
+        height: f64::from(frame.height),
+    };
+    let local = to_screen(&origin, &event.point)?;
+    let point = (local.x as i32, local.y as i32);
     let mut nodes = BusNodes {
         connection,
         deadline,
@@ -178,15 +164,10 @@ pub(crate) fn click_window(
                 .collect::<Vec<_>>()
         })
         .filter(|chain| !chain.is_empty())
-        .ok_or_else(|| {
-            unsent(
-                ErrorCode::ActionNotSupported,
-                "Nothing in the window answers at that point",
-            )
-        })?;
+        .ok_or_else(nothing_actionable)?;
     if !chain
         .iter()
-        .all(|element| same_application(element.bus_name(), window.bus_name()))
+        .all(|element| same_bus(element.bus_name(), window.bus_name()))
     {
         return Err(unsent(
             ErrorCode::ActionFailed,
@@ -195,9 +176,8 @@ pub(crate) fn click_window(
     }
     let deepest = chain[chain.len() - 1].clone();
     let plan = RefCell::new(None);
-    let found = find_pressable(
+    let found = find_actionable(
         deepest,
-        ANCESTOR_DEPTH,
         |element| {
             let found = click_plan(bus, element, deadline)?;
             let pressable = found.is_some();
@@ -208,7 +188,7 @@ pub(crate) fn click_window(
             Ok(nodes
                 .verified_parent(element)?
                 .filter(|parent| {
-                    *parent != window && same_application(parent.bus_name(), window.bus_name())
+                    *parent != window && same_bus(parent.bus_name(), window.bus_name())
                 })
                 .map(|mut parent| {
                     parent.set_ancestry(ancestry::child(&window, None));
@@ -217,10 +197,7 @@ pub(crate) fn click_window(
         },
     )?;
     let (Some(element), Some(plan)) = (found, plan.into_inner()) else {
-        return Err(unsent(
-            ErrorCode::ActionNotSupported,
-            "No element at that point offers a click action",
-        ));
+        return Err(nothing_actionable());
     };
     press(bus, &element, &plan, deadline)?;
     Ok(OperationReport::new(
@@ -232,3 +209,7 @@ pub(crate) fn click_window(
         OperationTarget::for_window(&info)?,
     ))
 }
+
+#[cfg(test)]
+#[path = "window_click_tests.rs"]
+mod tests;

@@ -7,8 +7,8 @@
 
 use agent_desktop_core::{
     ActionResult, ActionStep, AdapterError, Deadline, DeliveryObservation, DeliveryOutcome,
-    DeliverySemantics, ErrorCode, MouseButton, MouseEvent, MouseEventKind, OperationReport,
-    OperationTarget, Point, Rect, StepMechanism, WindowInfo,
+    DeliverySemantics, ErrorCode, MouseEvent, MouseEventKind, OperationReport, OperationTarget,
+    Point, Rect, StepMechanism, WindowInfo, find_actionable, is_plain_click, to_screen,
 };
 
 use super::window_click_pid::{WindowClickRoute, deliver};
@@ -21,14 +21,12 @@ use crate::system::window::window_resolve::{
 use crate::tree::{AXElement, element_for_pid, properties::ax_ipc, surface_read};
 
 const PRESS: &str = "AXPress";
-const ANCESTOR_DEPTH: usize = 4;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Refusal {
     UnknownWindow,
     NotOnScreen,
     FrameChanged,
-    OutsideWindow,
     CoveredByOtherProcess { pid: i32, window_number: i64 },
     LowerSibling { window_number: i64 },
 }
@@ -65,7 +63,7 @@ fn click_resolved(
     let record = live_record(window_id, deadline)?;
     let (pid, number, frame) = (record.pid, record.window_number, record.bounds);
     let window = record.into_window_info(false, None, false)?;
-    let screen = to_screen(frame, &event.point).map_err(|r| r.into_error(window_id))?;
+    let screen = to_screen(&frame, &event.point)?;
     let target = OperationTarget::for_window(&window)?;
     let landed = run(
         is_plain_click(&event),
@@ -91,12 +89,6 @@ fn live_record(window_id: &str, deadline: Deadline) -> Result<WindowRecord, Adap
         .ok_or_else(unknown)
 }
 
-pub(super) fn is_plain_click(event: &MouseEvent) -> bool {
-    matches!(event.button, MouseButton::Left)
-        && event.modifiers.is_empty()
-        && matches!(event.kind, MouseEventKind::Click { count: 1 })
-}
-
 /// The press rung runs for a plain left click only, because a press cannot
 /// carry a button, a count or modifiers. The PID event runs only when the press
 /// rung found nothing pressable; a press failure ends the ladder.
@@ -112,17 +104,6 @@ pub(super) fn run(
     }
     pid_event()?;
     Ok(Landed::PidEvent)
-}
-
-pub(super) fn to_screen(bounds: Rect, local: &Point) -> Result<Point, Refusal> {
-    let inside = (0.0..bounds.width).contains(&local.x) && (0.0..bounds.height).contains(&local.y);
-    if !inside {
-        return Err(Refusal::OutsideWindow);
-    }
-    Ok(Point {
-        x: bounds.x + local.x,
-        y: bounds.y + local.y,
-    })
 }
 
 /// Admits the click when no visible window above the target holds the screen
@@ -178,10 +159,6 @@ impl Refusal {
                 AdapterError::new(ErrorCode::StaleRef, "Window frame changed before the click")
                     .with_suggestion("Run 'list-windows' again before retrying")
             }
-            Self::OutsideWindow => AdapterError::new(
-                ErrorCode::InvalidArgs,
-                "--window-xy must be inside the window frame",
-            ),
             Self::CoveredByOtherProcess { pid, window_number } => AdapterError::new(
                 ErrorCode::ActionFailed,
                 "Another application's window covers that point of the window",
@@ -230,16 +207,15 @@ fn press_at(
     if !belongs_to(&hit, pid, &window, deadline)? {
         return Ok(None);
     }
-    let pressable = find_pressable(
+    let pressable = find_actionable(
         hit,
-        ANCESTOR_DEPTH,
-        |element| advertises_action(element, PRESS, deadline) == Some(true),
+        |element| Ok::<_, AdapterError>(advertises_action(element, PRESS, deadline) == Some(true)),
         |element| {
-            surface_read::element(element, "AXParent", deadline)
+            Ok(surface_read::element(element, "AXParent", deadline)
                 .ok()
-                .flatten()
+                .flatten())
         },
-    );
+    )?;
     let Some(element) = pressable else {
         return Ok(None);
     };
@@ -248,17 +224,6 @@ fn press_at(
         DeliveryOutcome::Satisfied => Some(DeliveryObservation::Unverified),
         DeliveryOutcome::Delivered(observation) => Some(observation),
     })
-}
-
-fn find_pressable<T>(
-    hit: T,
-    depth: usize,
-    is_pressable: impl Fn(&T) -> bool,
-    parent: impl Fn(&T) -> Option<T>,
-) -> Option<T> {
-    std::iter::successors(Some(hit), parent)
-        .take(depth + 1)
-        .find(is_pressable)
 }
 
 fn belongs_to(

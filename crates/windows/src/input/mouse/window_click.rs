@@ -5,8 +5,8 @@
 //! ancestor takes its primary pattern.
 
 use agent_desktop_core::{
-    ActionResult, ActionStep, AdapterError, Deadline, ErrorCode, MouseEvent, MouseEventKind,
-    OperationReport, OperationTarget, StepMechanism, WindowInfo,
+    ActionResult, ActionStep, AdapterError, Deadline, MouseEvent, OperationReport, OperationTarget,
+    StepMechanism, WindowInfo, covered,
 };
 
 #[cfg(target_os = "windows")]
@@ -27,18 +27,40 @@ pub(crate) fn click_window(
     Err(AdapterError::not_supported("mouse_click_for_window"))
 }
 
-fn plain_click(event: &MouseEvent) -> Result<(), AdapterError> {
-    let plain = matches!(event.kind, MouseEventKind::Click { count: 1 })
-        && matches!(event.button, agent_desktop_core::MouseButton::Left)
-        && event.modifiers.is_empty();
-    if plain {
-        return Ok(());
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Pattern {
+    Invoke,
+    Toggle,
+    SelectionItem,
+}
+
+fn choose_pattern(invoke: bool, toggle: bool, selection_item: bool) -> Option<Pattern> {
+    if invoke {
+        Some(Pattern::Invoke)
+    } else if toggle {
+        Some(Pattern::Toggle)
+    } else if selection_item {
+        Some(Pattern::SelectionItem)
+    } else {
+        None
     }
-    Err(AdapterError::new(
-        ErrorCode::ActionNotSupported,
-        "A window click without synthetic input supports a plain single left click only",
-    )
-    .unsent())
+}
+
+fn admit_hit(
+    hit_pid: Option<u32>,
+    hit_root: Option<isize>,
+    target_pid: u32,
+    target_hwnd: isize,
+) -> Result<(), AdapterError> {
+    if hit_pid != Some(target_pid) {
+        return Err(covered(
+            "Another application's window covers this point of the window",
+        ));
+    }
+    if hit_root != Some(target_hwnd) {
+        return Err(covered("Another window covers this point of the window"));
+    }
+    Ok(())
 }
 
 fn report(label: &'static str, window: &WindowInfo) -> Result<OperationReport, AdapterError> {
@@ -53,14 +75,11 @@ fn report(label: &'static str, window: &WindowInfo) -> Result<OperationReport, A
 
 #[cfg(target_os = "windows")]
 mod live {
-    use super::{plain_click, report};
+    use super::{Pattern, admit_hit, choose_pattern, report};
     use crate::actions::chain::{INVOKE_LABEL, SELECTION_ITEM_LABEL, selection_item_select};
     use crate::actions::invoke_dispatch::invoke_bounded;
     use crate::actions::mutation::{classify_success, classify_write};
     use crate::actions::toggle_state::TOGGLE_LABEL;
-    use crate::input::mouse::window_click_decide::{
-        ANCESTOR_DEPTH, Pattern, PatternSet, admit_hit, find_actionable, to_screen,
-    };
     use crate::tree::automation::automation_client;
     use crate::tree::element::UIAElement;
     use crate::tree::hit_test::corroborate::element_root_hwnd;
@@ -68,8 +87,8 @@ mod live {
     use crate::tree::properties::read_one;
     use crate::tree::walk::walker_source::parent_step;
     use agent_desktop_core::{
-        AdapterError, Deadline, DeliveryOutcome, ErrorCode, MouseEvent, MouseEventKind,
-        OperationReport, WindowFilter, WindowInfo,
+        AdapterError, Deadline, DeliveryOutcome, ErrorCode, MouseEvent, OperationReport,
+        WindowFilter, WindowInfo, find_actionable, is_plain_click, nothing_actionable, to_screen,
     };
     use uiautomation::patterns::UITogglePattern;
 
@@ -78,29 +97,19 @@ mod live {
         event: MouseEvent,
         deadline: Deadline,
     ) -> Result<OperationReport, AdapterError> {
-        let MouseEventKind::Click { count } = event.kind else {
+        if !is_plain_click(&event) {
             return Err(AdapterError::new(
-                ErrorCode::InvalidArgs,
-                "Window input requires a mouse click",
-            ));
-        };
-        event.point.validate()?;
-        agent_desktop_core::validate_mouse_click_count(count)?;
-        plain_click(&event)?;
+                ErrorCode::ActionNotSupported,
+                "A window click without synthetic input supports a plain single left click only",
+            )
+            .unsent());
+        }
         let window = live_window(window_id, deadline)?;
         let handle = crate::system::window::window_ops::parse_window_id(window_id)?;
         let frame = window.bounds.ok_or_else(|| {
             AdapterError::new(ErrorCode::WindowNotFound, "The window has no live frame")
         })?;
-        let screen = to_screen(&frame, &event.point).ok_or_else(|| {
-            AdapterError::new(
-                ErrorCode::InvalidArgs,
-                format!(
-                    "--window-xy {},{} is outside window {window_id} ({}x{})",
-                    event.point.x, event.point.y, frame.width, frame.height
-                ),
-            )
-        })?;
+        let screen = to_screen(&frame, &event.point)?;
         deadline.ensure_remaining()?;
         let client = automation_client()?;
         let hit = client
@@ -118,19 +127,23 @@ mod live {
         let hit_pid = hit.0.get_process_id().ok().filter(|pid| *pid != 0);
         let hit_root = element_root_hwnd(&hit, &walker, deadline)
             .map_err(|_| AdapterError::new(ErrorCode::Timeout, "Window ancestry read expired"))?;
-        admit_hit(hit_pid, hit_root, window.pid.into(), handle)
-            .map_err(|r| r.into_error(window_id))?;
-        let found = find_actionable(hit, ANCESTOR_DEPTH, patterns_of, |element| {
-            parent_step(&walker, element).unwrap_or_default()
-        });
-        let Some((element, pattern)) = found else {
-            return Err(AdapterError::new(
-                ErrorCode::ActionNotSupported,
-                format!(
-                    "Nothing at this point of window {window_id} offers a press, toggle or select"
-                ),
-            )
-            .unsent());
+        admit_hit(hit_pid, hit_root, window.pid.into(), handle)?;
+        let mut chosen = None;
+        let element = find_actionable(
+            hit,
+            |element| {
+                chosen = pattern_of(element);
+                Ok(chosen.is_some())
+            },
+            |element| {
+                parent_step(&walker, element).map_err(|()| {
+                    AdapterError::new(ErrorCode::ActionFailed, "Window ancestry read failed")
+                        .unsent()
+                })
+            },
+        )?;
+        let (Some(element), Some(pattern)) = (element, chosen) else {
+            return Err(nothing_actionable());
         };
         press(&element, pattern, deadline)?;
         report(label(pattern), &window)
@@ -157,13 +170,13 @@ mod live {
         })
     }
 
-    fn patterns_of(element: &UIAElement) -> PatternSet {
+    fn pattern_of(element: &UIAElement) -> Option<Pattern> {
         let available = |property| read_one(element, property).flag() == Some(true);
-        PatternSet {
-            invoke: available(TreeProperty::InvokeAvailable),
-            toggle: available(TreeProperty::ToggleAvailable),
-            selection_item: available(TreeProperty::SelectionItemAvailable),
-        }
+        choose_pattern(
+            available(TreeProperty::InvokeAvailable),
+            available(TreeProperty::ToggleAvailable),
+            available(TreeProperty::SelectionItemAvailable),
+        )
     }
 
     fn label(pattern: Pattern) -> &'static str {
@@ -207,3 +220,7 @@ mod live {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "window_click_tests.rs"]
+mod tests;

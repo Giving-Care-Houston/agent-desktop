@@ -295,7 +295,10 @@ fn a_side_modifier_used_as_the_key_presses_as_a_modifier_only_chord() {
         "lctrl-down, rctrl-down, rctrl-up, lctrl-up"
     );
     assert_eq!((recorded[0].vk, recorded[0].flags), (VK_LCONTROL, 0));
-    assert_eq!((recorded[1].vk, recorded[1].flags), (VK_RCONTROL, 0));
+    assert_eq!(
+        (recorded[1].vk, recorded[1].flags),
+        (VK_RCONTROL, KEYEVENTF_EXTENDEDKEY)
+    );
     assert_eq!(
         (recorded[2].vk, recorded[2].flags),
         (VK_RCONTROL, KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP)
