@@ -25,8 +25,6 @@ pub(crate) enum RendererState {
 pub(crate) enum RendererEvent {
     /// Client: the renderer refused the connection, or hung up on it.
     Refused,
-    /// Client: the renderer answered.
-    Answered,
     /// Renderer: it holds the exclusive lock.
     LockWon,
     /// Renderer: another renderer holds the lock.
@@ -54,14 +52,12 @@ pub(crate) enum RendererEffect {
 }
 
 use RendererEffect::{CloseEndpoint, DestroyWindows, Exit, KeepWaiting, Serve, Spawn};
-use RendererEvent::{
-    Answered, Cleared, Closed, DisplayLost, Drew, Idle, LockLost, LockWon, Refused,
-};
+use RendererEvent::{Cleared, Closed, DisplayLost, Drew, Idle, LockLost, LockWon, Refused};
 use RendererState::{Absent, Drawing, Exiting, Ready, Starting, Stopped};
 
 /// The next state and the effects for `event` in `state`. A client starts in
-/// `Absent`, knowing of no renderer, and only ever meets `Refused` and
-/// `Answered`; a renderer only the other events.
+/// `Absent`, knowing of no renderer, and only ever meets `Refused`; a
+/// renderer only the other events.
 pub(crate) fn step(
     state: RendererState,
     event: RendererEvent,
@@ -69,7 +65,6 @@ pub(crate) fn step(
     match (state, event) {
         (Absent | Stopped, Refused) => (Starting, vec![Spawn]),
         (Starting, Refused) => (Starting, vec![KeepWaiting]),
-        (Absent | Starting, Answered) => (Ready, vec![]),
         (Starting, LockWon) => (Ready, vec![Serve]),
         (Starting, LockLost) => (Stopped, vec![Exit]),
         (Ready | Drawing, Drew) => (Drawing, vec![]),

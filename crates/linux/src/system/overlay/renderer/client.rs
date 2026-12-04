@@ -98,7 +98,6 @@ pub(crate) fn update(
     loop {
         match attempt(&endpoint, control, deadline)? {
             Attempt::Answered(reply) => {
-                step(state, RendererEvent::Answered);
                 return match reply["ok"].as_bool() {
                     Some(true) => Ok(()),
                     _ => Err(AdapterError::new(
@@ -109,7 +108,16 @@ pub(crate) fn update(
                     )),
                 };
             }
-            Attempt::Refused if !may_start(control) => return Ok(()),
+            Attempt::Refused if !may_start(control) => {
+                return if control.is_disable() {
+                    crate::system::overlay::cursor_overlay::remove_retained(
+                        display,
+                        control.session_id(),
+                    )
+                } else {
+                    Ok(())
+                };
+            }
             Attempt::Refused => {
                 let (next, effects) = step(state, RendererEvent::Refused);
                 state = next;

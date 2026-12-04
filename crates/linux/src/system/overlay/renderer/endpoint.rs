@@ -10,7 +10,6 @@
 use std::ffi::OsString;
 use std::fs::{self, DirBuilder};
 use std::io::{self, Read, Write};
-use std::os::fd::AsRawFd;
 use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -62,6 +61,15 @@ pub(crate) fn runtime_directory(
     })
 }
 
+/// The display without its screen number and without a `unix` host, so
+/// `:0`, `:0.0` and `unix:0.0` name one renderer.
+pub(crate) fn canonical_display(display: &str) -> String {
+    let (host, rest) = display.split_once(':').unwrap_or(("", display));
+    let host = if host == "unix" { "" } else { host };
+    let number = rest.split_once('.').map_or(rest, |(number, _)| number);
+    format!("{host}:{number}")
+}
+
 impl Endpoint {
     /// The endpoint for `display` as this process's environment names it.
     pub(crate) fn for_current(display: &str) -> Result<Self, AdapterError> {
@@ -86,6 +94,7 @@ impl Endpoint {
             Some(runtime) => runtime.join("agent-desktop"),
             None => state_root.join("cursor"),
         };
+        let display = canonical_display(display);
         let name = format!(
             "cursor-{:016x}",
             fnv64(&[
@@ -233,23 +242,9 @@ fn executable(process: &str) -> Option<(u64, u64)> {
 /// The credentials the kernel recorded for the peer of `stream`, as
 /// `(uid, pid)`.
 fn peer_credentials(stream: &UnixStream) -> Option<(u32, u32)> {
-    let mut credentials = libc::ucred {
-        pid: 0,
-        uid: 0,
-        gid: 0,
-    };
-    let mut length = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
-    let status = unsafe {
-        libc::getsockopt(
-            stream.as_raw_fd(),
-            libc::SOL_SOCKET,
-            libc::SO_PEERCRED,
-            std::ptr::addr_of_mut!(credentials).cast(),
-            &mut length,
-        )
-    };
-    let pid = u32::try_from(credentials.pid).ok().filter(|pid| *pid > 0)?;
-    (status == 0).then_some((credentials.uid, pid))
+    let credentials = rustix::net::sockopt::socket_peercred(stream).ok()?;
+    let pid = u32::try_from(credentials.pid.as_raw_nonzero().get()).ok()?;
+    Some((credentials.uid.as_raw(), pid))
 }
 
 /// Whether the peer of `stream` may be read: checked with `SO_PEERCRED`
