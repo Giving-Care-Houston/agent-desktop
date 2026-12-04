@@ -5,48 +5,42 @@ use std::sync::{Arc, Barrier};
 
 use serde_json::json;
 
+use crate::system::test_support::scratch_dir::ScratchDir;
+
 use super::*;
 
 const WITHIN: Duration = Duration::from_millis(300);
 
-fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("ad-endpoint-{name}-{}", std::process::id()));
-    fs::create_dir_all(&dir).unwrap();
-    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
-    dir
-}
-
 #[test]
 fn the_runtime_directory_falls_back_to_the_login_directory_the_user_owns() {
-    let root = scratch("login");
+    let root = ScratchDir::new("endpoint-login");
     let uid = rustix::process::getuid().as_raw();
-    fs::create_dir_all(root.join(uid.to_string())).unwrap();
+    fs::create_dir_all(root.join(&uid.to_string())).unwrap();
     fs::set_permissions(
-        root.join(uid.to_string()),
+        root.join(&uid.to_string()),
         fs::Permissions::from_mode(0o700),
     )
     .unwrap();
     assert_eq!(
-        runtime_directory(None, &root, uid),
-        Some(root.join(uid.to_string()))
+        runtime_directory(None, root.path(), uid),
+        Some(root.join(&uid.to_string()))
     );
-    assert_eq!(runtime_directory(None, &root, uid + 1), None);
+    assert_eq!(runtime_directory(None, root.path(), uid + 1), None);
     assert_eq!(
-        runtime_directory(Some("/named".into()), &root, uid),
-        Some(root.join(uid.to_string())),
+        runtime_directory(Some("/named".into()), root.path(), uid),
+        Some(root.join(&uid.to_string())),
         "a named directory that does not exist is not a directory to trust"
     );
     assert_eq!(
-        runtime_directory(Some("relative".into()), &root, uid),
-        Some(root.join(uid.to_string())),
+        runtime_directory(Some("relative".into()), root.path(), uid),
+        Some(root.join(&uid.to_string())),
         "a relative XDG_RUNTIME_DIR is not a directory to trust"
     );
-    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn a_named_runtime_directory_must_be_private_to_the_user() {
-    let root = scratch("named");
+    let root = ScratchDir::new("endpoint-named");
     let uid = rustix::process::getuid().as_raw();
     let login = root.join("login");
     fs::create_dir_all(login.join(uid.to_string())).unwrap();
@@ -68,7 +62,6 @@ fn a_named_runtime_directory_must_be_private_to_the_user() {
         runtime_directory(Some(wide.clone().into_os_string()), &login, uid),
         Some(wide)
     );
-    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -112,9 +105,8 @@ fn a_socket_path_too_long_for_an_address_is_refused() {
 
 #[test]
 fn four_racing_renderers_leave_exactly_one_holder_of_the_lock() {
-    let root = scratch("race");
-    let endpoint = Arc::new(Endpoint::for_display(":99", &root, Some(&root)));
-    fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+    let root = ScratchDir::new("endpoint-race");
+    let endpoint = Arc::new(Endpoint::for_display(":99", root.path(), Some(root.path())));
     let barrier = Arc::new(Barrier::new(4));
     let release = Arc::new(Barrier::new(5));
     let mut racers = Vec::new();
@@ -138,7 +130,6 @@ fn four_racing_renderers_leave_exactly_one_holder_of_the_lock() {
         endpoint.take_lock(150).unwrap().is_some(),
         "released lock is takeable"
     );
-    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -256,8 +247,8 @@ fn another_executable_of_the_same_user_is_not_this_one() {
 
 #[test]
 fn a_directory_wider_than_0700_or_a_link_to_one_is_refused() {
-    let root = scratch("wide");
-    let endpoint = Endpoint::for_display(":98", &root, Some(&root));
+    let root = ScratchDir::new("endpoint-wide");
+    let endpoint = Endpoint::for_display(":98", root.path(), Some(root.path()));
     let directory = endpoint.socket.parent().unwrap().to_path_buf();
     fs::create_dir_all(&directory).unwrap();
     fs::set_permissions(&directory, fs::Permissions::from_mode(0o755)).unwrap();
@@ -268,27 +259,24 @@ fn a_directory_wider_than_0700_or_a_link_to_one_is_refused() {
     fs::set_permissions(&directory, fs::Permissions::from_mode(0o700)).unwrap();
     endpoint.prepare().unwrap();
     fs::remove_dir(&directory).unwrap();
-    let elsewhere = scratch("wide-target");
-    std::os::unix::fs::symlink(&elsewhere, &directory).unwrap();
+    let elsewhere = ScratchDir::new("endpoint-wide-target");
+    std::os::unix::fs::symlink(elsewhere.path(), &directory).unwrap();
     assert_eq!(
         endpoint.prepare().unwrap_err().kind(),
         io::ErrorKind::PermissionDenied
     );
-    fs::remove_dir_all(root).unwrap();
-    fs::remove_dir_all(elsewhere).unwrap();
 }
 
 #[test]
 fn a_sealed_socket_is_mode_0600() {
-    let root = scratch("seal");
-    let endpoint = Endpoint::for_display(":97", &root, Some(&root));
+    let root = ScratchDir::new("endpoint-seal");
+    let endpoint = Endpoint::for_display(":97", root.path(), Some(root.path()));
     endpoint.prepare().unwrap();
     let _listener = std::os::unix::net::UnixListener::bind(&endpoint.socket).unwrap();
     fs::set_permissions(&endpoint.socket, fs::Permissions::from_mode(0o666)).unwrap();
     endpoint.seal_socket().unwrap();
     let mode = fs::metadata(&endpoint.socket).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o600);
-    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]

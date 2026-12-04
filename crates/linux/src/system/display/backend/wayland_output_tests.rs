@@ -1,10 +1,12 @@
+use std::fs::OpenOptions;
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use agent_desktop_core::{Deadline, ErrorCode};
+
+use crate::system::test_support::scratch_dir::ScratchDir;
 
 use super::*;
 
@@ -29,34 +31,33 @@ fn deadline(millis: u64) -> Deadline {
     Deadline::after(millis).expect("a deadline builds")
 }
 
-fn scratch_socket(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("ad-wayland-{name}-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("a scratch directory");
-    dir.join("wayland-0")
-}
-
 #[test]
 fn a_missing_wayland_socket_is_no_answer() {
-    let path = scratch_socket("missing");
+    let scratch = ScratchDir::new("wayland-missing");
+    let path = scratch.join("wayland-0");
     let connected =
         connect_bounded(&path, deadline(500)).expect("a missing socket is not an error");
     assert!(connected.is_none());
-    std::fs::remove_dir_all(path.parent().expect("a scratch directory")).unwrap();
 }
 
 #[test]
 fn a_path_that_names_no_socket_is_no_answer() {
-    let path = scratch_socket("regular");
-    std::fs::write(&path, b"").expect("a regular file");
+    let scratch = ScratchDir::new("wayland-regular");
+    let path = scratch.join("wayland-0");
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .expect("a regular file");
     let connected =
         connect_bounded(&path, deadline(500)).expect("a refused connect is not an error");
     assert!(connected.is_none());
-    std::fs::remove_dir_all(path.parent().expect("a scratch directory")).unwrap();
 }
 
 #[test]
 fn a_listening_compositor_connects_within_the_deadline() {
-    let path = scratch_socket("listening");
+    let scratch = ScratchDir::new("wayland-listening");
+    let path = scratch.join("wayland-0");
     let listener = std::os::unix::net::UnixListener::bind(&path).expect("a listening socket");
     let mut client = connect_bounded(&path, deadline(500))
         .expect("a bound socket connects")
@@ -68,7 +69,6 @@ fn a_listening_compositor_connects_within_the_deadline() {
     assert_eq!(&got, b"ping");
     drop(client);
     drop(listener);
-    std::fs::remove_dir_all(path.parent().expect("a scratch directory")).unwrap();
 }
 
 fn word(bytes: &[u8], at: usize) -> u32 {
