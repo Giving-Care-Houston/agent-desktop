@@ -350,6 +350,10 @@ fn text_wait_propagates_permanent_snapshot_error() {
     assert_eq!(err.code(), "PERM_DENIED");
 }
 
+fn validate_wait_mode(args: &WaitArgs) -> Result<(), AppError> {
+    crate::commands::wait_mode::WaitMode::from_args(args.clone()).map(|_| ())
+}
+
 #[test]
 fn notification_wait_allows_text_filter() {
     let result = validate_wait_mode(&WaitArgs {

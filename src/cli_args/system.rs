@@ -279,7 +279,7 @@ pub(crate) struct WaitArgs {
     )]
     #[serde(default = "default_wait_timeout")]
     pub timeout: u64,
-    #[arg(long, help = "Scope element, window, or text wait to this application")]
+    #[arg(long, help = "Scope a non-element wait to this app")]
     pub app: Option<String>,
 }
 

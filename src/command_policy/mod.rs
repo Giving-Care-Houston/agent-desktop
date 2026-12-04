@@ -29,8 +29,10 @@ pub(crate) fn policy_for(cmd: &Commands) -> PermissionNeed {
         Commands::Snapshot(_)
         | Commands::Find(_)
         | Commands::ListSurfaces(_)
-        | Commands::Wait(_)
         | Commands::ListNotifications(_) => Accessibility,
+
+        Commands::Wait(args) if waits_on_duration_only(args) => None,
+        Commands::Wait(_) => Accessibility,
 
         Commands::Screenshot(a) if a.scope.app.is_some() || a.scope.window_id.is_some() => {
             AccessibilityAndScreenRecording
@@ -78,6 +80,10 @@ pub(crate) fn policy_for(cmd: &Commands) -> PermissionNeed {
         | Commands::DismissAllNotifications(_)
         | Commands::NotificationAction(_) => Accessibility,
     }
+}
+
+fn waits_on_duration_only(args: &crate::cli_args::system::WaitArgs) -> bool {
+    crate::dispatch::core_wait_args(args).is_ok_and(|core| core.waits_on_duration_only())
 }
 
 pub(crate) fn preflight(cmd: &Commands, report: &PermissionReport) -> Result<(), AppError> {

@@ -218,3 +218,84 @@ fn a_multi_agent_desktop_action_needs_an_agent_id_on_every_platform() {
     assert!(!agent_id_missing(&click, false, None));
     assert!(!agent_id_missing(&Commands::Status, true, None));
 }
+
+fn denied_report() -> PermissionReport {
+    PermissionReport {
+        accessibility: PermissionState::Denied {
+            suggestion: "denied".into(),
+        },
+        screen_recording: PermissionState::Granted,
+        automation: PermissionState::NotRequired,
+    }
+}
+
+fn cli_wait(arguments: &[&str]) -> Commands {
+    use clap::Parser;
+    let mut argv = vec!["agent-desktop", "wait"];
+    argv.extend_from_slice(arguments);
+    crate::cli::Cli::try_parse_from(argv)
+        .expect("wait parses")
+        .command
+        .expect("subcommand is present")
+}
+
+fn batch_wait(args: serde_json::Value) -> Commands {
+    crate::batch::parse_command(agent_desktop_core::commands::batch::BatchCommand {
+        command: "wait".into(),
+        session: None,
+        args,
+    })
+    .expect("batch wait parses")
+}
+
+#[test]
+fn a_duration_wait_needs_no_permission_report_and_no_accessibility() {
+    let command = cli_wait(&["50"]);
+    assert_eq!(policy_for(&command), PermissionNeed::None);
+    assert!(!requires_permission_report(&command));
+    assert!(preflight(&command, &denied_report()).is_ok());
+}
+
+#[test]
+fn every_other_wait_still_needs_accessibility() {
+    for arguments in [
+        &["--text", "hi"][..],
+        &["--window", "Doc"],
+        &["--menu"],
+        &["--notification"],
+        &["--event", "window-opened"],
+        &["--element", VALID_REF_ID],
+        &["50", "--action", "type"],
+    ] {
+        let command = cli_wait(arguments);
+        assert_eq!(
+            policy_for(&command),
+            PermissionNeed::Accessibility,
+            "{arguments:?}"
+        );
+        assert!(requires_permission_report(&command), "{arguments:?}");
+    }
+}
+
+#[test]
+fn batch_wait_policy_matches_the_direct_command() {
+    let pairs = [
+        (cli_wait(&["50"]), serde_json::json!({ "ms": 50 })),
+        (
+            cli_wait(&["--text", "hi"]),
+            serde_json::json!({ "text": "hi" }),
+        ),
+        (
+            cli_wait(&["50", "--action", "type"]),
+            serde_json::json!({ "ms": 50, "action": "type" }),
+        ),
+    ];
+    for (direct, batched) in pairs {
+        let batched = batch_wait(batched);
+        assert_eq!(policy_for(&direct), policy_for(&batched));
+        assert_eq!(
+            preflight(&direct, &denied_report()).is_ok(),
+            preflight(&batched, &denied_report()).is_ok()
+        );
+    }
+}

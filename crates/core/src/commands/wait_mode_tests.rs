@@ -15,6 +15,10 @@ fn args(mode: WaitModeArgs) -> WaitArgs {
     }
 }
 
+fn validate_wait_mode(args: &WaitArgs) -> Result<(), AppError> {
+    WaitMode::from_args(args.clone()).map(|_| ())
+}
+
 fn mode() -> WaitModeArgs {
     WaitModeArgs {
         ms: None,
