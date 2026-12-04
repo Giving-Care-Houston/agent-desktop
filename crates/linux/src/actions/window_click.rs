@@ -8,7 +8,7 @@
 //! raised.
 
 use agent_desktop_core::{
-    Action, ActionRequest, ActionResult, AdapterError, Deadline, DeclaredEffect, ErrorCode,
+    Action, ActionRequest, ActionResult, AdapterError, Deadline, DeclaredEffect, Effect, ErrorCode,
     InteractionLease, InteractionPolicy, MouseEvent, OperationReport, OperationTarget, WindowInfo,
     covered, find_actionable, local_in_frame, nothing_actionable, require_plain_click, soft,
 };
@@ -24,10 +24,13 @@ use crate::system::window::window_ops::{require_complete_frames, windows_of_proc
 use crate::system::{REGISTRY_ROOT_PATH, SharedBus, owner_process_id, within};
 use crate::tree::capabilities::action_read::read_node_view;
 use crate::tree::element::ancestry;
-use crate::tree::hit_test::hit_descent::{BusNodes, NodeSource, descend};
+use crate::tree::hit_test::hit_descent::{BusNodes, NodeSource, descend, same};
 use crate::tree::properties::toolkit_trust::{ToolkitKind, kind, read_toolkit};
 use crate::tree::surfaces::window_extents::read_window_extents_async;
 use crate::tree::{AtspiElement, Extents, ReadPurpose, atspi_element, read_node_for};
+
+const ANCESTOR_LIMIT: usize = 4;
+const OPENS_DIALOG: &str = "opens_dialog";
 
 fn unsent(code: ErrorCode, message: &str) -> AdapterError {
     AdapterError::new(code, message).unsent()
@@ -140,6 +143,59 @@ fn require_no_foreground(
         })
 }
 
+fn declared_unreadable() -> DeclaredEffect {
+    DeclaredEffect {
+        effect: Effect::FocusSteal,
+        kind: OPENS_DIALOG,
+    }
+}
+
+/// Refuses unsent when any read declares a foreground effect. A read that failed
+/// counts as one that may open a dialog, unless `policy` allows taking the
+/// foreground, because unread evidence never proves a click safe.
+fn require_clear(
+    policy: InteractionPolicy,
+    reads: impl IntoIterator<Item = Result<Option<DeclaredEffect>, AdapterError>>,
+) -> Result<(), AdapterError> {
+    for read in reads {
+        let declared = match read {
+            Ok(declared) => declared,
+            Err(_) if policy.allow_focus_steal => None,
+            Err(_) => Some(declared_unreadable()),
+        };
+        require_no_foreground(policy, declared)?;
+    }
+    Ok(())
+}
+
+fn push_unique(targets: &mut Vec<AtspiElement>, node: AtspiElement) {
+    if !targets.iter().any(|seen| same(seen, &node)) {
+        targets.push(node);
+    }
+}
+
+/// The nodes a click could show a foreground effect from: the landing node at
+/// the point, the node whose press is sent, and the four nearest ancestors of it
+/// that the descent verified. A combo box, menu button or dialog owner above the
+/// pressed child is one of them, so a click inside it is refused with it.
+fn foreground_targets(chain: &[AtspiElement], element: &AtspiElement) -> Vec<AtspiElement> {
+    let mut targets: Vec<AtspiElement> = Vec::new();
+    if let Some(landing) = chain.last() {
+        push_unique(&mut targets, landing.clone());
+    }
+    push_unique(&mut targets, element.clone());
+    let above = chain
+        .iter()
+        .position(|node| same(node, element))
+        .unwrap_or_else(|| chain.len().saturating_sub(1));
+    chain[..above]
+        .iter()
+        .rev()
+        .take(ANCESTOR_LIMIT)
+        .for_each(|ancestor| push_unique(&mut targets, ancestor.clone()));
+    targets
+}
+
 pub(crate) fn click_window(
     bus: &SharedBus,
     window_id: &str,
@@ -209,10 +265,16 @@ pub(crate) fn click_window(
         },
     )?
     .ok_or_else(nothing_actionable)?;
-    let handle = element.clone().into_native_handle();
     let mut request = ActionRequest::headless(Action::Click);
     request.policy = policy;
-    require_no_foreground(policy, foreground_effect(bus, &handle, &request, deadline)?)?;
+    let targets = foreground_targets(&chain, &element);
+    require_clear(
+        policy,
+        targets.iter().map(|target| {
+            let handle = target.clone().into_native_handle();
+            foreground_effect(bus, &handle, &request, deadline)
+        }),
+    )?;
     let result = press(bus, &element, deadline)?;
     Ok(OperationReport::new(
         result,

@@ -149,7 +149,7 @@ Nothing is sent, with `disposition.delivery` of `not_delivered`, when:
 - the point is negative, not finite, or outside the window (`INVALID_ARGS`);
 - nothing at the point can be acted on (`ACTION_NOT_SUPPORTED`);
 - the window frame changed between the live read and delivery (`STALE_REF`);
-- the click would show the user a menu or open a dialog, and `--headed` was not passed (`POLICY_DENIED`, `not_delivered`). That covers a right click, a popup button, a menu button, a combo box, and a control whose label ends in an ellipsis;
+- the click would show the user a menu or open a dialog, and `--headed` was not passed (`POLICY_DENIED`, `not_delivered`). That covers a right click, a Ctrl-click on macOS, a popup button, a menu button, a combo box, a control whose label ends in an ellipsis, and on macOS a point whose element, or an ancestor of it, cannot be read, since an unread target counts as one that may take the foreground;
 - on macOS, the second step is needed and a window of another process covers the point, a window of the same app above it would be reordered, or the window is not on screen (`ACTION_FAILED` or `ACTION_NOT_SUPPORTED`).
 
 A delivered click reports `delivered_verified` when the platform read the press back, otherwise `delivered_unverified`. Read the effect with a fresh `snapshot` or `get`. The response echoes `window_id`, `window_x`, `window_y`, and `count`. A batch entry uses the same fields: `{"command":"mouse-click","args":{"window_id":"w-4","window_xy":"120,48"}}`.

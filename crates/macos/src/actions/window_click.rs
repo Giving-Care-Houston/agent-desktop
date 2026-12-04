@@ -245,16 +245,24 @@ fn probe_at(
 }
 
 /// Presses the element under the point, unless the policy refuses what that
-/// press would show the user. `None` means nothing there can be pressed.
+/// press would show the user. Both the element under the point and the element
+/// whose press is sent are read, so a label on one and `AXPress` on the other
+/// are each caught. `None` means nothing there can be pressed.
 fn press_rung(
     probe: Option<&HitProbe>,
     policy: InteractionPolicy,
     deadline: Deadline,
 ) -> Result<Option<DeliveryObservation>, AdapterError> {
-    let Some(element) = probe.and_then(|probe| probe.pressable.as_ref()) else {
+    let Some(probe) = probe else {
         return Ok(None);
     };
-    refuse_press(element, policy, deadline)?;
+    let Some(element) = probe.pressable.as_ref() else {
+        return Ok(None);
+    };
+    refuse_press(&probe.hit, policy, deadline)?;
+    if !crate::tree::properties::capabilities::same_element(&probe.hit, element) {
+        refuse_press(element, policy, deadline)?;
+    }
     Ok(match perform_observed_action(element, PRESS, deadline)? {
         DeliveryOutcome::Delivered(observation) => Some(observation),
         _ => None,
