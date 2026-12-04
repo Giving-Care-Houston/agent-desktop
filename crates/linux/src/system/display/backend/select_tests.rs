@@ -4,7 +4,7 @@ use super::*;
 use crate::system::display::display_cause::Cause;
 use crate::system::display::display_unavailable::Unavailable;
 
-const IDS: [BackendId; 2] = [BackendId::Mutter, BackendId::X11];
+const IDS: [BackendId; 3] = [BackendId::Mutter, BackendId::WaylandOutput, BackendId::X11];
 const CAPABILITIES: [Capability; 2] = [Capability::Displays, Capability::CursorOverlay];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,7 +45,7 @@ fn sessions() -> [DisplayServer; 3] {
 
 fn expected_order(session: &DisplayServer) -> Vec<BackendId> {
     match session {
-        DisplayServer::Wayland => vec![BackendId::Mutter],
+        DisplayServer::Wayland => vec![BackendId::Mutter, BackendId::WaylandOutput],
         DisplayServer::X11(_) => vec![BackendId::X11],
         DisplayServer::Unavailable(_) => vec![],
     }
@@ -56,14 +56,14 @@ fn every_session_availability_and_capability_picks_the_first_answering_offering_
     for session in sessions() {
         for capability in CAPABILITIES {
             for code in 0..STANCES.len().pow(IDS.len() as u32) {
-                let stances = [STANCES[code % 3], STANCES[code / 3]];
+                let stances = [STANCES[code % 3], STANCES[code / 3 % 3], STANCES[code / 9]];
                 check(&session, capability, stances);
             }
         }
     }
 }
 
-fn check(session: &DisplayServer, capability: Capability, stances: [Stance; 2]) {
+fn check(session: &DisplayServer, capability: Capability, stances: [Stance; 3]) {
     let fakes: Vec<Fake> = IDS
         .iter()
         .zip(stances)
@@ -97,7 +97,7 @@ fn check(session: &DisplayServer, capability: Capability, stances: [Stance; 2]) 
     let context = format!("{session:?} {capability:?} {stances:?}");
     assert_eq!(chosen, winner, "{context}");
     for fake in &fakes {
-        let should_call = order.contains(&fake.id) && stance_of(fake.id) == Stance::Offers;
+        let should_call = winner == Some(fake.id);
         assert_eq!(
             fake.calls.get(),
             u32::from(should_call),
@@ -147,5 +147,6 @@ fn the_real_backends_offer_what_the_order_relies_on() {
         display: ":0".into(),
     };
     assert_eq!(Mutter.capabilities(), [Capability::Displays]);
+    assert_eq!(WaylandOutput.capabilities(), [Capability::Displays]);
     assert_eq!(x11.capabilities(), CAPABILITIES);
 }
