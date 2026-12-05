@@ -87,35 +87,85 @@ pub(crate) fn recorded_surface_window(
     })
 }
 
-/// The kind of surface that carries `window_number`, at any depth in a window.
+/// The kind of surface that carries `window_number`, checking every top-level
+/// window, then direct children, then deeper popovers so an expensive or cut
+/// popover search on an earlier window never blocks a later match.
 pub(crate) fn find_surface_with_number(
     pid: i32,
     window_number: i64,
     expected: Option<SnapshotSurface>,
     deadline: Deadline,
 ) -> Result<Option<SnapshotSurface>, AdapterError> {
-    let numbered = |element: &AXElement| -> Result<Option<SnapshotSurface>, AdapterError> {
-        if window_resolve::ax_window_id_with_deadline(element, deadline)? != Some(window_number) {
-            return Ok(None);
-        }
-        Ok(surface_kind::element_surface_kind(element, deadline)?
-            .filter(|kind| expected.is_none_or(|expected| expected == *kind)))
-    };
-    for window in ax_windows_for_pid(pid, deadline)? {
-        if let Some(found) = numbered(&window)? {
+    let windows = ax_windows_for_pid(pid, deadline)?;
+    let search_popovers = expected.is_none_or(|kind| kind == Popover);
+    find_surface_across_windows(
+        &windows,
+        |element| {
+            if window_resolve::ax_window_id_with_deadline(element, deadline)? != Some(window_number)
+            {
+                return Ok(None);
+            }
+            Ok(surface_kind::element_surface_kind(element, deadline)?
+                .filter(|kind| expected.is_none_or(|expected| expected == *kind)))
+        },
+        |window| surface_read::elements(window, "AXChildren", deadline),
+        |window| {
+            if !search_popovers {
+                return Ok(None);
+            }
+            super::surfaces::popover_in_window(window, deadline)
+        },
+    )
+}
+
+fn find_surface_across_windows<T>(
+    windows: &[T],
+    mut numbered: impl FnMut(&T) -> Result<Option<SnapshotSurface>, AdapterError>,
+    mut children: impl FnMut(&T) -> Result<Vec<T>, AdapterError>,
+    mut popover: impl FnMut(&T) -> Result<Option<T>, AdapterError>,
+) -> Result<Option<SnapshotSurface>, AdapterError> {
+    for window in windows {
+        if let Some(found) = numbered(window)? {
             return Ok(Some(found));
         }
-        for child in surface_read::elements(&window, "AXChildren", deadline)? {
-            if let Some(found) = numbered(&child)? {
+    }
+    let mut first_children_error = None;
+    for window in windows {
+        let listed = match children(window) {
+            Ok(listed) => listed,
+            Err(error) => {
+                first_children_error.get_or_insert(error);
+                continue;
+            }
+        };
+        for child in &listed {
+            if let Some(found) = numbered(child)? {
                 return Ok(Some(found));
             }
         }
-        if expected.is_none_or(|kind| kind == Popover)
-            && let Some(popover) = super::surfaces::popover_in_window(&window, deadline)?
-            && let Some(found) = numbered(&popover)?
-        {
-            return Ok(Some(found));
+    }
+    let mut first_popover_incomplete = None;
+    for window in windows {
+        match popover(window) {
+            Ok(Some(found)) => {
+                if let Some(kind) = numbered(&found)? {
+                    return Ok(Some(kind));
+                }
+            }
+            Ok(None) => {}
+            Err(error)
+                if error
+                    .details
+                    .as_ref()
+                    .is_some_and(|details| details["complete"] == false) =>
+            {
+                first_popover_incomplete.get_or_insert(error);
+            }
+            Err(error) => return Err(error),
         }
+    }
+    if let Some(error) = first_children_error.or(first_popover_incomplete) {
+        return Err(error);
     }
     Ok(None)
 }
@@ -135,4 +185,55 @@ pub(crate) fn ax_windows_for_pid(
 
 fn is_window_owned(surface: SnapshotSurface) -> bool {
     matches!(surface, Sheet | Popover | Alert)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn incomplete_popover() -> AdapterError {
+        AdapterError::new(ErrorCode::ElementNotFound, "popover search cut")
+            .with_details(serde_json::json!({ "complete": false }))
+    }
+
+    #[test]
+    fn later_window_and_popover_match_before_or_past_popover_search_limit() {
+        let mut popover_calls = 0;
+        let top = find_surface_across_windows(
+            &[1, 2],
+            |&id| Ok((id == 2).then_some(Alert)),
+            |_| Ok(Vec::new()),
+            |_| {
+                popover_calls += 1;
+                Err(incomplete_popover())
+            },
+        )
+        .unwrap();
+        assert_eq!(top, Some(Alert));
+        assert_eq!(popover_calls, 0);
+
+        let later_popover = find_surface_across_windows(
+            &[1, 2],
+            |&id| Ok((id == 99).then_some(Popover)),
+            |_| Ok(Vec::new()),
+            |&id| match id {
+                1 => Err(incomplete_popover()),
+                _ => Ok(Some(99)),
+            },
+        )
+        .unwrap();
+        assert_eq!(later_popover, Some(Popover));
+
+        let unmatched = find_surface_across_windows(
+            &[1, 2],
+            |_| Ok(None),
+            |_| Ok(Vec::new()),
+            |&id| match id {
+                1 => Err(incomplete_popover()),
+                _ => Ok(None),
+            },
+        )
+        .unwrap_err();
+        assert_eq!(unmatched.code, ErrorCode::ElementNotFound);
+    }
 }
