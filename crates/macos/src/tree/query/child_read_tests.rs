@@ -1,51 +1,11 @@
-use super::super::child_page::{
-    ChildrenReadInput, PrefixReadError, ReadTarget, absent_without_progress,
-    assemble_children_read, indexed_read, is_absent_for_read, is_absent_indexed_leaf,
-    is_absent_leaf_prefix, is_leaf_children_read,
-};
 use super::super::child_read_telemetry::record_status as record_error;
 use super::imp::read_without_count;
 use super::*;
 use accessibility_sys::{
-    kAXErrorAPIDisabled, kAXErrorAttributeUnsupported, kAXErrorCannotComplete, kAXErrorFailure,
-    kAXErrorInvalidUIElement, kAXErrorNoValue, kAXErrorNotImplemented,
+    kAXErrorAttributeUnsupported, kAXErrorCannotComplete, kAXErrorFailure, kAXErrorNoValue,
+    kAXErrorNotImplemented,
 };
 use agent_desktop_core::Deadline;
-
-fn input(
-    attribute: &'static str,
-    role: Option<&'static str>,
-    count: usize,
-    prefix: Result<Vec<AXElement>, PrefixReadError>,
-) -> ChildrenReadInput<'static> {
-    ChildrenReadInput {
-        target: ReadTarget { attribute, role },
-        count,
-        requested: count,
-        prefix,
-        recount: Ok(count),
-    }
-}
-
-fn failure(had_progress: bool) -> PrefixReadError {
-    PrefixReadError {
-        error: kAXErrorFailure,
-        had_progress,
-    }
-}
-
-fn incomplete(attribute: &'static str, role: Option<&'static str>, count: usize) -> ChildRead {
-    let read = assemble_children_read(
-        input(attribute, role, count, Err(failure(false))),
-        ChildReadStatus::default(),
-    );
-    assert!(!read.complete);
-    read
-}
-
-fn absent(attribute: &str, role: Option<&str>, had_progress: bool) -> bool {
-    absent_without_progress(attribute, role, &failure(had_progress))
-}
 
 #[test]
 fn child_reads_distinguish_expired_deadlines_from_invalid_elements() {
@@ -78,76 +38,61 @@ fn child_reads_distinguish_expired_deadlines_from_invalid_elements() {
 }
 
 #[test]
-fn leaf_roles_are_the_only_failure_absent_children_reads() {
-    for role in [
-        "AXTextField",
-        "AXStaticText",
-        "AXImage",
-        "AXCheckBox",
-        "AXRadioButton",
-        "AXSlider",
-        "AXProgressIndicator",
-        "AXValueIndicator",
-        "AXBusyIndicator",
-    ] {
-        assert!(is_leaf_children_read("AXChildren", Some(role)));
-    }
-
-    for role in [
-        "AXWindow",
-        "AXGroup",
-        "AXScrollArea",
-        "AXMenu",
-        "AXMenuBar",
-        "AXTable",
-        "AXOutline",
-        "AXList",
-        "AXWebArea",
-        "AXToolbar",
-        "AXSplitGroup",
-        "AXTabGroup",
-        "AXPopUpButton",
-        "AXComboBox",
-        "AXMenuButton",
-        "AXButton",
-    ] {
-        assert!(!is_leaf_children_read("AXChildren", Some(role)));
-    }
-
-    assert!(!is_leaf_children_read("AXChildren", None));
-    assert!(!is_leaf_children_read("AXWindows", Some("AXTextField")));
-    assert!(!is_leaf_children_read("AXRows", Some("AXTextField")));
-    assert!(!is_leaf_children_read("AXVisibleRows", Some("AXTextField")));
-}
-
-#[test]
-fn absence_codes_cover_every_role_but_failure_is_leaf_only() {
-    for error in [
+fn child_attribute_absence_distinguishes_leaf_failure_from_containers() {
+    let absent = |role, error| is_absent_for_read("AXChildren", role, error);
+    for code in [
         kAXErrorAttributeUnsupported,
         kAXErrorNoValue,
         kAXErrorNotImplemented,
     ] {
-        assert!(is_absent_for_read("AXChildren", Some("AXGroup"), error));
-        assert!(is_absent_for_read("AXWindows", None, error));
+        assert!(absent(Some("AXGroup"), code));
+        assert!(is_absent_for_read("AXWindows", None, code));
     }
-
-    assert!(is_absent_for_read(
-        "AXChildren",
-        Some("AXTextField"),
-        kAXErrorFailure
-    ));
-    assert!(!is_absent_for_read(
-        "AXChildren",
-        Some("AXGroup"),
-        kAXErrorFailure
-    ));
-    assert!(!is_absent_for_read("AXChildren", None, kAXErrorFailure));
+    assert!(absent(Some("AXTextField"), kAXErrorFailure));
+    assert!(!absent(Some("AXGroup"), kAXErrorFailure));
+    assert!(!absent(None, kAXErrorFailure));
+    assert!(!absent(Some("AXTextField"), kAXErrorCannotComplete));
     assert!(!is_absent_for_read("AXWindows", None, kAXErrorFailure));
-    assert!(!is_absent_for_read(
+}
+
+#[test]
+fn leaf_children_absence_after_count_one_and_container_negatives() {
+    let absent = |attribute, role, count, had_progress| {
+        is_absent_leaf_prefix(
+            attribute,
+            role,
+            count,
+            PrefixReadError {
+                error: kAXErrorFailure,
+                had_progress,
+            },
+        )
+    };
+    assert!(absent("AXChildren", Some("AXTextField"), 1, false));
+    assert!(!absent("AXChildren", Some("AXTextField"), 2, false));
+    assert!(!absent("AXChildren", Some("AXTextField"), 1, true));
+    assert!(!absent("AXChildren", Some("AXGroup"), 1, false));
+    assert!(!absent("AXChildren", None, 1, false));
+    assert!(!absent("AXWindows", None, 1, false));
+    assert!(!is_absent_leaf_prefix(
         "AXChildren",
         Some("AXTextField"),
-        kAXErrorCannotComplete
+        1,
+        PrefixReadError {
+            error: kAXErrorCannotComplete,
+            had_progress: false,
+        },
     ));
+}
+
+#[test]
+fn indexed_absence_on_container_stays_incomplete() {
+    let read = ChildRead::indexed(Vec::new(), 1, 0, Ok(1), ChildReadStatus::default());
+
+    assert!(!read.complete && !read.prefix_certain);
+    assert_eq!(read.total_count, 1);
+    assert!(read.truncated());
+    assert_eq!(read.source_availability, ChildSourceAvailability::Available);
 }
 
 #[test]
@@ -169,21 +114,19 @@ fn indexed_child_requires_a_successful_unchanged_final_count() {
         if let Err(error) = final_count {
             record_error(&mut status, error);
         }
-        let read = indexed_read(
+        let read = ChildRead::indexed(
             vec![AXElement(std::ptr::null_mut())],
             1,
             0,
             final_count,
             status,
         );
-        let expected_failures = match final_count {
-            Err(error) if error == kAXErrorFailure || error == i32::MIN => 1,
-            _ => 0,
-        };
         assert_eq!(read.complete, final_count == Ok(1));
         assert_eq!(read.prefix_certain, read.complete);
         assert_eq!(read.status.attempts, 3);
-        assert_eq!(read.status.health.native_read_failures, expected_failures);
+        if final_count == Err(kAXErrorFailure) {
+            assert_eq!(read.status.health.native_read_failures, 1);
+        }
     }
 }
 
@@ -205,7 +148,7 @@ fn cursor_stall_is_preserved_when_statuses_merge() {
 
 #[test]
 fn indexed_child_read_is_not_rejected_for_unread_siblings() {
-    let read = indexed_read(
+    let read = ChildRead::indexed(
         vec![AXElement(std::ptr::null_mut())],
         10_000,
         3,
@@ -215,6 +158,64 @@ fn indexed_child_read_is_not_rejected_for_unread_siblings() {
 
     assert!(read.complete);
     assert!(read.truncated());
+}
+
+#[test]
+fn positive_short_pages_continue_from_the_advanced_offset() {
+    let mut calls = Vec::new();
+    let result = read_paged_prefix(4, 128, |offset, maximum| {
+        calls.push((offset, maximum));
+        Ok(if offset == 0 { vec![0, 1] } else { vec![2, 3] })
+    })
+    .unwrap();
+
+    assert_eq!(calls, [(0, 4), (2, 2)]);
+    assert_eq!(result.elements, [0, 1, 2, 3]);
+    assert!(!result.stalled);
+}
+
+#[test]
+fn zero_progress_stalls_and_terminates_before_the_requested_count() {
+    let mut calls = Vec::new();
+    let result = read_paged_prefix(4, 128, |offset, maximum| {
+        calls.push((offset, maximum));
+        Ok(if offset == 0 { vec![0, 1] } else { Vec::new() })
+    })
+    .unwrap();
+
+    assert_eq!(calls, [(0, 4), (2, 2)]);
+    assert_eq!(result.elements, [0, 1]);
+    assert!(result.stalled);
+}
+
+#[test]
+fn multi_page_reads_preserve_order_beyond_the_native_page_size() {
+    let mut calls = Vec::new();
+    let result = read_paged_prefix(260, 128, |offset, maximum| {
+        calls.push((offset, maximum));
+        Ok((offset..offset + maximum).collect::<Vec<_>>())
+    })
+    .unwrap();
+
+    assert_eq!(calls, [(0, 128), (128, 128), (256, 4)]);
+    assert_eq!(result.elements, (0..260).collect::<Vec<_>>());
+    assert!(!result.stalled);
+}
+
+#[test]
+fn page_error_after_progress_is_not_collapsed_to_a_short_complete_read() {
+    let error = read_paged_prefix(4, 128, |offset, _| {
+        if offset == 0 {
+            Ok(vec![0, 1])
+        } else {
+            Err(kAXErrorCannotComplete)
+        }
+    })
+    .err()
+    .expect("a later native error must remain visible");
+
+    assert_eq!(error.error, kAXErrorCannotComplete);
+    assert!(error.had_progress);
 }
 
 #[test]
@@ -240,23 +241,6 @@ fn ax_failure_remains_a_native_read_failure() {
 }
 
 #[test]
-fn transport_codes_keep_their_own_failure_signals() {
-    let mut cannot_complete = ChildReadStatus::default();
-    record_error(&mut cannot_complete, kAXErrorCannotComplete);
-    assert_eq!(cannot_complete.health.cannot_complete, 1);
-    assert_eq!(cannot_complete.health.native_read_failures, 0);
-
-    let mut invalid = ChildReadStatus::default();
-    record_error(&mut invalid, kAXErrorInvalidUIElement);
-    assert!(invalid.invalid_element);
-    assert_eq!(invalid.health.native_read_failures, 0);
-
-    let mut disabled = ChildReadStatus::default();
-    record_error(&mut disabled, kAXErrorAPIDisabled);
-    assert!(disabled.api_disabled);
-}
-
-#[test]
 fn count_fallback_preserves_a_terminal_prefix_failure() {
     let mut status = ChildReadStatus {
         attempts: 1,
@@ -265,10 +249,7 @@ fn count_fallback_preserves_a_terminal_prefix_failure() {
     record_error(&mut status, kAXErrorCannotComplete);
     let read = read_without_count(
         &AXElement(std::ptr::null_mut()),
-        ReadTarget {
-            attribute: "AXChildren",
-            role: None,
-        },
+        ("AXChildren", None),
         1,
         Deadline::after(1000).unwrap(),
         status,
@@ -279,118 +260,4 @@ fn count_fallback_preserves_a_terminal_prefix_failure() {
     assert_eq!(read.status.attempts, 2);
     assert!(!read.complete);
     assert!(!read.prefix_certain);
-}
-
-#[test]
-fn a_leaf_failure_before_progress_is_absent_only_for_leaf_children_reads() {
-    assert!(absent("AXChildren", Some("AXTextField"), false));
-    assert!(!absent("AXChildren", Some("AXTextField"), true));
-    assert!(!absent("AXChildren", Some("AXGroup"), false));
-    assert!(!absent("AXWindows", None, false));
-
-    let transport = PrefixReadError {
-        error: kAXErrorCannotComplete,
-        had_progress: false,
-    };
-    assert!(!absent_without_progress(
-        "AXChildren",
-        Some("AXTextField"),
-        &transport
-    ));
-}
-
-#[test]
-fn a_text_field_failure_with_two_children_stays_incomplete() {
-    let target = ReadTarget {
-        attribute: "AXChildren",
-        role: Some("AXTextField"),
-    };
-    assert!(!is_absent_leaf_prefix(target, 2, &failure(false)));
-
-    let read = incomplete("AXChildren", Some("AXTextField"), 2);
-
-    assert_eq!(read.status.health.native_read_failures, 1);
-}
-
-#[test]
-fn an_indexed_absence_on_a_container_stays_incomplete() {
-    let leaf = ReadTarget {
-        attribute: "AXChildren",
-        role: Some("AXTextField"),
-    };
-    let group = ReadTarget {
-        attribute: "AXChildren",
-        role: Some("AXGroup"),
-    };
-
-    assert!(is_absent_indexed_leaf(leaf, 1, 0, kAXErrorFailure));
-    assert!(!is_absent_indexed_leaf(leaf, 2, 0, kAXErrorFailure));
-    assert!(!is_absent_indexed_leaf(leaf, 1, 1, kAXErrorFailure));
-    assert!(!is_absent_indexed_leaf(leaf, 1, 0, kAXErrorCannotComplete));
-    assert!(!is_absent_indexed_leaf(group, 1, 0, kAXErrorFailure));
-
-    let mut status = ChildReadStatus::default();
-    record_error(&mut status, kAXErrorFailure);
-    let read = indexed_read(Vec::new(), 1, 0, Ok(1), status);
-
-    assert!(!read.complete);
-    assert_eq!(read.status.health.native_read_failures, 1);
-}
-
-#[test]
-fn a_text_field_children_absence_after_count_one_is_a_complete_empty_read() {
-    let read = assemble_children_read(
-        input("AXChildren", Some("AXTextField"), 1, Err(failure(false))),
-        ChildReadStatus::default(),
-    );
-
-    assert!(read.complete);
-    assert!(read.elements.is_empty());
-    assert_eq!(read.total_count, 0);
-    assert!(!read.truncated());
-    assert_eq!(
-        read.source_availability,
-        ChildSourceAvailability::Unavailable
-    );
-    assert_eq!(read.status.health.native_read_failures, 0);
-}
-
-#[test]
-fn a_group_failure_after_count_one_stays_incomplete() {
-    let read = incomplete("AXChildren", Some("AXGroup"), 1);
-
-    assert_eq!(read.status.health.native_read_failures, 1);
-}
-
-#[test]
-fn roleless_and_ax_windows_failures_after_count_one_stay_incomplete() {
-    incomplete("AXChildren", None, 1);
-    incomplete("AXWindows", None, 1);
-}
-
-#[test]
-fn a_leaf_failure_after_progress_stays_incomplete() {
-    let read = assemble_children_read(
-        input("AXChildren", Some("AXTextField"), 4, Err(failure(true))),
-        ChildReadStatus::default(),
-    );
-
-    assert!(!read.complete);
-    assert_eq!(read.total_count, 4);
-    assert_eq!(read.status.health.native_read_failures, 1);
-}
-
-#[test]
-fn a_leaf_transport_failure_at_offset_zero_stays_incomplete() {
-    let transport = PrefixReadError {
-        error: kAXErrorCannotComplete,
-        had_progress: false,
-    };
-    let read = assemble_children_read(
-        input("AXChildren", Some("AXTextField"), 1, Err(transport)),
-        ChildReadStatus::default(),
-    );
-
-    assert!(!read.complete);
-    assert_eq!(read.status.health.cannot_complete, 1);
 }

@@ -250,21 +250,20 @@ mod imp {
         }
         let role =
             match crate::tree::resolve::resolve_ax_read::read_string(element, "AXRole", deadline) {
-                Ok(role) => role,
-                Err(error) if error.code == ErrorCode::AppUnresponsive => {
-                    return Ok(chain_defs::ClickTarget::Standard);
-                }
-                Err(error) => return Err(error),
+                Err(error) if error.code != ErrorCode::AppUnresponsive => return Err(error),
+                read => read.ok().flatten(),
             };
-        if crate::tree::shell_surface::is_status_item_role(role.as_deref())
-            && crate::tree::shell_surface::is_status_item(element, deadline)
-        {
-            return Ok(chain_defs::ClickTarget::StatusItem);
-        }
-        if role.as_deref() == Some("AXMenuBarItem") {
-            return Ok(chain_defs::ClickTarget::NativeMenu);
-        }
-        Ok(chain_defs::ClickTarget::Standard)
+        Ok(
+            if crate::tree::shell_surface::is_status_item_role(role.as_deref())
+                && crate::tree::shell_surface::is_status_item(element, deadline)
+            {
+                chain_defs::ClickTarget::StatusItem
+            } else if role.as_deref() == Some("AXMenuBarItem") {
+                chain_defs::ClickTarget::NativeMenu
+            } else {
+                chain_defs::ClickTarget::Standard
+            },
+        )
     }
 }
 

@@ -1,10 +1,15 @@
 use std::time::Duration;
 
 use agent_desktop_core::{
-    AdapterError, AppInfo, Deadline, ErrorCode, InteractionPolicy, SurfaceOpening, WindowInfo,
+    AdapterError, AppInfo, Deadline, DeliverySemantics, ErrorCode, InteractionPolicy, MouseButton,
+    ProcessIdentity, SurfaceOpening, WindowInfo,
 };
 
-use super::{AXElement, app_menu, shell_surface, surface_read, surface_window};
+use crate::actions::ax_helpers;
+use crate::actions::physical_click::{self, PhysicalClick};
+use crate::system::process::process_identity;
+
+use super::{AXElement, shell_surface, surface_read, surface_window};
 
 /// The process that presents Notification Center.
 const NOTIFICATION_CENTER_HOSTS: [&str; 1] = ["com.apple.notificationcenterui"];
@@ -44,14 +49,6 @@ pub(crate) fn panel_window_for_pid(
     Ok(None)
 }
 
-fn app_process(app: &AppInfo) -> Result<agent_desktop_core::ProcessIdentity, AdapterError> {
-    let instance = app
-        .process_instance
-        .clone()
-        .ok_or_else(|| panel_identity_error(None))?;
-    Ok(agent_desktop_core::ProcessIdentity::new(app.pid, instance))
-}
-
 /// The running Notification Center process, looked up through the application
 /// inventory rather than a `pgrep` subprocess.
 pub(crate) fn running_app(deadline: Deadline) -> Result<Option<AppInfo>, AdapterError> {
@@ -77,37 +74,11 @@ pub(crate) fn open_window(deadline: Deadline) -> Result<Option<WindowInfo>, Adap
     let Some(app) = running_app(deadline)? else {
         return Ok(None);
     };
-    let process = app_process(&app)?;
-    let identity = crate::system::process::process_identity::require_core(&process)?;
-    app_menu::observe(identity, deadline, || {
-        let instance = identity.token();
-        for window in surface_window::ax_windows_for_pid(identity.pid(), deadline)? {
-            if !is_panel_window(&window, deadline)? {
-                continue;
-            }
-            let Some(number) = crate::system::window::window_resolve::ax_window_id_with_deadline(
-                &window, deadline,
-            )?
-            else {
-                continue;
-            };
-            if number <= 0 {
-                continue;
-            }
-            let Some(record) = crate::system::window::cg_window_exact::exact_window_record_until(
-                number, deadline,
-            )?
-            else {
-                continue;
-            };
-            if record.visible
-                && record.pid == identity.pid()
-                && record.process_instance.as_deref() == Some(instance.as_str())
-            {
-                return record.into_window_info(false, Some(false), true).map(Some);
-            }
-        }
-        Ok(None)
+    if app.process_instance.is_none() {
+        return Err(panel_identity_error(None));
+    }
+    surface_window::visible_window_for_app(&app, deadline, |window| {
+        is_panel_window(window, deadline)
     })
 }
 
@@ -132,18 +103,18 @@ pub(crate) fn resolve_panel_element(
 }
 
 pub(crate) fn verify_panel_process(
-    process: &agent_desktop_core::ProcessIdentity,
+    process: &ProcessIdentity,
     window_id: Option<&str>,
     deadline: Deadline,
 ) -> Result<(), AdapterError> {
-    let Some(app) = running_app(deadline)? else {
-        return Err(panel_identity_error(window_id));
-    };
-    if app.pid == process.pid && app.process_instance.as_deref() == Some(process.instance.as_str())
-    {
-        Ok(())
-    } else {
-        Err(panel_identity_error(window_id))
+    match running_app(deadline)? {
+        Some(app)
+            if app.pid == process.pid
+                && app.process_instance.as_deref() == Some(process.instance.as_str()) =>
+        {
+            Ok(())
+        }
+        _ => Err(panel_identity_error(window_id)),
     }
 }
 
@@ -153,17 +124,14 @@ pub(crate) fn panel_identity_error(window_id: Option<&str>) -> AdapterError {
         |window_id| format!("Window '{window_id}' is not the Notification Center panel"),
     );
     AdapterError::new(ErrorCode::WindowNotFound, message)
-        .with_disposition(agent_desktop_core::DeliverySemantics::not_delivered())
+        .with_disposition(DeliverySemantics::not_delivered())
 }
 
 /// The Notification Center process id while its panel is open.
 pub(crate) fn is_open(deadline: Deadline) -> Result<Option<i32>, AdapterError> {
-    let Some(window) = open_window(deadline)? else {
-        return Ok(None);
-    };
-    Ok(Some(crate::system::process::process_identity::to_pid_t(
-        window.pid,
-    )?))
+    open_window(deadline)?
+        .map(|window| process_identity::to_pid_t(window.pid))
+        .transpose()
 }
 
 /// Presses the Clock status item, or clicks it by bounds when the menu bar
@@ -175,23 +143,32 @@ pub(crate) fn trigger_clock(
     let Some((clock, placement)) =
         shell_surface::find_status_item(CLOCK_STATUS_ITEM_IDENTIFIER, deadline)?
     else {
-        return Err(clock_status_item_missing_error());
+        return Err(clock_failure(format!(
+            "The clock status item ({CLOCK_STATUS_ITEM_IDENTIFIER}) is not in the menu bar extras"
+        ))
+        .with_suggestion(
+            "The clock status item opens Notification Center; make sure it is visible in the menu bar, then retry",
+        ));
     };
-    match placement {
-        shell_surface::StatusItemPlacement::Direct => press_clock(&clock, deadline),
-        shell_surface::StatusItemPlacement::Grouped => {
-            crate::actions::physical_click::click_via_bounds(
-                &clock,
-                crate::actions::physical_click::PhysicalClick {
-                    button: agent_desktop_core::MouseButton::Left,
-                    count: 1,
-                    verified_point: None,
-                },
-                policy,
-                deadline,
-            )
-        }
+    if placement == shell_surface::StatusItemPlacement::Grouped {
+        let click = PhysicalClick {
+            button: MouseButton::Left,
+            count: 1,
+            verified_point: None,
+        };
+        return physical_click::click_via_bounds(&clock, click, policy, deadline);
     }
+    if ax_helpers::try_ax_action_or_err(&clock, "AXPress", deadline)? {
+        return Ok(());
+    }
+    Err(clock_failure(
+        "The clock status item did not accept AXPress",
+    ))
+}
+
+fn clock_failure(message: impl Into<String>) -> AdapterError {
+    AdapterError::new(ErrorCode::ActionFailed, message)
+        .with_disposition(DeliverySemantics::not_delivered())
 }
 
 /// Opens Notification Center and returns the panel it presents. A closed
@@ -214,7 +191,7 @@ pub(crate) fn open_surface(
 
 fn post_trigger_failure(error: AdapterError) -> AdapterError {
     error
-        .with_disposition(agent_desktop_core::DeliverySemantics::delivered_unverified())
+        .with_disposition(DeliverySemantics::delivered_unverified())
         .with_suggestion(
             "The Clock status item was triggered; check 'snapshot --surface notification-center' or 'list-surfaces --app \"Notification Center\"' before retrying because triggering Clock again toggles Notification Center closed.",
         )
@@ -246,31 +223,6 @@ pub(crate) fn closed_center_policy_error(policy: InteractionPolicy) -> AdapterEr
             "opens Notification Center and changes desktop focus"
         )
     ))
-}
-
-fn press_clock(clock: &crate::tree::AXElement, deadline: Deadline) -> Result<(), AdapterError> {
-    if crate::actions::ax_helpers::try_ax_action_or_err(clock, "AXPress", deadline)? {
-        Ok(())
-    } else {
-        Err(AdapterError::new(
-            ErrorCode::ActionFailed,
-            "The clock status item did not accept AXPress",
-        )
-        .with_disposition(agent_desktop_core::DeliverySemantics::not_delivered()))
-    }
-}
-
-fn clock_status_item_missing_error() -> AdapterError {
-    AdapterError::new(
-        ErrorCode::ActionFailed,
-        format!(
-            "The clock status item ({CLOCK_STATUS_ITEM_IDENTIFIER}) is not in the menu bar extras"
-        ),
-    )
-    .with_disposition(agent_desktop_core::DeliverySemantics::not_delivered())
-    .with_suggestion(
-        "The clock status item opens Notification Center; make sure it is visible in the menu bar, then retry",
-    )
 }
 
 #[cfg(test)]

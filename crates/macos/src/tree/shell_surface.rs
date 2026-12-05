@@ -2,9 +2,15 @@
 //! ordinary application window owns, found through the process that presents
 //! them.
 
-use super::{AXElement, properties::element::element_for_pid, surface_read};
+use super::{
+    AXElement, notification_center, properties::element::element_for_pid, surface_ids,
+    surface_inventory, surface_read,
+};
+use crate::system::app::workspace_apps;
+use crate::system::process::process_identity;
 use agent_desktop_core::{
-    AdapterError, AppInfo, Deadline, ErrorCode, ProcessId, SnapshotSurface, SurfaceInfo, WindowInfo,
+    AdapterError, AppInfo, Deadline, DeliverySemantics, ErrorCode, ProcessId, SnapshotSurface,
+    SurfaceInfo, WindowInfo,
 };
 
 /// MenuBarAgent hosts the system status items on current macOS; Control Center
@@ -29,6 +35,12 @@ pub(crate) enum StatusItemPlacement {
     Grouped,
 }
 
+/// The running apps whose bundle id is exactly `host`.
+fn apps_of_host<'a>(apps: &'a [AppInfo], host: &str) -> impl Iterator<Item = &'a AppInfo> {
+    apps.iter()
+        .filter(move |app| app.bundle_id.as_deref() == Some(host))
+}
+
 /// The system menu bar extras root in `pid`, or `None` when it presents none.
 pub(crate) fn extras_menu_bar(
     pid: i32,
@@ -40,22 +52,18 @@ pub(crate) fn extras_menu_bar(
 /// The extras menu bar of every running menu-bar-extras host that presents
 /// one, in host order.
 pub(crate) fn extras_menu_bars(deadline: Deadline) -> Result<Vec<AXElement>, AdapterError> {
-    let inventory = crate::system::app::workspace_apps::list_apps_inventory_until(deadline)?;
+    let inventory = workspace_apps::list_apps_inventory_until(deadline)?;
     let mut bars = Vec::new();
     for host in MENU_BAR_EXTRAS_HOSTS {
-        for app in inventory
-            .apps
-            .iter()
-            .filter(|app| app.bundle_id.as_deref() == Some(host))
-        {
-            let pid = crate::system::process::process_identity::to_pid_t(app.pid)?;
+        for app in apps_of_host(&inventory.apps, host) {
+            let pid = process_identity::to_pid_t(app.pid)?;
             if let Some(bar) = extras_menu_bar(pid, deadline)? {
                 bars.push(bar);
             }
         }
     }
     if bars.is_empty() {
-        crate::system::app::workspace_apps::require_complete(&inventory.skipped)?;
+        workspace_apps::require_complete(&inventory.skipped)?;
     }
     Ok(bars)
 }
@@ -66,9 +74,8 @@ pub(crate) fn find_status_item(
     identifier: &str,
     deadline: Deadline,
 ) -> Result<Option<(AXElement, StatusItemPlacement)>, AdapterError> {
-    let bars = extras_menu_bars(deadline)?;
     unique_status_item(
-        &bars,
+        &extras_menu_bars(deadline)?,
         identifier,
         |element| surface_read::elements(element, "AXChildren", deadline),
         |element| surface_read::string(element, "AXIdentifier", deadline),
@@ -151,7 +158,7 @@ fn ambiguous_status_item(identifier: &str, candidate_count: usize) -> AdapterErr
     .with_suggestion(
         "Retry after the menu bar settles; exactly one status item may carry this identifier",
     )
-    .with_disposition(agent_desktop_core::DeliverySemantics::not_delivered())
+    .with_disposition(DeliverySemantics::not_delivered())
 }
 
 /// Proves that the element belongs to its own process's extras bar, directly or
@@ -170,12 +177,12 @@ fn status_item_placement(element: &AXElement, deadline: Deadline) -> Option<Stat
     placement_with(
         element,
         &extras,
-        |current: &AXElement| {
+        |current| {
             surface_read::element(current, "AXParent", deadline)
                 .ok()
                 .flatten()
         },
-        |current: &AXElement| reads_as_grouping_wrapper(current, deadline).unwrap_or(false),
+        |current| reads_as_grouping_wrapper(current, deadline).unwrap_or(false),
         super::same_element,
     )
 }
@@ -221,82 +228,81 @@ fn panel_hosts_for_status_item(
     }
 }
 
-fn status_item_identifier(element: &AXElement, deadline: Deadline) -> Option<String> {
-    surface_read::string(element, "AXIdentifier", deadline)
+/// The surfaces other processes present for the panel a status item opens: the
+/// Notification Center for the Clock item, Control Center for the system's own
+/// extras, and nothing else for a third-party item.
+fn companion_panel_surfaces(
+    element: &AXElement,
+    owner_pid: ProcessId,
+    deadline: Deadline,
+) -> Result<Vec<SurfaceInfo>, AdapterError> {
+    let inventory = workspace_apps::list_apps_inventory_until(deadline)?;
+    let apps = inventory.apps.as_slice();
+    let owner = apps
+        .iter()
+        .find(|app| app.pid == owner_pid)
+        .and_then(|app| app.bundle_id.as_deref());
+    let identifier = surface_read::string(element, "AXIdentifier", deadline)
         .ok()
-        .flatten()
+        .flatten();
+    let hosts = panel_hosts_for_status_item(owner, identifier.as_deref());
+    host_surfaces(hosts, apps, owner_pid, deadline)
 }
 
-fn owner_bundle_id(apps: &[AppInfo], pid: ProcessId) -> Option<&str> {
-    apps.iter()
-        .find(|app| app.pid == pid)
-        .and_then(|app| app.bundle_id.as_deref())
-}
-
+/// The surfaces a status item raises: what it anchors plus the panels it and
+/// its companion hosts present. A failed companion read drops the companion
+/// surfaces instead of failing the observation.
 pub(crate) fn raised_surfaces_for_status_item(
     element: &AXElement,
     process: agent_desktop_core::ProcessIdentity,
     deadline: Deadline,
 ) -> Result<Vec<SurfaceInfo>, AdapterError> {
-    let app_inventory = crate::system::app::workspace_apps::list_apps_inventory_until(deadline);
-    let apps = app_inventory
-        .as_ref()
-        .map_or(&[][..], |inventory| inventory.apps.as_slice());
-    let inventory =
-        crate::system::process::process_identity::require_core(&process).and_then(|identity| {
-            super::surface_inventory::list_surfaces_for_process(identity, deadline)
-        });
-    let hosts = panel_hosts_for_status_item(
-        owner_bundle_id(apps, process.pid),
-        status_item_identifier(element, deadline).as_deref(),
-    );
     let mut raised = anchored_surfaces(element, deadline);
-    if let Ok(surfaces) = host_surfaces(hosts, apps, Some(process.pid), deadline) {
-        for surface in surfaces {
-            super::surface_ids::push_unique(&mut raised, surface);
-        }
-    }
-    super::surface_inventory::with_anchored(inventory, raised)
+    extend_unique(
+        &mut raised,
+        companion_panel_surfaces(element, process.pid, deadline).unwrap_or_default(),
+    );
+    let inventory = process_identity::require_core(&process)
+        .and_then(|identity| surface_inventory::list_surfaces_for_process(identity, deadline));
+    surface_inventory::with_anchored(inventory, raised)
 }
 
+fn extend_unique(target: &mut Vec<SurfaceInfo>, surfaces: Vec<SurfaceInfo>) {
+    for surface in surfaces {
+        surface_ids::push_unique(target, surface);
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn anchored_surfaces(_: &AXElement, _: Deadline) -> Vec<SurfaceInfo> {
+    Vec::new()
+}
+
+#[cfg(target_os = "macos")]
 fn anchored_surfaces(element: &AXElement, deadline: Deadline) -> Vec<SurfaceInfo> {
-    #[cfg(target_os = "macos")]
-    {
-        let mut surfaces = Vec::new();
-        super::surface_inventory::collect_anchored_surfaces(element, deadline, &mut surfaces);
-        surfaces
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (element, deadline);
-        Vec::new()
-    }
+    let mut surfaces = Vec::new();
+    surface_inventory::collect_anchored_surfaces(element, deadline, &mut surfaces);
+    surfaces
 }
 
 fn host_surfaces(
     hosts: &[&str],
     apps: &[AppInfo],
-    skip_pid: Option<ProcessId>,
+    skip_pid: ProcessId,
     deadline: Deadline,
 ) -> Result<Vec<SurfaceInfo>, AdapterError> {
     let mut surfaces = Vec::new();
     for host in hosts {
-        for app in apps
-            .iter()
-            .filter(|app| app.bundle_id.as_deref() == Some(*host))
-        {
-            if skip_pid == Some(app.pid) {
+        for app in apps_of_host(apps, host) {
+            if app.pid == skip_pid {
                 continue;
             }
-            let pid = crate::system::process::process_identity::to_pid_t(app.pid)?;
-            let Some(identity) =
-                crate::system::process::process_identity::ProcessIdentity::capture(pid)?
-            else {
-                continue;
-            };
-            for surface in super::surface_inventory::list_surfaces_for_process(identity, deadline)?
-            {
-                super::surface_ids::push_unique(&mut surfaces, surface);
+            let pid = process_identity::to_pid_t(app.pid)?;
+            if let Some(identity) = process_identity::ProcessIdentity::capture(pid)? {
+                extend_unique(
+                    &mut surfaces,
+                    surface_inventory::list_surfaces_for_process(identity, deadline)?,
+                );
             }
         }
     }
@@ -309,27 +315,16 @@ pub(crate) fn status_item_surface_ids(
 ) -> Option<Vec<String>> {
     let menu_open = crate::actions::owned_menu::menu_open(element, deadline)?;
     let pid = super::properties::ax_ipc::pid(element, deadline).ok()?;
-    let identity =
-        crate::system::process::process_identity::ProcessIdentity::capture(pid).ok()??;
-    let process_pid = crate::system::process::process_identity::from_pid_t(pid).ok()?;
-    let inventory = crate::system::app::workspace_apps::list_apps_inventory_until(deadline).ok()?;
-    let apps = inventory.apps.as_slice();
-    let hosts = panel_hosts_for_status_item(
-        owner_bundle_id(apps, process_pid),
-        status_item_identifier(element, deadline).as_deref(),
-    );
-    let own = super::surface_inventory::list_surfaces_for_process(identity, deadline).ok()?;
+    let process_pid = process_identity::from_pid_t(pid).ok()?;
+    let identity = process_identity::ProcessIdentity::capture(pid).ok()??;
+    let own = surface_inventory::list_surfaces_for_process(identity, deadline).ok()?;
     let has_menu = own.iter().any(|surface| surface.kind.ends_with("menu"));
+    let companions = companion_panel_surfaces(element, process_pid, deadline).ok()?;
     let mut ids: Vec<String> = own.into_iter().map(|surface| surface.id).collect();
     if menu_open && !has_menu {
         ids.push(format!("menu-{pid}"));
     }
-    ids.extend(
-        host_surfaces(hosts, apps, Some(process_pid), deadline)
-            .ok()?
-            .into_iter()
-            .map(|surface| surface.id),
-    );
+    ids.extend(companions.into_iter().map(|surface| surface.id));
     ids.sort_unstable();
     ids.dedup();
     Some(ids)
@@ -348,8 +343,7 @@ pub(crate) fn resolve_surface(
     deadline: Deadline,
 ) -> Result<WindowInfo, AdapterError> {
     if surface == SnapshotSurface::NotificationCenter {
-        return super::notification_center::open_window(deadline)?
-            .ok_or_else(notification_center_closed);
+        return notification_center::open_window(deadline)?.ok_or_else(notification_center_closed);
     }
     let hosts: &[&str] = match surface {
         SnapshotSurface::Dock => &["com.apple.dock"],
@@ -360,23 +354,19 @@ pub(crate) fn resolve_surface(
                 format!("'{}' is not a macOS shell surface", surface.as_str()),
             )
             .with_suggestion("Use dock, menu-bar-extras, or notification-center")
-            .with_disposition(agent_desktop_core::DeliverySemantics::not_delivered()));
+            .with_disposition(DeliverySemantics::not_delivered()));
         }
     };
-    let inventory = crate::system::app::workspace_apps::list_apps_inventory_until(deadline)?;
+    let inventory = workspace_apps::list_apps_inventory_until(deadline)?;
     for host in hosts {
-        for app in inventory
-            .apps
-            .iter()
-            .filter(|app| app.bundle_id.as_deref() == Some(*host))
-        {
-            let pid = crate::system::process::process_identity::to_pid_t(app.pid)?;
+        for app in apps_of_host(&inventory.apps, host) {
+            let pid = process_identity::to_pid_t(app.pid)?;
             if surface == SnapshotSurface::Dock || extras_menu_bar(pid, deadline)?.is_some() {
                 return Ok(WindowInfo::for_process(app));
             }
         }
     }
-    crate::system::app::workspace_apps::require_complete(&inventory.skipped)?;
+    workspace_apps::require_complete(&inventory.skipped)?;
     Err(AdapterError::new(
         ErrorCode::WindowNotFound,
         format!(
@@ -391,7 +381,7 @@ fn notification_center_closed() -> AdapterError {
         .with_suggestion(
             "Open Notification Center with 'open-system-surface --surface notification-center' or click the Clock item in menu-bar-extras, then retry.",
         )
-        .with_disposition(agent_desktop_core::DeliverySemantics::not_delivered())
+        .with_disposition(DeliverySemantics::not_delivered())
 }
 
 #[cfg(test)]

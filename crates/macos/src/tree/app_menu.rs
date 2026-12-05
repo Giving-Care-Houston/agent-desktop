@@ -139,7 +139,7 @@ fn open_menus_for_pid_until(
             .into_iter()
             .enumerate()
         {
-            if selected(&child)? && has_role(&child, "AXMenuBarItem", deadline)? {
+            if has_role(&child, "AXMenuBarItem", deadline)? && selected(&child)? {
                 items.push((format!("app/menubar/children/{index}"), child));
             }
         }

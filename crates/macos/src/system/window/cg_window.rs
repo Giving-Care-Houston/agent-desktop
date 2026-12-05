@@ -133,38 +133,48 @@ pub(crate) fn records_from_dictionaries(
         if !listed {
             continue;
         }
-        let pid = i32::try_from(required_int_field(&dictionary, "kCGWindowOwnerPID")?)
-            .map_err(|_| invalid_field_error("kCGWindowOwnerPID"))?;
-        if pid <= 0 {
-            continue;
+        if let Some(record) = record_from_dictionary(&dictionary, scope, visible)? {
+            records.push(record);
         }
-        let window_number = required_int_field(&dictionary, "kCGWindowNumber")?;
-        if !scope.matches(pid, window_number) {
-            continue;
-        }
-        if dictionary
-            .find(CFString::new("kCGWindowOwnerName"))
-            .is_none()
-        {
-            continue;
-        }
-        let app_name = required_string_field(&dictionary, "kCGWindowOwnerName")?;
-        if app_name.is_empty() {
-            continue;
-        }
-        let bounds = rect_field(&dictionary, "kCGWindowBounds")
-            .ok_or_else(|| missing_field_error("kCGWindowBounds"))?;
-        records.push(WindowRecord {
-            app_name,
-            pid,
-            title: string_field(&dictionary, "kCGWindowName").filter(|title| !title.is_empty()),
-            window_number,
-            bounds,
-            visible,
-            process_instance: None,
-        });
     }
     Ok(records)
+}
+
+/// One window record from a CoreGraphics dictionary, or `None` when the scope skips it.
+pub(super) fn record_from_dictionary(
+    dictionary: &WindowDictionary,
+    scope: WindowRecordScope<'_>,
+    visible: bool,
+) -> Result<Option<WindowRecord>, AdapterError> {
+    let pid = i32::try_from(required_int_field(dictionary, "kCGWindowOwnerPID")?)
+        .map_err(|_| invalid_field_error("kCGWindowOwnerPID"))?;
+    if pid <= 0 {
+        return Ok(None);
+    }
+    let window_number = required_int_field(dictionary, "kCGWindowNumber")?;
+    if !scope.matches(pid, window_number) {
+        return Ok(None);
+    }
+    let owner_name = CFString::new("kCGWindowOwnerName");
+    if dictionary.find(&owner_name).is_none() {
+        return Ok(None);
+    }
+    let app_name = required_string_field(dictionary, "kCGWindowOwnerName")?;
+    if app_name.is_empty() {
+        return Ok(None);
+    }
+    let Some(bounds) = rect_field(dictionary, "kCGWindowBounds") else {
+        return Err(missing_field_error("kCGWindowBounds"));
+    };
+    Ok(Some(WindowRecord {
+        app_name,
+        pid,
+        title: string_field(dictionary, "kCGWindowName").filter(|title| !title.is_empty()),
+        window_number,
+        bounds,
+        visible,
+        process_instance: None,
+    }))
 }
 
 pub(super) fn window_dictionaries() -> Result<Vec<WindowDictionary>, AdapterError> {

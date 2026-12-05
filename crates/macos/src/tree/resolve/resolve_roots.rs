@@ -5,7 +5,7 @@ use crate::tree::application_windows::DuplicateWindows;
 use crate::tree::application_windows::NumberedLookup;
 use crate::tree::element_dedupe::push_unique;
 use crate::tree::properties::element::element_for_pid;
-use crate::tree::{AXElement, shell_surface::extras_menu_bar};
+use crate::tree::{AXElement, notification_center, shell_surface::extras_menu_bar};
 
 #[cfg(target_os = "macos")]
 pub(in crate::tree) fn candidate_roots(
@@ -110,34 +110,24 @@ fn source_surface_scoped_roots(
         SnapshotSurface::Dock => Some(application.clone()),
         SnapshotSurface::MenuBarExtras => extras_menu_bar(pid, deadline)?,
         SnapshotSurface::NotificationCenter => {
+            let window_id = entry.source.source_window_id.as_deref();
             let Some(process) = entry.process.identity() else {
-                return Err(crate::tree::notification_center::panel_identity_error(
-                    entry.source.source_window_id.as_deref(),
-                ));
+                return Err(notification_center::panel_identity_error(window_id));
             };
-            crate::tree::notification_center::verify_panel_process(
-                &process,
-                entry.source.source_window_id.as_deref(),
-                deadline,
-            )?;
-            let candidate = if entry.source.source_window_id.is_some() {
+            notification_center::verify_panel_process(&process, window_id, deadline)?;
+            let candidate = if window_id.is_some() {
                 source_window_scoped_roots(application, entry, context, DuplicateWindows::Reject)?
                     .into_iter()
                     .next()
             } else {
-                crate::tree::notification_center::panel_window_for_pid(pid, deadline)?
+                notification_center::panel_window_for_pid(pid, deadline)?
             };
-            match candidate {
-                Some(window) => {
-                    if !crate::tree::notification_center::is_panel_window(&window, deadline)? {
-                        return Err(crate::tree::notification_center::panel_identity_error(
-                            entry.source.source_window_id.as_deref(),
-                        ));
-                    }
-                    Some(window)
-                }
-                None => None,
+            if let Some(window) = &candidate
+                && !notification_center::is_panel_window(window, deadline)?
+            {
+                return Err(notification_center::panel_identity_error(window_id));
             }
+            candidate
         }
         _ => None,
     };

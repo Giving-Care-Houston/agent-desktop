@@ -230,94 +230,68 @@ fn incomplete_selected_menu_children_cannot_produce_an_empty_or_partial_inventor
     assert_eq!(error.details.unwrap()["complete"], false);
 }
 
-#[test]
-fn a_selected_direct_extras_status_item_reports_its_open_menu() {
-    let mut children = |node: &u8| {
-        Ok(match node {
-            0 => vec![1],
-            1 => vec![2],
-            _ => vec![],
-        })
-    };
-    let mut node = |value: &u8| {
-        Ok(match value {
-            1 => MenuBarNode::Item,
-            _ => MenuBarNode::Other,
-        })
-    };
+const DIRECT_MENU: &str = "app/extras-menubar/children/0/children/0";
+const GROUPED_MENU: &str = "app/extras-menubar/children/0/children/0/children/0";
+
+fn extras_menus(
+    node: impl FnMut(&u8) -> Result<MenuBarNode, AdapterError>,
+    selected: &'static [u8],
+    is_menu: impl FnMut(&u8) -> Result<bool, AdapterError>,
+) -> Vec<(String, u8)> {
+    let (mut node, mut is_menu) = (node, is_menu);
+    let mut selected = |value: &u8| Ok(selected.contains(value));
+    let mut children = children_of;
     let items = status_items_with(&0, "app/extras-menubar", &mut children, &mut node).unwrap();
-    assert_eq!(items, [("app/extras-menubar/children/0".into(), 1)]);
-    let menus = open_menubar_menus_with(
-        items,
-        &mut children,
-        &mut |value| Ok(*value == 1),
-        &mut |value| Ok(*value == 2),
-    )
-    .unwrap();
-    assert_eq!(
-        menus,
-        [("app/extras-menubar/children/0/children/0".into(), 2)]
-    );
+    open_menubar_menus_with(items, &mut children, &mut selected, &mut is_menu).unwrap()
+}
+
+fn children_of(value: &u8) -> Result<Vec<u8>, AdapterError> {
+    Ok(match value {
+        0 => vec![1],
+        1 => vec![2],
+        2 => vec![3],
+        _ => vec![],
+    })
+}
+
+fn items_among(
+    items: &'static [u8],
+    wrappers: &'static [u8],
+) -> impl FnMut(&u8) -> Result<MenuBarNode, AdapterError> {
+    move |value| {
+        Ok(if items.contains(value) {
+            MenuBarNode::Item
+        } else if wrappers.contains(value) {
+            MenuBarNode::Wrapper
+        } else {
+            MenuBarNode::Other
+        })
+    }
+}
+
+fn bounds(width: f64) -> agent_desktop_core::Rect {
+    agent_desktop_core::Rect {
+        x: 401.0,
+        y: 187.0,
+        width,
+        height: 200.0,
+    }
 }
 
 #[test]
-fn a_selected_grouped_extras_status_item_reports_its_open_menu() {
-    let mut children = |node: &u8| {
-        Ok(match node {
-            0 => vec![1],
-            1 => vec![2],
-            2 => vec![3],
-            _ => vec![],
-        })
-    };
-    let mut node = |value: &u8| {
-        Ok(match value {
-            1 => MenuBarNode::Wrapper,
-            2 => MenuBarNode::Item,
-            _ => MenuBarNode::Other,
-        })
-    };
-    let items = status_items_with(&0, "app/extras-menubar", &mut children, &mut node).unwrap();
-    assert_eq!(
-        items,
-        [("app/extras-menubar/children/0/children/0".into(), 2)]
-    );
-    let menus = open_menubar_menus_with(
-        items,
-        &mut children,
-        &mut |value| Ok(*value == 2),
-        &mut |value| Ok(*value == 3),
-    )
-    .unwrap();
-    assert_eq!(
-        menus,
-        [(
-            "app/extras-menubar/children/0/children/0/children/0".into(),
-            3
-        )]
-    );
-}
+fn a_selected_extras_status_item_reports_its_open_menu() {
+    let hidden = bounds(300.0);
+    let direct = extras_menus(items_among(&[1], &[]), &[1], |v| Ok(*v == 2));
+    let grouped = extras_menus(items_among(&[2], &[1]), &[2], |v| Ok(*v == 3));
+    let closed = extras_menus(items_among(&[1], &[]), &[], |v| Ok(*v == 2));
+    let invisible = extras_menus(items_among(&[1], &[]), &[1], |_| {
+        Ok(menu_visible(None, Some(true), Some(hidden)))
+    });
 
-#[test]
-fn an_unselected_extras_status_item_does_not_report_its_collapsed_menu() {
-    let mut children = |node: &u8| {
-        Ok(match node {
-            0 => vec![1],
-            1 => vec![2],
-            _ => vec![],
-        })
-    };
-    let mut node = |value: &u8| {
-        Ok(match value {
-            1 => MenuBarNode::Item,
-            _ => MenuBarNode::Other,
-        })
-    };
-    let items = status_items_with(&0, "app/extras-menubar", &mut children, &mut node).unwrap();
-    let menus =
-        open_menubar_menus_with(items, &mut children, &mut |_| Ok(false), &mut |_| Ok(true))
-            .unwrap();
-    assert!(menus.is_empty());
+    assert_eq!(direct, [(DIRECT_MENU.into(), 2)]);
+    assert_eq!(grouped, [(GROUPED_MENU.into(), 3)]);
+    assert!(closed.is_empty());
+    assert!(invisible.is_empty());
 }
 
 #[test]
@@ -334,38 +308,12 @@ fn extras_bar_node_accepts_both_status_item_roles_and_grouping_wrappers() {
 
 #[test]
 fn a_menu_needs_visible_bounds_to_count_as_open() {
-    let bounds = agent_desktop_core::Rect {
-        x: 401.0,
-        y: 187.0,
-        width: 300.0,
-        height: 200.0,
-    };
-    assert!(menu_visible(None, Some(false), Some(bounds)));
-    assert!(!menu_visible(Some(false), Some(false), Some(bounds)));
-    assert!(!menu_visible(None, Some(true), Some(bounds)));
-    assert!(!menu_visible(None, None, None));
-    let empty = agent_desktop_core::Rect {
-        x: 401.0,
-        y: 187.0,
-        width: 0.0,
-        height: 200.0,
-    };
-    assert!(!menu_visible(Some(true), Some(false), Some(empty)));
-}
+    let open = bounds(300.0);
+    let empty = bounds(0.0);
 
-#[test]
-fn a_selected_status_item_with_a_hidden_menu_is_not_reported() {
-    let items = vec![("app/extras-menubar/children/0".into(), 1_u8)];
-    let hidden = agent_desktop_core::Rect {
-        x: 401.0,
-        y: 187.0,
-        width: 300.0,
-        height: 200.0,
-    };
-    let menus =
-        open_menubar_menus_with(items, &mut |_| Ok(vec![2]), &mut |_| Ok(true), &mut |_| {
-            Ok(menu_visible(None, Some(true), Some(hidden)))
-        })
-        .unwrap();
-    assert!(menus.is_empty());
+    assert!(menu_visible(None, Some(false), Some(open)));
+    assert!(!menu_visible(Some(false), Some(false), Some(open)));
+    assert!(!menu_visible(None, Some(true), Some(open)));
+    assert!(!menu_visible(None, None, None));
+    assert!(!menu_visible(Some(true), Some(false), Some(empty)));
 }

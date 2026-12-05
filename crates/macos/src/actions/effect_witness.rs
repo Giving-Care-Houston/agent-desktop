@@ -10,7 +10,7 @@ mod imp {
         AdapterError, Deadline, EffectWitness, FocusWitness, TargetWitness, WindowWitness,
     };
 
-    use crate::tree::{AXElement, properties::attributes, surface_read};
+    use crate::tree::{AXElement, properties::attributes, shell_surface, surface_read};
 
     const FOCUS_DESCENT_WALK: usize = 3;
 
@@ -68,14 +68,14 @@ mod imp {
     /// whole read look like a surface the action opened.
     fn surfaces_below(element: &AXElement, role: Option<&str>, deadline: Deadline) -> Option<u32> {
         use crate::actions::owned_menu::{is_menu_control, menu_open};
-        if crate::tree::shell_surface::is_status_item_role(role)
+        if shell_surface::is_status_item_role(role)
             && surface_read::element(element, "AXWindow", deadline)
                 .ok()
                 .flatten()
                 .is_none()
-            && crate::tree::shell_surface::is_status_item(element, deadline)
+            && shell_surface::is_status_item(element, deadline)
         {
-            return crate::tree::shell_surface::status_item_surface_count(element, deadline);
+            return shell_surface::status_item_surface_count(element, deadline);
         }
         if role.is_some_and(is_menu_control) {
             return menu_open(element, deadline).map(u32::from);
