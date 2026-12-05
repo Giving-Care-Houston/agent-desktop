@@ -189,7 +189,7 @@ is unsafe or missing, read live state first and never repeat an action blindly; 
 Held input fails closed: `key-down`, `key-up`, `mouse-down`, and `mouse-up` cannot
 hold input across CLI calls until daemon-owned release exists. They return
 `ACTION_NOT_SUPPORTED`; headless mouse holds return `POLICY_DENIED` first.
-Use atomic input commands instead, subject to the same headless rule.
+Use atomic commands instead (`hover`, `mouse-move`, `mouse-wheel`, `drag` and `triple-click` are headed input); `list-displays` reports displays, `open-system-surface` opens a shell surface, and `clipboard-get`, `clipboard-set` and `clipboard-clear` read or write the clipboard; the same headless rule applies.
 
 `mouse-click --window-id <id> --window-xy X,Y` is headless and window-relative (macOS, Windows, Linux; Windows refuses a covered point, Linux does not check cover); it acts on the element at the point like `click`, and a click that would show a menu or open a dialog is refused with `POLICY_DENIED` without `--headed`; macOS posts a click to the app when none is pressable, Windows and Linux return `ACTION_NOT_SUPPORTED`; an outside point is refused unsent. Side modifiers `lcmd rcmd lctrl rctrl lopt ropt lshift rshift` work in `press`.
 Do not bypass a blocked shortcut with `--force` unless the user authorized its

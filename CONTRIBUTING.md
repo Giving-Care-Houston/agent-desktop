@@ -135,7 +135,18 @@ Security vulnerabilities: do not open a public issue. Follow [SECURITY.md](SECUR
 
 ## Writing with AI coding agents
 
-If an AI coding agent writes any prose in your contribution (docs, READMEs, skills, changelog entries, commit messages, PR descriptions or issues), it must use the [`technical-writer` skill](.agents/skills/technical-writer/SKILL.md). The skill sets the repo's voice and asks agents to check technical claims against the source. AGENTS.md tells agents to use it.
+If an AI coding agent writes any prose in your contribution (docs, READMEs, skills, changelog entries, commit messages, PR descriptions or issues), it must use the [`technical-writer` skill](.agents/skills/technical-writer/SKILL.md). The skill sets the repo's voice and asks agents to check technical claims against the source. The workflow rules below are read on demand, not injected into an agent's context.
+
+### Agent workflow
+
+- Build it; do not defer it. "Harder than expected" and "the PR is already large" are not reasons to defer. Defer only when the platform makes it impossible, the infrastructure does not exist, or it would break a stated invariant, and name which one. Measure before you defer. Reducing scope is the owner's call: if the work cannot land, say so and stop. Write each deferral into the PR description with the evidence that forced it.
+- Fix the root cause, not the reported instance. Find every other place the same cause can produce the same failure, and cover them all with one change.
+- Verify the real thing. A passing test suite is not proof the change works: run the command and check the outcome. Add a test only when it guards behavior that could break and nothing else would catch it.
+- Do not add `unwrap()`, `expect()` or `panic!` to production paths; propagate with `?` or match.
+- Commit, push, or open a PR only when asked. Use Conventional Commits, and never add AI attribution or `Co-Authored-By` trailers.
+- A release is one PR that bumps the workspace version in `Cargo.toml`, `Cargo.lock`, `npm/package.json`, `CHANGELOG.md` and `apps/docs/content/docs/changelog.mdx` together; `docs/releasing.md` has the steps.
+- Check every substantive change for latency against the merge base (`bash scripts/verify.sh perf`, or the probe method in `probes/windows/FINDINGS.md` on Windows). A latency change must be intended and explained.
+- Dogfood every platform surface as a stranger: the operator gets the shipped skill and the built binary, nothing else. Run every example in the shipped docs verbatim. A report with no findings is a failed dogfood. Read every step's `ok`, wait with the tool's own wait primitives, confirm a failure twice, and give every finding one disposition: fixed here with an invert-verified test, owned elsewhere, or accepted with a reason. Reports and their evidence stay out of version control.
 
 ## License
 
