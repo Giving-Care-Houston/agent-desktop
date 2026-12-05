@@ -5,7 +5,7 @@ agent-desktop is a Rust CLI and C library. It reads native accessibility trees a
 ## Contributions that fit
 
 - Bug fixes, such as wrong JSON output, incorrect ref resolution, or `STALE_REF` on a stable target.
-- New commands. Follow the steps in the Architecture section of [AGENTS.md](AGENTS.md#architecture).
+- New commands. Add the command, then run `bash scripts/verify.sh`; the contract tests in `src/cli/contract_command_surface_tests.rs` fail until every surface is wired.
 - Platform adapter fixes and features for macOS, Windows and Linux. Each adapter implements `PlatformAdapter`.
 - App-specific quirks, such as Electron or game engine edge cases, documented under `skills/`.
 - Docs and skill files. Keep `skills/agent-desktop*/` accurate when behavior changes.
@@ -103,7 +103,7 @@ SKIP_PRECOMMIT=1 git commit -m "..."
 
 ## Engineering rules
 
-[AGENTS.md](AGENTS.md) holds the engineering rules for people and coding agents. They cover Conventional Commits, the 400-line cap per Rust file, no inline comments, one domain type per file, error handling, core isolation and the steps for adding a command. The hook and CI enforce most of them.
+[AGENTS.md](AGENTS.md) holds the architecture, refs and output rules. The source checks enforce the rest: `scripts/check-rust-file-size.sh` (400-line cap, no non-doc comments), `scripts/check-architecture.sh` (layout, dependencies, test placement) and `scripts/check-no-app-names.sh`. Conventional Commits and the release steps are below. Run `bash scripts/verify.sh` before pushing.
 
 Skills stay in sync. A new command or a changed CLI flag must update the matching skill. Cross-platform behavior goes in `skills/agent-desktop/`. Platform behavior goes in `skills/agent-desktop-macos/`, `skills/agent-desktop-windows/` or `skills/agent-desktop-linux/`. C ABI changes go in `skills/agent-desktop-ffi/`. The binary embeds these skills and agents read them, so they must match the code.
 

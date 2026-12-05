@@ -226,9 +226,11 @@ fn error_codes_in_html_table(text: &str) -> BTreeSet<String> {
     let section = text.split("## Error codes").nth(1).unwrap_or_default();
     let table = section.split("</table>").next().unwrap_or_default();
     table
-        .match_indices("<code>")
-        .filter_map(|(at, tag)| {
-            let code = table[at + tag.len()..].split("</code>").next()?;
+        .lines()
+        .filter(|line| line.trim_start().starts_with("<tr>"))
+        .filter_map(|row| {
+            let first_cell = row.split("<td>").nth(1)?;
+            let code = first_cell.split("<code>").nth(1)?.split("</code>").next()?;
             (code.len() > 2 && code.chars().all(|c| c.is_ascii_uppercase() || c == '_'))
                 .then(|| code.to_owned())
         })
@@ -311,13 +313,29 @@ fn every_command_name_is_documented_in_a_skill() {
     }
 }
 
-/// Whether `body` names `command` as a whole command, not as part of a longer
-/// word: `maximized` does not document `maximize`.
+/// An envelope field, an identifier or a longer word never documents a command.
+#[test]
+fn a_word_in_prose_does_not_document_a_command() {
+    assert!(!mentions_command(
+        "the tree reports a maximized window",
+        "maximize"
+    ));
+    assert!(!mentions_command(r#"{ "version": "2.7" }"#, "version"));
+    assert!(!mentions_command("ad_abi_version()", "version"));
+    assert!(mentions_command("Read `version` for the build.", "version"));
+    assert!(mentions_command("agent-desktop version", "version"));
+}
+
+/// Whether `body` documents `command` as a command: a backticked name or an
+/// `agent-desktop <command>` invocation. A word that appears in prose, an
+/// envelope field or another identifier does not document it.
 fn mentions_command(body: &str, command: &str) -> bool {
-    body.match_indices(command).any(|(at, _)| {
-        let before = body[..at].chars().next_back();
-        let after = body[at + command.len()..].chars().next();
-        !before.is_some_and(|c| c.is_ascii_alphanumeric() || c == '-')
-            && !after.is_some_and(|c| c.is_ascii_alphanumeric() || c == '-')
+    if body.contains(&format!("`{command}`")) {
+        return true;
+    }
+    let invocation = format!("agent-desktop {command}");
+    body.match_indices(&invocation).any(|(at, _)| {
+        let after = body[at + invocation.len()..].chars().next();
+        !after.is_some_and(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
     })
 }
