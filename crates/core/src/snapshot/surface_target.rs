@@ -5,22 +5,6 @@ use crate::{
     adapter::WindowFilter,
 };
 
-/// Resolves the window that identifies the process to observe. An app-level
-/// surface is not owned by a single window, so several open windows must not be
-/// reported as ambiguous when one is requested.
-///
-/// Kinds naming OS chrome rather than a window's own sub-surface are routed to
-/// the adapter's `resolve_shell_surface` seam ahead of the application path,
-/// because no application owns them and the window inventory cannot identify
-/// them - not even a recorded or requested window id, which a shell container
-/// carries too. An adapter that answers with the trait default falls through to
-/// the application path, so an adapter's shape never changes by upgrading; every
-/// other answer - a missing surface, a build refusal, a timeout - is returned
-/// as the adapter supplied it, and a surface that answers with another window
-/// leaves the id to the application path.
-///
-/// `menu-bar-extras` with an app name is that app's own status item and takes the
-/// application path, where a background app that lists no window is read through its process.
 pub(crate) fn resolve_window_for_surface(
     adapter: &dyn PlatformAdapter,
     app_name: Option<&str>,
@@ -28,69 +12,76 @@ pub(crate) fn resolve_window_for_surface(
     surface: crate::SnapshotSurface,
     deadline: crate::Deadline,
 ) -> Result<WindowInfo, AppError> {
-    let app_status_item = app_name.is_some() && surface == crate::SnapshotSurface::MenuBarExtras;
+    let app_status_item = app_name.is_some() && surface == SnapshotSurface::MenuBarExtras;
     if is_shell_surface(surface) && !app_status_item {
         match adapter.resolve_shell_surface(surface, deadline) {
-            Ok(window) if window_id.is_none_or(|id| window.id == id) => return Ok(window),
-            Ok(_) => {}
-            Err(error)
-                if window_id.is_none()
-                    && !error.is_default_not_supported("resolve_shell_surface") =>
-            {
-                return Err(error.into());
+            Ok(window) => {
+                if surface == SnapshotSurface::NotificationCenter {
+                    let named = app_name
+                        .map(|app| {
+                            crate::system::app_lookup::resolve_app(Some(app), adapter, deadline)
+                        })
+                        .transpose()?;
+                    if window_id.is_some_and(|id| window.id != id)
+                        || named.is_some_and(|app| app.pid != window.pid)
+                    {
+                        let id = window_id.unwrap_or(window.id.as_str());
+                        let error = crate::AdapterError::new(
+                            crate::ErrorCode::WindowNotFound,
+                            format!("No notification-center window with id {id}"),
+                        );
+                        return Err(error.unsent().into());
+                    }
+                }
+                if window_id.is_none_or(|id| window.id == id) {
+                    return Ok(window);
+                }
+            }
+            Err(error) if window_id.is_none() || surface == SnapshotSurface::NotificationCenter => {
+                if !error.is_default_not_supported("resolve_shell_surface") {
+                    return Err(error.into());
+                }
             }
             Err(_) => {}
         }
     }
-    if window_id.is_some() || (surface == crate::SnapshotSurface::Window && app_name.is_none()) {
+    if window_id.is_some() || (surface == SnapshotSurface::Window && app_name.is_none()) {
         return resolve_window(adapter, app_name, window_id, deadline);
     }
     let windows = windows_for_app(adapter, app_name, deadline)?;
-    if let (true, Some(app)) = (windows.is_empty() && is_process_surface(surface), app_name) {
+    let process_surface = matches!(
+        surface,
+        SnapshotSurface::Window | SnapshotSurface::Menubar | SnapshotSurface::MenuBarExtras
+    );
+    if let (true, Some(app)) = (windows.is_empty() && process_surface, app_name) {
         return crate::system::app_lookup::windowless_app_owner(adapter, app, deadline);
     }
-    if let (crate::SnapshotSurface::Window, Some(app)) = (surface, app_name) {
+    if let (SnapshotSurface::Window, Some(app)) = (surface, app_name) {
         return select_app_window(windows, app);
     }
+    let message = format!(
+        "No window found to identify the application owning surface '{}'",
+        surface.as_str()
+    );
     crate::system::window_lookup::select_surface_owner(
         windows,
-        crate::AdapterError::new(
-            crate::ErrorCode::WindowNotFound,
-            format!(
-                "No window found to identify the application owning surface '{}'",
-                surface.as_str()
-            ),
-        ),
+        crate::AdapterError::new(crate::ErrorCode::WindowNotFound, message),
     )
 }
 
-/// Whether the surface names OS chrome rather than a window's own sub-surface:
-/// the kinds an adapter may resolve directly, with no owning application and
-/// no window in the inventory. Derived from the [`SnapshotSurface`] variant
-/// alone - never from a platform check - so the seam stays platform-neutral.
-fn is_shell_surface(surface: crate::SnapshotSurface) -> bool {
-    matches!(
-        surface,
-        crate::SnapshotSurface::StartMenu
-            | crate::SnapshotSurface::Taskbar
-            | crate::SnapshotSurface::SystemTray
-            | crate::SnapshotSurface::SystemTrayOverflow
-            | crate::SnapshotSurface::ActionCenter
-            | crate::SnapshotSurface::QuickSettings
-            | crate::SnapshotSurface::Dock
-            | crate::SnapshotSurface::MenuBarExtras
-    )
-}
-
-/// Surfaces a background app with no window still presents, read from its
-/// process; the owner then carries an empty window id.
-fn is_process_surface(surface: crate::SnapshotSurface) -> bool {
-    matches!(
-        surface,
-        crate::SnapshotSurface::Window
-            | crate::SnapshotSurface::Menubar
-            | crate::SnapshotSurface::MenuBarExtras
-    )
+fn is_shell_surface(surface: SnapshotSurface) -> bool {
+    [
+        "start-menu",
+        "taskbar",
+        "system-tray",
+        "system-tray-overflow",
+        "action-center",
+        "quick-settings",
+        "dock",
+        "menu-bar-extras",
+        "notification-center",
+    ]
+    .contains(&surface.as_str())
 }
 
 fn select_app_window(windows: Vec<WindowInfo>, app: &str) -> Result<WindowInfo, AppError> {
@@ -112,10 +103,21 @@ pub(crate) fn surface_windows(
     if window_id.is_none() && matches!(surface, Sheet | Popover | Alert) {
         let mut windows = match app_name {
             Some(_) => windows_for_app(adapter, app_name, deadline)?,
-            None => frontmost_process_windows(adapter, surface, deadline)?,
+            None => match frontmost_process_windows(adapter, surface, deadline) {
+                Ok(windows) => windows,
+                Err(error) if error.code() == crate::ErrorCode::WindowNotFound.as_str() => {
+                    Vec::new()
+                }
+                Err(error) => return Err(error),
+            },
         };
         windows.retain(|window| window.state.accessible);
-        let windows = crate::system::window_lookup::surface_owner_order(windows);
+        let mut windows = crate::system::window_lookup::surface_owner_order(windows);
+        if let Some(window) = surface_window_for(adapter, app_name, surface, deadline)? {
+            if !windows.iter().any(|existing| existing.id == window.id) {
+                windows.insert(0, window);
+            }
+        }
         if !windows.is_empty() {
             return Ok(windows);
         }
@@ -125,14 +127,32 @@ pub(crate) fn surface_windows(
     )?])
 }
 
+fn surface_window_for(
+    adapter: &dyn PlatformAdapter,
+    app_name: Option<&str>,
+    surface: crate::SnapshotSurface,
+    deadline: crate::Deadline,
+) -> Result<Option<WindowInfo>, AppError> {
+    let app = match app_name {
+        Some(name) => crate::system::app_lookup::resolve_app(Some(name), adapter, deadline).ok(),
+        None => adapter.focused_app(deadline).ok().flatten(),
+    };
+    let Some(app) = app else {
+        return Ok(None);
+    };
+    Ok(adapter.surface_window(&app, surface, deadline)?)
+}
+
 fn frontmost_process_windows(
     adapter: &dyn PlatformAdapter,
     surface: crate::SnapshotSurface,
     deadline: crate::Deadline,
 ) -> Result<Vec<WindowInfo>, AppError> {
     let owner = resolve_window_for_surface(adapter, None, None, surface, deadline)?;
-    let mut windows = windows_for_app(adapter, Some(owner.app.as_str()), deadline)?;
-    windows.retain(|window| window.pid == owner.pid);
+    let mut windows = windows_for_app(adapter, Some(owner.app.as_str()), deadline)?
+        .into_iter()
+        .filter(|window| window.pid == owner.pid)
+        .collect::<Vec<_>>();
     if windows.is_empty() {
         windows.push(owner);
     }
@@ -144,11 +164,13 @@ fn windows_for_app(
     app_name: Option<&str>,
     deadline: crate::Deadline,
 ) -> Result<Vec<WindowInfo>, AppError> {
-    let filter = WindowFilter {
-        focused_only: app_name.is_none(),
-        app: app_name.map(str::to_string),
-    };
-    Ok(adapter.list_windows(&filter, deadline)?)
+    Ok(adapter.list_windows(
+        &WindowFilter {
+            focused_only: app_name.is_none(),
+            app: app_name.map(str::to_string),
+        },
+        deadline,
+    )?)
 }
 
 pub(crate) fn resolve_window(
@@ -162,31 +184,42 @@ pub(crate) fn resolve_window(
         app: app_name.map(str::to_string),
     };
 
-    let windows = match (window_id, app_name) {
-        (Some(id), None) => adapter.window_by_id(id, deadline)?.into_iter().collect(),
-        _ => adapter.list_windows(&filter, deadline)?,
+    let windows = if let (Some(id), None) = (window_id, app_name) {
+        adapter.window_by_id(id, deadline)?.into_iter().collect()
+    } else {
+        adapter.list_windows(&filter, deadline)?
     };
-
     if let Some(wid) = window_id {
-        windows.into_iter().find(|w| w.id == wid).ok_or_else(|| {
-            AppError::Adapter(
-                crate::AdapterError::new(
-                    crate::ErrorCode::WindowNotFound,
-                    format!("No window with id {wid}"),
-                )
-                .with_suggestion("Run 'list-windows' to see available window IDs.")
-                .unsent(),
-            )
-        })
-    } else if let Some(app) = app_name {
-        if windows.is_empty() {
-            if let Err(AppError::Adapter(error)) =
+        if let Some(window) = windows.into_iter().find(|window| window.id == wid) {
+            return Ok(window);
+        }
+        if let Some(app) = app_name {
+            if let Ok(expected) =
                 crate::system::app_lookup::resolve_app(Some(app), adapter, deadline)
+                && let Some(window) = adapter.window_by_id(wid, deadline)?
+                && window.pid == expected.pid
+                && window.process_instance == expected.process_instance
             {
-                if error.code == crate::ErrorCode::AppNotFound {
-                    return Err(AppError::Adapter(error));
-                }
+                return Ok(window);
             }
+        }
+        Err(AppError::Adapter(
+            crate::AdapterError::new(
+                crate::ErrorCode::WindowNotFound,
+                format!("No window with id {wid}"),
+            )
+            .with_suggestion(
+                "Run 'list-windows' or 'list-surfaces' to see available window and surface IDs.",
+            )
+            .unsent(),
+        ))
+    } else if let Some(app) = app_name {
+        if windows.is_empty()
+            && let Err(AppError::Adapter(error)) =
+                crate::system::app_lookup::resolve_app(Some(app), adapter, deadline)
+            && error.code == crate::ErrorCode::AppNotFound
+        {
+            return Err(AppError::Adapter(error));
         }
         select_app_window(windows, app)
     } else {
@@ -214,8 +247,22 @@ pub(crate) fn resolve_owners(
                 crate::system::app_lookup::resolve_app_owning(&window, adapter, deadline)?
             }
             Err(error) if error.code() == crate::ErrorCode::WindowNotFound.as_str() => {
-                return match surface_window_named(adapter, app_name, window_id, surface, deadline)?
-                {
+                let named = app_name.and_then(|name| {
+                    crate::system::app_lookup::resolve_app(Some(name), adapter, deadline).ok()
+                });
+                let window = match named {
+                    Some(app) => {
+                        let process = crate::system::app_lookup::process_identity(&app)?;
+                        adapter
+                            .recorded_surface_window(process, window_id, surface, deadline)?
+                            .map(|mut window| {
+                                window.app = app.name;
+                                window
+                            })
+                    }
+                    None => None,
+                };
+                return match window {
                     Some(window) => Ok(vec![SnapshotOwner::Window(window)]),
                     None => Err(error),
                 };
@@ -238,34 +285,6 @@ pub(crate) fn resolve_owners(
         return Ok(vec![SnapshotOwner::Window(window)]);
     }
     Ok(vec![SnapshotOwner::Application(app)])
-}
-
-/// The surface window a capture names through `--window-id`, when that id is a
-/// surface window the window inventory leaves out. The application must also
-/// be named, because a surface window carries a process rather than a census
-/// record; an application label that cannot be resolved leaves this to the
-/// inventory's own missing-window answer.
-fn surface_window_named(
-    adapter: &dyn PlatformAdapter,
-    app_name: Option<&str>,
-    window_id: &str,
-    surface: crate::SnapshotSurface,
-    deadline: Deadline,
-) -> Result<Option<WindowInfo>, AppError> {
-    let Some(app_name) = app_name else {
-        return Ok(None);
-    };
-    let Ok(app) = crate::system::app_lookup::resolve_app(Some(app_name), adapter, deadline) else {
-        return Ok(None);
-    };
-    let process = crate::system::app_lookup::process_identity(&app)?;
-    let Some(mut window) =
-        adapter.recorded_surface_window(process, window_id, surface, deadline)?
-    else {
-        return Ok(None);
-    };
-    window.app = app.name;
-    Ok(Some(window))
 }
 
 pub(crate) fn resolve_ref_owner(
@@ -332,11 +351,13 @@ pub(crate) fn resolve_ref_owner(
 }
 
 pub(crate) fn application_from_ref(entry: &crate::RefEntry) -> Result<crate::AppInfo, AppError> {
+    let name =
+        entry.source.source_app.clone().ok_or_else(|| {
+            AdapterError::stale_ref_because("root ref has no application identity")
+        })?;
     Ok(crate::AppInfo {
         aliases: Vec::new(),
-        name: entry.source.source_app.clone().ok_or_else(|| {
-            AdapterError::stale_ref_because("root ref has no application identity")
-        })?,
+        name,
         pid: entry.process.pid,
         process_instance: entry.process.process_instance.clone(),
         bundle_id: None,
@@ -344,17 +365,15 @@ pub(crate) fn application_from_ref(entry: &crate::RefEntry) -> Result<crate::App
     })
 }
 
-/// The window a ref recorded as its source. A surface an adapter presents in a
-/// window of its own records that window, so observing the ref later reads the
-/// same window the capture did.
 pub(crate) fn source_window_info(entry: &crate::RefEntry) -> Result<WindowInfo, AppError> {
+    let id = entry.source.source_window_id.clone().ok_or_else(|| {
+        AdapterError::new(
+            crate::ErrorCode::ActionNotSupported,
+            "Ref has no source window for post-action observation",
+        )
+    })?;
     Ok(WindowInfo {
-        id: entry.source.source_window_id.clone().ok_or_else(|| {
-            AdapterError::new(
-                crate::ErrorCode::ActionNotSupported,
-                "Ref has no source window for post-action observation",
-            )
-        })?,
+        id,
         title: entry.source.source_window_title.clone().unwrap_or_default(),
         app: entry.source.source_app.clone().unwrap_or_default(),
         pid: entry.process.pid,
@@ -371,10 +390,9 @@ pub(crate) fn ref_observation_surface(
     if adapter.is_application_surface(entry.source.source_surface)
         || entry.source.is_process_owned()
     {
-        entry.source.source_surface
-    } else {
-        SnapshotSurface::Window
+        return entry.source.source_surface;
     }
+    SnapshotSurface::Window
 }
 
 pub(crate) fn is_confirmed_surface_absence(error: &AppError, surface: SnapshotSurface) -> bool {

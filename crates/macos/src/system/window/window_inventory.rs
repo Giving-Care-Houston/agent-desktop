@@ -76,41 +76,50 @@ pub(crate) fn list_windows_until(
     })
 }
 
-/// One window by id: scopes to the record's owning app first and falls back to
-/// every window when the record is absent or the scoped read misses a real window.
+/// One window by id: the inventory first, then an exact record for a surface
+/// window the inventory leaves out, then the global inventory.
 pub(crate) fn window_by_id_until(
     id: &str,
     deadline: Deadline,
 ) -> Result<Option<WindowInfo>, AdapterError> {
     use crate::system::window::{cg_window_exact, window_inventory_global, window_resolve};
-    let scoped = window_resolve::parse_window_number(id)
-        .and_then(|n| {
-            cg_window_exact::exact_window_record_until(n, deadline)
-                .ok()
-                .flatten()
-        })
-        .and_then(|r| {
-            list_windows_until(
-                &WindowFilter {
-                    focused_only: false,
-                    app: Some(r.app_name),
-                },
-                deadline,
-            )
-            .ok()
-        })
-        .and_then(|ws| {
-            ws.into_iter()
-                .find(|w| w.id == id && window_inventory_global::is_real_global_window(w))
+    let number = window_resolve::parse_window_number(id);
+    let record = match number {
+        Some(number) => cg_window_exact::exact_window_record_until(number, deadline)?,
+        None => None,
+    };
+    if let Some(record) = record {
+        let scoped = list_windows_until(
+            &WindowFilter {
+                focused_only: false,
+                app: Some(record.app_name.clone()),
+            },
+            deadline,
+        )
+        .ok()
+        .and_then(|windows| {
+            windows.into_iter().find(|window| {
+                window.id == id && window_inventory_global::is_real_global_window(window)
+            })
         });
-    match scoped {
-        Some(window) => Ok(Some(window)),
-        None => Ok(
-            window_inventory_global::list_windows_until(false, deadline)?
-                .into_iter()
-                .find(|window| window.id == id),
-        ),
+        if let Some(window) = scoped {
+            return Ok(Some(window));
+        }
+        let unlisted = number
+            .is_some_and(|n| cg_window_exact::window_is_listed(n).ok().flatten() == Some(false))
+            && record.process_instance.as_deref().is_some_and(|instance| {
+                crate::system::process::process_identity::matches_instance(record.pid, instance)
+                    .unwrap_or(false)
+            });
+        if unlisted {
+            return Ok(Some(record.into_window_info(false, Some(false), true)?));
+        }
     }
+    Ok(
+        window_inventory_global::list_windows_until(false, deadline)?
+            .into_iter()
+            .find(|window| window.id == id),
+    )
 }
 
 #[cfg(target_os = "macos")]

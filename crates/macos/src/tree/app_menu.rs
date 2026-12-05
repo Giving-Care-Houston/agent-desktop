@@ -5,6 +5,7 @@ use super::{
     surface_search::{ChildExpansion, Hit, PopupJudge, find_surface_descendant_with},
 };
 use agent_desktop_core::{AdapterError, Deadline, ErrorCode, SnapshotSurface};
+use std::collections::VecDeque;
 
 pub(crate) fn observe<T>(
     identity: crate::system::process::process_identity::ProcessIdentity,
@@ -126,20 +127,36 @@ fn open_menus_for_pid_until(
     deadline: Deadline,
 ) -> Result<Vec<(&'static str, String, AXElement)>, AdapterError> {
     let mut menus = Vec::new();
+    let mut children =
+        |element: &AXElement| surface_read::elements(element, "AXChildren", deadline);
+    let mut selected = |element: &AXElement| {
+        Ok(surface_read::boolean(element, "AXSelected", deadline)? == Some(true))
+    };
+    let mut is_menu = |element: &AXElement| displayed_menu(element, deadline);
     if let Some(menubar) = menubar_for_pid(pid, deadline)? {
-        menus.extend(
-            open_menubar_menus_with(
-                &menubar,
-                |element| surface_read::elements(element, "AXChildren", deadline),
-                |element| {
-                    Ok(has_role(element, "AXMenuBarItem", deadline)?
-                        && surface_read::boolean(element, "AXSelected", deadline)? == Some(true))
-                },
-                |element| has_role(element, "AXMenu", deadline),
-            )?
+        let mut items = Vec::new();
+        for (index, child) in surface_read::elements(&menubar, "AXChildren", deadline)?
             .into_iter()
-            .map(|(id, menu)| ("menu", id, menu)),
-        );
+            .enumerate()
+        {
+            if selected(&child)? && has_role(&child, "AXMenuBarItem", deadline)? {
+                items.push((format!("app/menubar/children/{index}"), child));
+            }
+        }
+        let open = open_menubar_menus_with(items, &mut children, &mut |_| Ok(true), &mut is_menu)?;
+        menus.extend(open.into_iter().map(|(id, menu)| ("menu", id, menu)));
+    }
+    if menus.is_empty()
+        && let Some(extras) = crate::tree::shell_surface::extras_menu_bar(pid, deadline)?
+    {
+        let mut node = |element: &AXElement| {
+            Ok(extras_bar_node(
+                surface_read::string(element, "AXRole", deadline)?.as_deref(),
+            ))
+        };
+        let items = status_items_with(&extras, "app/extras-menubar", &mut children, &mut node)?;
+        let open = open_menubar_menus_with(items, &mut children, &mut selected, &mut is_menu)?;
+        menus.extend(open.into_iter().map(|(id, menu)| ("menu", id, menu)));
     }
     if menus.is_empty()
         && let Some((id, menu)) = surface_from_app(pid, accept, deadline)?
@@ -171,23 +188,62 @@ pub(crate) fn open_transient_surface(
     )
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MenuBarNode {
+    Item,
+    Wrapper,
+    Other,
+}
+
+fn extras_bar_node(role: Option<&str>) -> MenuBarNode {
+    if super::shell_surface::is_status_item_role(role) {
+        MenuBarNode::Item
+    } else if super::shell_surface::is_grouping_wrapper(role) {
+        MenuBarNode::Wrapper
+    } else {
+        MenuBarNode::Other
+    }
+}
+
+fn status_items_with<T>(
+    bar: &T,
+    prefix: &str,
+    children: &mut impl FnMut(&T) -> Result<Vec<T>, AdapterError>,
+    node: &mut impl FnMut(&T) -> Result<MenuBarNode, AdapterError>,
+) -> Result<Vec<(String, T)>, AdapterError> {
+    let mut pending = VecDeque::new();
+    for (index, child) in children(bar)?.into_iter().enumerate() {
+        pending.push_back((format!("{prefix}/children/{index}"), child, 0_usize));
+    }
+    let mut items = Vec::new();
+    while let Some((path, element, depth)) = pending.pop_front() {
+        match node(&element)? {
+            MenuBarNode::Item => items.push((path, element)),
+            MenuBarNode::Wrapper if depth < super::shell_surface::MAX_GROUP_DEPTH => {
+                for (index, child) in children(&element)?.into_iter().enumerate() {
+                    pending.push_back((format!("{path}/children/{index}"), child, depth + 1));
+                }
+            }
+            MenuBarNode::Wrapper | MenuBarNode::Other => {}
+        }
+    }
+    Ok(items)
+}
+
 fn open_menubar_menus_with<T>(
-    menubar: &T,
-    mut children: impl FnMut(&T) -> Result<Vec<T>, AdapterError>,
-    mut selected: impl FnMut(&T) -> Result<bool, AdapterError>,
-    mut is_menu: impl FnMut(&T) -> Result<bool, AdapterError>,
+    items: Vec<(String, T)>,
+    children: &mut impl FnMut(&T) -> Result<Vec<T>, AdapterError>,
+    selected: &mut impl FnMut(&T) -> Result<bool, AdapterError>,
+    is_menu: &mut impl FnMut(&T) -> Result<bool, AdapterError>,
 ) -> Result<Vec<(String, T)>, AdapterError> {
     let mut menus = Vec::new();
-    for (item_index, item) in children(menubar)?.into_iter().enumerate() {
+    for (item_path, item) in items {
         if !selected(&item)? {
             continue;
         }
         for (child_index, child) in children(&item)?.into_iter().enumerate() {
             if is_menu(&child)? {
-                menus.push((
-                    format!("app/menubar/children/{item_index}/children/{child_index}"),
-                    child,
-                ));
+                menus.push((format!("{item_path}/children/{child_index}"), child));
             }
         }
     }
@@ -292,10 +348,25 @@ fn find_menu_descendant(
     })
 }
 
+fn menu_visible(
+    visible: Option<bool>,
+    hidden: Option<bool>,
+    bounds: Option<agent_desktop_core::Rect>,
+) -> bool {
+    visible != Some(false)
+        && hidden != Some(true)
+        && bounds.is_some_and(|bounds| bounds.width > 0.0 && bounds.height > 0.0)
+}
+
 #[cfg(target_os = "macos")]
 fn displayed_menu(element: &AXElement, deadline: Deadline) -> Result<bool, AdapterError> {
-    Ok(has_role(element, "AXMenu", deadline)?
-        && surface_read::boolean(element, "AXVisible", deadline)? != Some(false))
+    if !has_role(element, "AXMenu", deadline)? {
+        return Ok(false);
+    }
+    let visible = surface_read::boolean(element, "AXVisible", deadline)?;
+    let hidden = surface_read::boolean(element, "AXHidden", deadline)?;
+    let bounds = crate::tree::element_bounds::read_bounds_with_deadline(element, deadline)?;
+    Ok(menu_visible(visible, hidden, bounds))
 }
 
 #[cfg(target_os = "macos")]

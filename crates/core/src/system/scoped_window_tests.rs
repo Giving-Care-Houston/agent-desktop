@@ -7,6 +7,7 @@ struct Desktop {
     unscoped: Vec<WindowInfo>,
     scoped: Vec<WindowInfo>,
     stopped: bool,
+    surface_pid: Option<u32>,
     seen_filters: Mutex<Vec<(bool, Option<String>)>>,
     inventory_queries: Mutex<usize>,
 }
@@ -18,6 +19,7 @@ impl Desktop {
             unscoped,
             scoped,
             stopped: false,
+            surface_pid: None,
             seen_filters: Mutex::new(Vec::new()),
             inventory_queries: Mutex::new(0),
         }
@@ -60,6 +62,25 @@ impl ObservationOps for Desktop {
         } else {
             self.unscoped.clone()
         })
+    }
+
+    fn recorded_surface_window(
+        &self,
+        process: crate::ProcessIdentity,
+        window_id: &str,
+        surface: crate::SnapshotSurface,
+        _deadline: Deadline,
+    ) -> Result<Option<WindowInfo>, AdapterError> {
+        if surface != crate::SnapshotSurface::Alert || window_id != "w-60" {
+            return Ok(None);
+        }
+        if Some(process.pid.get()) == self.surface_pid {
+            return Ok(Some(window("w-60", process.pid.get())));
+        }
+        Err(AdapterError::new(
+            ErrorCode::WindowNotFound,
+            "owner does not present that surface",
+        ))
     }
 }
 
@@ -137,6 +158,26 @@ fn an_app_with_only_phantom_windows_has_no_window_whatever_the_unscoped_list_hol
         desktop.filters(),
         vec![(false, Some("Example".to_string()))]
     );
+}
+
+#[test]
+fn a_surface_window_rejected_by_one_instance_resolves_on_the_next() {
+    let mut desktop = Desktop::new(vec![app_info(700), app_info(701)], Vec::new(), Vec::new());
+    desktop.surface_pid = Some(701);
+
+    let resolved = resolve(&desktop, Some("w-60"), Some("Example")).unwrap();
+
+    assert_eq!(resolved.pid, crate::ProcessId::new(701));
+}
+
+#[test]
+fn every_instance_rejecting_a_surface_window_is_window_not_found() {
+    let desktop = Desktop::new(vec![app_info(700), app_info(701)], Vec::new(), Vec::new());
+
+    let error = resolve(&desktop, Some("w-60"), Some("Example")).unwrap_err();
+
+    assert_eq!(error.code(), "WINDOW_NOT_FOUND");
+    assert_eq!(error.to_string(), "Window 'w-60' was not found");
 }
 
 #[test]
@@ -280,4 +321,72 @@ fn every_selector_combination_reads_the_same_windows_as_list_windows() {
             );
         }
     }
+}
+
+#[test]
+fn an_unlisted_surface_window_id_resolves_with_or_without_an_app() {
+    struct SurfaceDesktop {
+        apps: Vec<AppInfo>,
+        surface_win: WindowInfo,
+    }
+
+    impl ObservationOps for SurfaceDesktop {
+        fn query_app_inventory(
+            &self,
+            query: crate::AppInventoryQuery<'_>,
+            _deadline: Deadline,
+        ) -> Result<crate::AppInventory, AdapterError> {
+            Ok(query.answer(self.apps.clone()))
+        }
+
+        fn list_windows(
+            &self,
+            _filter: &WindowFilter,
+            _deadline: Deadline,
+        ) -> Result<Vec<WindowInfo>, AdapterError> {
+            Ok(Vec::new())
+        }
+
+        fn window_by_id(
+            &self,
+            id: &str,
+            _deadline: Deadline,
+        ) -> Result<Option<WindowInfo>, AdapterError> {
+            Ok((id == self.surface_win.id).then(|| self.surface_win.clone()))
+        }
+
+        fn recorded_surface_window(
+            &self,
+            process: crate::ProcessIdentity,
+            window_id: &str,
+            surface: crate::SnapshotSurface,
+            _deadline: Deadline,
+        ) -> Result<Option<WindowInfo>, AdapterError> {
+            Ok((surface == crate::SnapshotSurface::Alert
+                && window_id == self.surface_win.id
+                && process.pid == self.surface_win.pid
+                && Some(process.instance.as_str()) == self.surface_win.process_instance.as_deref())
+            .then(|| self.surface_win.clone()))
+        }
+    }
+
+    impl ActionOps for SurfaceDesktop {}
+    impl InputOps for SurfaceDesktop {}
+    impl SystemOps for SurfaceDesktop {}
+
+    let mut other = app_info(701);
+    other.name = "Other".into();
+    let desktop = SurfaceDesktop {
+        apps: vec![app_info(700), other],
+        surface_win: window("w-60", 700),
+    };
+    let deadline = Deadline::standard().unwrap();
+
+    let by_id = resolve_scoped_window(Some("w-60"), None, &desktop, deadline).unwrap();
+    assert_eq!(by_id.id, "w-60");
+    let by_app = resolve_scoped_window(Some("w-60"), Some("Example"), &desktop, deadline).unwrap();
+    assert_eq!(by_app.id, "w-60");
+    let wrong_app =
+        resolve_scoped_window(Some("w-60"), Some("Other"), &desktop, deadline).unwrap_err();
+    assert_eq!(wrong_app.code(), "WINDOW_NOT_FOUND");
 }

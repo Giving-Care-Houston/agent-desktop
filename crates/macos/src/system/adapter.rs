@@ -166,17 +166,43 @@ impl SystemOps for MacOSAdapter {
         crate::system::signals::supported_surfaces_impl()
     }
 
-    /// The Dock and the menu bar extras are always presented, so opening one
-    /// returns it without raising anything or moving the foreground, which is
-    /// why no policy floor applies and every answer is `Present`.
+    /// Notification Center is the one openable macOS shell surface. The Dock
+    /// and the menu bar extras are always on screen, so opening either refuses
+    /// and points at the snapshot that reads it.
     fn open_system_surface(
         &self,
         surface: SnapshotSurface,
-        _policy: agent_desktop_core::InteractionPolicy,
+        policy: agent_desktop_core::InteractionPolicy,
         lease: &InteractionLease,
     ) -> Result<agent_desktop_core::SurfaceOpening, AdapterError> {
-        crate::tree::shell_surface::resolve_surface(surface, lease.deadline())
-            .map(agent_desktop_core::SurfaceOpening::Present)
+        match surface {
+            SnapshotSurface::NotificationCenter => {
+                crate::tree::notification_center::open_surface(policy, lease.deadline())
+            }
+            SnapshotSurface::Dock | SnapshotSurface::MenuBarExtras => Err(AdapterError::new(
+                agent_desktop_core::ErrorCode::InvalidArgs,
+                format!(
+                    "'{}' is always visible on macOS and cannot be opened",
+                    surface.as_str()
+                ),
+            )
+            .with_suggestion(format!(
+                "Read it directly with 'snapshot --surface {}'; use 'open-system-surface --surface notification-center' to open Notification Center",
+                surface.as_str()
+            ))
+            .with_disposition(agent_desktop_core::DeliverySemantics::not_delivered())),
+            _ => Err(AdapterError::new(
+                agent_desktop_core::ErrorCode::InvalidArgs,
+                format!(
+                    "'{}' is not an openable macOS shell surface",
+                    surface.as_str()
+                ),
+            )
+            .with_suggestion(
+                "Use 'open-system-surface --surface notification-center' on macOS; read always-visible bars with 'snapshot --surface dock' or 'snapshot --surface menu-bar-extras'",
+            )
+            .with_disposition(agent_desktop_core::DeliverySemantics::not_delivered())),
+        }
     }
 
     fn capture_signal_baseline(

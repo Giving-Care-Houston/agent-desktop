@@ -109,6 +109,36 @@ fn source_surface_scoped_roots(
         SnapshotSurface::Alert => crate::tree::surfaces::alert_for_pid(pid, deadline)?,
         SnapshotSurface::Dock => Some(application.clone()),
         SnapshotSurface::MenuBarExtras => extras_menu_bar(pid, deadline)?,
+        SnapshotSurface::NotificationCenter => {
+            let Some(process) = entry.process.identity() else {
+                return Err(crate::tree::notification_center::panel_identity_error(
+                    entry.source.source_window_id.as_deref(),
+                ));
+            };
+            crate::tree::notification_center::verify_panel_process(
+                &process,
+                entry.source.source_window_id.as_deref(),
+                deadline,
+            )?;
+            let candidate = if entry.source.source_window_id.is_some() {
+                source_window_scoped_roots(application, entry, context, DuplicateWindows::Reject)?
+                    .into_iter()
+                    .next()
+            } else {
+                crate::tree::notification_center::panel_window_for_pid(pid, deadline)?
+            };
+            match candidate {
+                Some(window) => {
+                    if !crate::tree::notification_center::is_panel_window(&window, deadline)? {
+                        return Err(crate::tree::notification_center::panel_identity_error(
+                            entry.source.source_window_id.as_deref(),
+                        ));
+                    }
+                    Some(window)
+                }
+                None => None,
+            }
+        }
         _ => None,
     };
     let Some(root) = root else {

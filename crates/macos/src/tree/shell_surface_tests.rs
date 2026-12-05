@@ -1,4 +1,7 @@
-use super::{StatusItemPlacement, is_grouping_wrapper, unique_status_item};
+use super::{
+    MAX_GROUP_DEPTH, StatusItemPlacement, has_new_surface_id, is_grouping_wrapper,
+    is_status_item_role, panel_hosts_for_status_item, placement_with, unique_status_item,
+};
 use agent_desktop_core::{AdapterError, DeliverySemantics, ErrorCode};
 
 const CLOCK: &str = "com.apple.menuextra.clock";
@@ -143,4 +146,121 @@ fn a_reader_that_runs_out_of_time_fails_closed() {
     let bars = [bar(vec![leaf("AXMenuBarItem", Some(CLOCK))])];
     let found = unique_status_item(&bars, CLOCK, expired, identifier_of, is_wrapper);
     assert_eq!(found.unwrap_err().code, ErrorCode::Timeout);
+}
+
+#[derive(Clone, Copy)]
+struct Node {
+    role: &'static str,
+    parent: Option<usize>,
+}
+
+fn node(role: &'static str, parent: Option<usize>) -> Node {
+    Node { role, parent }
+}
+
+fn placement(nodes: &[Node], index: usize, extras: usize) -> Option<StatusItemPlacement> {
+    placement_with(
+        &index,
+        &extras,
+        |current| nodes[*current].parent,
+        |current| is_grouping_wrapper(Some(nodes[*current].role)),
+        |left, right| left == right,
+    )
+}
+
+#[test]
+fn a_direct_status_item_is_placed_directly_under_the_extras_bar() {
+    let nodes = [node("AXExtrasMenuBar", None), node("AXMenuItem", Some(0))];
+
+    assert_eq!(placement(&nodes, 1, 0), Some(StatusItemPlacement::Direct));
+}
+
+#[test]
+fn a_single_wrapped_status_item_is_placed_in_a_group() {
+    let nodes = [
+        node("AXExtrasMenuBar", None),
+        node("AXGroup", Some(0)),
+        node("AXMenuItem", Some(1)),
+    ];
+
+    assert_eq!(placement(&nodes, 2, 0), Some(StatusItemPlacement::Grouped));
+}
+
+#[test]
+fn a_multi_wrapped_status_item_is_placed_in_a_group() {
+    let nodes = [
+        node("AXExtrasMenuBar", None),
+        node("AXGroup", Some(0)),
+        node("AXGenericElement", Some(1)),
+        node("AXSplitGroup", Some(2)),
+        node("AXMenuItem", Some(3)),
+    ];
+
+    assert_eq!(placement(&nodes, 4, 0), Some(StatusItemPlacement::Grouped));
+}
+
+#[test]
+fn a_status_item_wrapped_deeper_than_the_limit_is_not_placed() {
+    let mut nodes = vec![node("AXExtrasMenuBar", None)];
+    for depth in 0..=MAX_GROUP_DEPTH {
+        nodes.push(node("AXGroup", Some(depth)));
+    }
+    let item = nodes.len();
+    nodes.push(node("AXMenuItem", Some(item - 1)));
+
+    assert_eq!(placement(&nodes, item, 0), None);
+}
+
+#[test]
+fn a_status_item_under_a_non_extras_parent_is_not_placed() {
+    let nodes = [
+        node("AXExtrasMenuBar", None),
+        node("AXMenu", None),
+        node("AXMenuItem", Some(1)),
+    ];
+
+    assert_eq!(placement(&nodes, 2, 0), None);
+}
+
+#[test]
+fn only_menu_items_are_status_item_roles() {
+    assert!(is_status_item_role(Some("AXMenuBarItem")));
+    assert!(is_status_item_role(Some("AXMenuItem")));
+    assert!(!is_status_item_role(Some("AXGroup")));
+    assert!(!is_status_item_role(Some("AXMenu")));
+    assert!(!is_status_item_role(None));
+}
+
+#[test]
+fn the_clock_item_opens_only_notification_center() {
+    assert_eq!(
+        panel_hosts_for_status_item(None, Some(CLOCK)),
+        &["com.apple.notificationcenterui"][..]
+    );
+    assert_eq!(
+        panel_hosts_for_status_item(Some("com.example.app"), Some(CLOCK)),
+        &["com.apple.notificationcenterui"][..]
+    );
+}
+
+#[test]
+fn other_extras_items_open_only_control_center() {
+    assert_eq!(
+        panel_hosts_for_status_item(Some("com.apple.MenuBarAgent"), Some(OTHER)),
+        &["com.apple.controlcenter"][..]
+    );
+}
+
+#[test]
+fn third_party_items_open_only_their_own_process() {
+    assert!(panel_hosts_for_status_item(Some("com.example.app"), Some(OTHER)).is_empty());
+}
+
+#[test]
+fn a_new_surface_id_is_detected_for_first_and_replacement_ids() {
+    let before = vec!["w-1".to_string()];
+
+    assert!(has_new_surface_id(&[], &["w-1".to_string()]));
+    assert!(has_new_surface_id(&before, &["w-2".to_string()]));
+    assert!(!has_new_surface_id(&before, &before));
 }

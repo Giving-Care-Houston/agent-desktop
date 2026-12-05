@@ -10,6 +10,7 @@ pub(crate) mod element_name;
 pub(crate) mod hit_test;
 pub(crate) mod locator_deadline;
 pub(crate) mod native_menu;
+pub(crate) mod notification_center;
 pub(crate) mod observation_usage;
 pub(crate) mod off_space_windows;
 pub(crate) mod properties;
@@ -25,8 +26,10 @@ pub(crate) mod shell_surface;
 pub(crate) mod state_reader;
 pub(crate) mod surface_ids;
 pub(crate) mod surface_inventory;
+pub(crate) mod surface_kind;
 pub(crate) mod surface_read;
 pub(crate) mod surface_search;
+pub(crate) mod surface_window;
 pub(crate) mod surfaces;
 pub(crate) mod window_surface;
 

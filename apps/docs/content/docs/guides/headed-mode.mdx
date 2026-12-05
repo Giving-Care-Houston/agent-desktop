@@ -45,7 +45,7 @@ Depending on the OS:
     <tr><td><code>scroll</code></td><td>Headless</td><td>Headless</td><td><code>--headed</code>, X11 only</td></tr>
     <tr><td>Listing notifications</td><td>Headless while the surface is open</td><td>Headless while the surface is open</td><td>Headless</td></tr>
     <tr><td>Notification mutations</td><td><code>--headed</code></td><td><code>--headed</code></td><td><code>--headed</code>, X11 only</td></tr>
-    <tr><td><code>open-system-surface</code></td><td>Headless</td><td><code>--headed</code></td><td><code>--headed</code></td></tr>
+    <tr><td><code>open-system-surface</code></td><td><code>--headed</code> for a closed <code>notification-center</code>; <code>dock</code> and <code>menu-bar-extras</code> return <code>INVALID_ARGS</code> and are read with <code>snapshot --surface</code></td><td><code>--headed</code></td><td><code>--headed</code></td></tr>
   </tbody>
 </table>
 

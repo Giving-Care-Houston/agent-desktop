@@ -1,19 +1,11 @@
-use super::{
-    NcSession, NcSessionOps, closed_center_policy_error, merge_session_result, nc_pid_from_output,
-};
+use super::{NcSession, NcSessionOps, merge_session_result};
 use agent_desktop_core::{AdapterError, Deadline, ErrorCode, ProcessIdentity};
 
 #[test]
-fn nc_pid_preserves_probe_errors() {
-    let error = nc_pid_from_output(Err(AdapterError::timeout("pid probe timed out")))
-        .expect_err("timeout must not become process-not-found");
-
-    assert_eq!(error.code, ErrorCode::Timeout);
-}
-
-#[test]
 fn closed_notification_center_is_policy_denied_headlessly() {
-    let error = closed_center_policy_error(agent_desktop_core::InteractionPolicy::headless());
+    let error = crate::tree::notification_center::closed_center_policy_error(
+        agent_desktop_core::InteractionPolicy::headless(),
+    );
 
     assert_eq!(error.code, ErrorCode::PolicyDenied);
     assert!(error.message.contains("headless"));

@@ -7,6 +7,7 @@ mod imp {
     use super::*;
     use crate::actions::ax_mutation;
     use crate::tree::AXElement;
+    use agent_desktop_core::DeliveryOutcome;
     use core_foundation::{base::TCFType, string::CFString};
 
     /// Decides delivery from what the application did, not what it claimed.
@@ -21,13 +22,18 @@ mod imp {
         deadline: Deadline,
     ) -> Result<agent_desktop_core::DeliveryOutcome, AdapterError> {
         use crate::actions::activation_sheet::ActivationState;
-        use agent_desktop_core::DeliveryOutcome;
         use ax_mutation::PerformSignal;
 
         if advertises_action(el, name, deadline) == Some(false) {
             return Ok(DeliveryOutcome::NotDelivered);
         }
         let before = ActivationState::capture(el, name, deadline);
+        let status_item = name == "AXPress"
+            && crate::tree::shell_surface::is_status_item_role(before.role())
+            && crate::tree::shell_surface::is_status_item(el, deadline);
+        let before_ids = status_item
+            .then(|| crate::tree::shell_surface::status_item_surface_ids(el, deadline))
+            .flatten();
         let action = CFString::new(name);
         let error = crate::tree::properties::ax_ipc::perform_action(
             el,
@@ -50,15 +56,58 @@ mod imp {
         };
         match signal {
             PerformSignal::ReportedUnsupported => Ok(DeliveryOutcome::NotDelivered),
-            PerformSignal::ReportedDelivered => Ok(DeliveryOutcome::Delivered(
-                before
-                    .changed_now(el, deadline)
-                    .unwrap_or(agent_desktop_core::DeliveryObservation::Unverified),
-            )),
+            PerformSignal::ReportedDelivered => {
+                let observed = before.changed_now(el, deadline);
+                let settled = if observed.is_none() && status_item {
+                    match before_ids.as_deref() {
+                        Some(ids) => settle_status_item(el, ids, deadline),
+                        None => before.settled_change(el, deadline),
+                    }
+                } else {
+                    observed
+                };
+                Ok(DeliveryOutcome::Delivered(settled.unwrap_or(
+                    agent_desktop_core::DeliveryObservation::Unverified,
+                )))
+            }
             PerformSignal::Uninformative => Ok(ax_mutation::unwitnessed_perform_outcome(
                 before.settled_change(el, deadline),
             )),
         }
+    }
+
+    fn settle_status_item(
+        el: &AXElement,
+        before: &[String],
+        deadline: Deadline,
+    ) -> Option<agent_desktop_core::DeliveryObservation> {
+        crate::actions::activation_effect::settled_within(true, deadline, |slice| {
+            let after = crate::tree::shell_surface::status_item_surface_ids(el, slice)?;
+            crate::tree::shell_surface::has_new_surface_id(before, &after)
+                .then_some(agent_desktop_core::DeliveryObservation::Verified)
+        })
+    }
+
+    /// Clicks a status item and waits for its panel, verifying a new surface id.
+    pub(crate) fn click_status_item(
+        el: &AXElement,
+        deadline: Deadline,
+        click: impl FnOnce() -> Result<(), AdapterError>,
+    ) -> Result<DeliveryOutcome, AdapterError> {
+        let before = crate::tree::shell_surface::status_item_surface_ids(el, deadline);
+        click()?;
+        Ok(DeliveryOutcome::Delivered(
+            crate::actions::activation_effect::settled_within(
+                before.is_some(),
+                deadline,
+                |slice| {
+                    let after = crate::tree::shell_surface::status_item_surface_ids(el, slice)?;
+                    crate::tree::shell_surface::has_new_surface_id(before.as_deref()?, &after)
+                        .then_some(agent_desktop_core::DeliveryObservation::Verified)
+                },
+            )
+            .unwrap_or(agent_desktop_core::DeliveryObservation::Unverified),
+        ))
     }
 
     pub(crate) fn advertises_action(
@@ -77,4 +126,4 @@ mod imp {
     }
 }
 
-pub(crate) use imp::{advertises_action, perform_observed_action};
+pub(crate) use imp::{advertises_action, click_status_item, perform_observed_action};
