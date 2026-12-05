@@ -100,6 +100,10 @@ LANES = {
         "background",
         "PID-targeted key goes to the current focus holder",
     ),
+    ("crates/macos/src/actions/window_click.rs", "deliver"): (
+        "background",
+        "a window-stamped click goes to the window's process only; it never moves the pointer, raises the window or takes focus",
+    ),
     ("crates/macos/src/actions/cell_editor.rs", "replace"): (
         "background",
         "the cell editor is the focus holder; posting does not take focus",

@@ -71,7 +71,7 @@ mod imp {
         Ok(classification_result(classification, &hit, deadline))
     }
 
-    fn hit_at_position(
+    pub(crate) fn hit_at_position(
         root: &AXElement,
         point: &Point,
         deadline: agent_desktop_core::Deadline,
@@ -360,7 +360,7 @@ mod imp {
 pub(crate) use imp::hit_test_impl;
 
 #[cfg(target_os = "macos")]
-pub(crate) use imp::{hit_test_ax_element, visible_bounds_ax_element};
+pub(crate) use imp::{hit_at_position, hit_test_ax_element, visible_bounds_ax_element};
 
 #[cfg(all(test, target_os = "macos"))]
 #[path = "hit_test_tests.rs"]

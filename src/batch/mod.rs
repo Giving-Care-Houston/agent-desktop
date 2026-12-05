@@ -38,6 +38,14 @@ mod wait_preflight_tests;
 #[path = "sandbox_tests.rs"]
 mod sandbox_tests;
 
+#[cfg(test)]
+#[path = "mouse_click_preflight_tests.rs"]
+mod mouse_click_preflight_tests;
+
+#[cfg(test)]
+#[path = "window_click_tests.rs"]
+mod window_click_tests;
+
 /// A batch asks the platform for a permission report only when some entry
 /// reads one. Input that does not parse asks for it, so the entry error
 /// still surfaces from the normal preparation path.

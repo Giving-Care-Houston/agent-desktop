@@ -110,6 +110,7 @@ ABI. A bare `@eN` ref returns
   is null. A missing `sheet`, `menu` or `popover` next to a listed kind is
   unknown, not absent.
 
+- **Modifiers and window clicks.** `AdModifier` has only the four generic values (Meta, Ctrl, Alt, Shift); a side-specific key (`lcmd`, `rctrl`) is available through the CLI `press` only. No FFI entry reaches the window-relative click.
 - **Entries with no policy input.** `ad_mouse_event`, `ad_mouse_event_with_modifiers`,
   `ad_mouse_wheel`, `ad_drag`, `ad_set_clipboard`, `ad_clear_clipboard`,
   `ad_focus_window_exact`, `ad_window_op_exact` and `ad_launch_app_exact` take no
