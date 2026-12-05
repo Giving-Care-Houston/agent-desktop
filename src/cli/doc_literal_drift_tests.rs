@@ -303,8 +303,21 @@ fn every_command_name_is_documented_in_a_skill() {
         .filter(|name| name != "help")
     {
         assert!(
-            SKILLS.iter().any(|(_, body)| body.contains(&command)),
+            SKILLS
+                .iter()
+                .any(|(_, body)| mentions_command(body, &command)),
             "no shipped skill documents the `{command}` command"
         );
     }
+}
+
+/// Whether `body` names `command` as a whole command, not as part of a longer
+/// word: `maximized` does not document `maximize`.
+fn mentions_command(body: &str, command: &str) -> bool {
+    body.match_indices(command).any(|(at, _)| {
+        let before = body[..at].chars().next_back();
+        let after = body[at + command.len()..].chars().next();
+        !before.is_some_and(|c| c.is_ascii_alphanumeric() || c == '-')
+            && !after.is_some_and(|c| c.is_ascii_alphanumeric() || c == '-')
+    })
 }

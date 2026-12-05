@@ -14,6 +14,7 @@ Modes:
   quick        fmt, source rules, architecture, clippy and library tests (default)
   full         quick, then every test target for the host packages
   test NAME    one test by name across the host packages
+  Also accepted with a leading `--`: --quick, --full, --test NAME.
   cross        core cross-compile checks and the dependency-isolation check
   e2e          macOS end-to-end harness (macOS hosts only)
   perf         macOS performance A/B against the merge base (macOS hosts only)
@@ -42,6 +43,7 @@ run() {
 quick() {
     run "Rust source rules" scripts/check-rust-file-size.sh
     run "Architecture boundaries" scripts/check-architecture.sh
+    run "Policy lane separation" scripts/check-policy-separation.sh
     run "No application names in runtime source" scripts/check-no-app-names.sh
     run "stale_ref constructors take only ref ids" scripts/check-stale-ref-constructor-misuse.sh
     run "CI workflow and cache hygiene" scripts/check-ci-hygiene.sh
@@ -52,14 +54,14 @@ quick() {
 
 mode="${1:-quick}"
 case "$mode" in
-    quick)
+    quick | --quick)
         quick
         ;;
-    full)
+    full | --full)
         quick
         run "every host test target" scripts/cargo-test-isolated-home.sh test "${HOST_PACKAGES[@]}"
         ;;
-    test)
+    test | --test)
         if [ "$#" -lt 2 ]; then
             usage >&2
             exit 2
