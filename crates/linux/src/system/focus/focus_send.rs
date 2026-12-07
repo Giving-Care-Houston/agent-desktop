@@ -133,7 +133,7 @@ pub(super) fn transient_dialogs(
     caps: &SessionCapabilities,
     client: u32,
     deadline: Deadline,
-) -> Vec<String> {
+) -> Vec<(u32, String)> {
     let display = native_display(caps);
     bounded(deadline, Vec::new(), move || {
         let Ok((connection, root)) = connect(display.as_deref()) else {
@@ -153,7 +153,7 @@ pub(super) fn transient_dialogs(
                     .and_then(|cookie| cookie.reply().ok())
                     .is_some_and(|reply| reply.map_state == MapState::VIEWABLE)
             })
-            .map(|window| title_of(&connection, window))
+            .map(|window| (window, title_of(&connection, window)))
             .collect()
     })
 }
