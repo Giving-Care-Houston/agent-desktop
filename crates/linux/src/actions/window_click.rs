@@ -31,7 +31,8 @@ use crate::tree::capabilities::action_read::read_node_view;
 use crate::tree::element::ancestry;
 use crate::tree::hit_test::hit_descent::{BusNodes, NodeSource, descend, same};
 use crate::tree::live_read::pointer_refusal::display_mapping;
-use crate::tree::placement::transform::{Quarter, Uncalibrated, fitted_scale};
+use crate::tree::placement::calibrate::window_point_scale;
+use crate::tree::placement::transform::{Quarter, Transform, Uncalibrated};
 use crate::tree::properties::toolkit_trust::{ToolkitKind, kind, read_toolkit};
 use crate::tree::surfaces::window_extents::read_window_extents_async;
 use crate::tree::{AtspiElement, Extents, ReadPurpose, atspi_element, read_node_for};
@@ -206,25 +207,27 @@ fn logical_point(
     listed: Option<Rect>,
     point: &Point,
 ) -> Result<(i32, i32), AdapterError> {
-    let listed = listed.filter(|bounds| bounds.width > 0.0 && bounds.height > 0.0);
+    logical_point_in(frame, listed, (0, 0, 0, 0), None, point)
+}
+
+fn logical_point_in(
+    frame: Extents,
+    listed: Option<Rect>,
+    shadow: (i32, i32, i32, i32),
+    calibrated: Option<Quarter>,
+    point: &Point,
+) -> Result<(i32, i32), AdapterError> {
+    let listed = listed.filter(|b| b.width > 0.0 && b.height > 0.0);
     let size = listed.map_or((f64::from(frame.width), f64::from(frame.height)), |b| {
         (b.width, b.height)
     });
     let checked = local_in_frame(size, point)?;
-    let scale = match listed {
-        None => Quarter::UNIT,
-        Some(bounds) => fitted_scale(
-            Extents {
-                x: bounds.x.round() as i32,
-                y: bounds.y.round() as i32,
-                width: bounds.width.round() as i32,
-                height: bounds.height.round() as i32,
-            },
-            frame,
-        )
-        .ok_or_else(|| display_mapping(Uncalibrated::RatioUnmatched))?,
+    let (scale, (ox, oy)) = match listed {
+        None => (Quarter::UNIT, (0, 0)),
+        Some(bounds) => window_point_scale(frame, bounds, shadow, calibrated)
+            .ok_or_else(|| display_mapping(Uncalibrated::RatioUnmatched))?,
     };
-    Ok(scale.unscale_point((checked.x as i32, checked.y as i32)))
+    Ok(scale.unscale_point((checked.x as i32 + ox, checked.y as i32 + oy)))
 }
 
 /// The nodes a click could show a foreground effect from: the landing node at
@@ -301,7 +304,29 @@ pub(crate) fn click_window(
         )
     })?;
     let qt_screen = qt_screen_extents(connection, &window, deadline)?;
-    let point = logical_point(logical_frame(frame, qt_screen), info.bounds, &event.point)?;
+    let (shadow, cal) =
+        crate::system::window::surface_share::read_surface_shared(bus, caps, &window, deadline)
+            .ok()
+            .flatten()
+            .and_then(|(_, s)| match s.placement {
+                crate::system::window::surface_state::Placement::Known {
+                    shadow,
+                    transform: Transform::Calibrated(c),
+                    ..
+                } => Some((shadow, Some(c.scale()))),
+                crate::system::window::surface_state::Placement::Known { shadow, .. } => {
+                    Some((shadow, None))
+                }
+                _ => None,
+            })
+            .unwrap_or(((0, 0, 0, 0), None));
+    let point = logical_point_in(
+        logical_frame(frame, qt_screen),
+        info.bounds,
+        shadow,
+        cal,
+        &event.point,
+    )?;
     let mut nodes = BusNodes {
         connection,
         deadline,
