@@ -65,8 +65,9 @@ struct World {
 }
 
 impl World {
-    fn new(name: &str) -> Self {
-        let root = std::env::temp_dir().join(format!("ad-setclear-{name}-{}", std::process::id()));
+    fn new(_name: &str) -> Self {
+        let root =
+            crate::system::test_support::scratch_dir::ScratchDir::new("ad-setclear").into_path();
         let _ = fs::remove_dir_all(&root);
         let records = root.join("clipboard");
         fs::create_dir_all(&records).expect("a record directory");

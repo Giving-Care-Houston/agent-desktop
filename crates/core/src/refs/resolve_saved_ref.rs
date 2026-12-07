@@ -31,6 +31,9 @@ pub(crate) const WHOLE_WINDOW_DEPTH: u8 = ObservationRequest::MAX_RAW_DEPTH;
 /// re-identification on that platform. When the adapter reports the retained
 /// object destroyed, the ref resolves by its capture proof as a tokenless entry
 /// does, so an app that rebuilds its rows never leaves a unique ref unreachable.
+/// A proof that records only the role is never used that way: a role alone
+/// cannot tell a rebuilt row from a differently labelled replacement, so the
+/// original refusal stands.
 /// Every other entry resolves only when it
 /// was unique at capture and exactly one live element still matches its full
 /// recorded predicate over complete evidence of the window it was captured
@@ -65,6 +68,9 @@ pub(crate) fn resolve_saved_ref_landing(
         Err(error) if is_dead_element_token(&error) => {
             let mut tokenless = entry.clone();
             tokenless.identity.retained_object = None;
+            if FullPredicate::of_entry(&tokenless).mask() == 0 {
+                return Err(error);
+            }
             resolve_by_proof(adapter, &tokenless, deadline, lease)
                 .map(|handle| (handle, RefLanding::Replacement))
         }
@@ -308,11 +314,9 @@ fn unique_live_match(entry: &RefEntry, observed: &ObservedTree) -> Result<usize,
     match_in_scope(observed, scope, &FullPredicate::of_entry(entry))
         .map_err(|miss| miss.into_error(entry))
 }
-
 #[cfg(test)]
 #[path = "resolve_saved_ref_tests.rs"]
 mod tests;
-
 #[cfg(test)]
 #[path = "resolve_saved_ref_window_tests.rs"]
 mod window_tests;
@@ -332,7 +336,6 @@ mod scope_find_tests;
 #[cfg(test)]
 #[path = "resolve_saved_ref_label_tests.rs"]
 mod label_tests;
-
 #[cfg(test)]
 #[path = "saved_ref_token_tests.rs"]
 mod token_tests;

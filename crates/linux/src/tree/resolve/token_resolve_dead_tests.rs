@@ -2,7 +2,7 @@ use agent_desktop_core::ErrorCode;
 
 use crate::tree::resolve::resolve;
 use crate::tree::resolve::resolve_fake::{FRAME_PATH, Fake, RoleAnswer, deadline, node};
-use crate::tree::vocabulary::role_numbers::{PANEL, PUSH_BUTTON};
+use crate::tree::vocabulary::role_numbers::{LIST, LIST_ITEM, PANEL, PUSH_BUTTON};
 
 fn unlisted_button_answer(
     unlisted: (&str, &str),
@@ -55,4 +55,30 @@ fn an_unlisted_ancestor_is_judged_by_its_role_call_alone() {
     let answer =
         unlisted_button_answer((FRAME_PATH, "/toolbar"), &["Click"], RoleAnswer::Destroyed);
     assert_eq!(answer, ("chain".to_owned(), Some(1), 0));
+}
+
+#[test]
+fn a_destroyed_nameless_row_with_content_is_never_a_dead_marker() {
+    let mut fake = Fake::new();
+    fake.add(FRAME_PATH, "/list", node(LIST, "", 800, 600));
+    let mut row = node(LIST_ITEM, "", 800, 20);
+    row.content = Some("Item 001".to_owned());
+    fake.add("/list", "/row1", row);
+    let mut entry = fake.entry_of("/row1", false);
+    entry.identity.retained_object = Some(fake.token_of("/row1"));
+    entry.capabilities.available_actions = vec!["Click".to_owned()];
+    fake.nodes
+        .get_mut("/list")
+        .expect("list")
+        .children
+        .retain(|path| path != "/row1");
+    fake.faults
+        .role_answers
+        .insert("/row1".to_owned(), RoleAnswer::Destroyed);
+
+    let error = resolve(&mut fake, &entry, deadline()).expect_err("refused");
+    assert_eq!(error.code, ErrorCode::StaleRef);
+    let details = error.details.expect("the refusal has details");
+    assert_eq!(details["reason"], "content");
+    assert_eq!(details["depth"], 2);
 }

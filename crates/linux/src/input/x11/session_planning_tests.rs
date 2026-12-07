@@ -9,10 +9,8 @@ use crate::input::x11::fake_sink::{FakeSink, deadline, run, start_keymap};
 fn text_planning_recovers_own_pending_remaps_before_reading_the_keymap() {
     use crate::input::{held_input::HeldInput, x11::held_journal::HeldJournal};
     for recovery_fails in [false, true] {
-        let dir = std::env::temp_dir().join(format!(
-            "ad-planning-remap-{}-{recovery_fails}",
-            std::process::id()
-        ));
+        let dir = crate::system::test_support::scratch_dir::ScratchDir::new("ad-planning-remap")
+            .into_path();
         let fake = FakeSink::new();
         fake.world().keymap.keysyms[8..10].copy_from_slice(&[0x01004f60; 2]);
         if recovery_fails {
