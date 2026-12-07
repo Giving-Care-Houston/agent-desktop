@@ -93,14 +93,8 @@ Request `--cdp` only for the step that needs it. `close-app` ends the exposure. 
 - Tables: a table node reports `row_count` and `column_count` when the platform reports them (macOS: when the app answers `AXRowCount`); a skeleton keeps it as one node, so drill it with `--root`. `set-value` on a cell that lists `SetValue` writes the cell; read it again to verify. The platform skill says how cells are addressed. A cell ref records the cell's text, so it returns `STALE_REF` once that text changes, your own write included, and after rows move; find the cell again.
 - MCP: `agent-desktop mcp` serves every command as an MCP tool over stdio, named `desktop_<command>`. Global flags given to `mcp`, such as `--session`, apply to every call, and a session that `desktop_session_start` creates is the one later calls use until `desktop_session_end`; do not start `mcp --headed` unless the user asked for headed mode.
 - Window and scroll control: `focus-window` returns `POLICY_DENIED` headless on every platform, before anything is sent; `minimize`, `maximize`, `restore`, `resize-window`, `move-window`, `scroll` and `scroll-to` follow the platform skill's headless refusals. Use `--headed focus-window` only when the user asks for a visible focus change.
-- Parallel tasks: create a session per task with `session start` (the `session` command) and pass `--session`
-  or `AGENT_DESKTOP_SESSION` to every command. Each agent uses refs from its own snapshots.
-  Agents that share one session share its snapshot store, which keeps at most the newest 128
-  snapshots, so one agent that snapshots in a loop evicts the refs of the others
-  (`SNAPSHOT_NOT_FOUND`). Give every agent its own session.
-- Concurrency: read-only observations of independent targets can run in parallel;
-  actions take turns under the interaction lease. The caller must serialize multi-step
-  edits to the same window because the lease does not make a workflow atomic.
+- Parallel tasks: create a session per task with `session start` (the `session` command) and pass `--session` or `AGENT_DESKTOP_SESSION` to every command. Each agent uses refs from its own snapshots. Agents that share one session share its snapshot store, which keeps at most the newest 128 snapshots, so one agent that snapshots in a loop evicts the refs of the others (`SNAPSHOT_NOT_FOUND`). Give every agent its own session.
+- Concurrency: read-only observations of independent targets can run in parallel; actions take turns under the interaction lease. The caller must serialize multi-step edits to the same window because the lease does not make a workflow atomic.
 - Visible cursors: `session start --cursor` enables the overlay on macOS, Windows,
   and Linux X11, not Wayland. It is presentation only, sends no input, and needs no `--headed`.
 - Several cursors: add `--multi-agent` when starting a cursor session and pass a distinct
