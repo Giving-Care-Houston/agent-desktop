@@ -22,7 +22,7 @@ use crate::system::registry::registry_frames::{AppOutcome, RootRead};
 use crate::system::registry::{Registry, read_registry_for};
 use crate::system::signal::signal_inventory::{chosen_apps, gather};
 use crate::system::x11::protocol::read_desktops;
-use crate::system::x11::stacking::read_client_stack;
+use crate::system::x11::stacking::start_client_stack;
 use crate::system::x11::{self, ClientList, DisplayReader, X11Read, control};
 use crate::tree::AtspiElement;
 
@@ -179,10 +179,7 @@ fn read_with(
         let caps = caps.clone();
         x11::start(move || read_desktops(&caps))
     });
-    let stack = full.then(|| {
-        let caps = caps.clone();
-        x11::start(move || read_client_stack(&caps))
-    });
+    let stack = full.then(|| start_client_stack(caps)).flatten();
     let chosen = chosen_apps(registry, select, proc_stat::is_stopped);
     let (windows, outcomes) = gather(&chosen, |roots| read_frames(bus, roots, deadline))?;
     let native = pending.finish(deadline).unwrap_or(X11Read::Unavailable);

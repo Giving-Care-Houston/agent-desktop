@@ -60,7 +60,9 @@ pub(crate) fn validate_pointer_receiver(
             )?
         };
     match verdict {
-        HitTestResult::ReachesTarget => Ok(()),
+        HitTestResult::ReachesTarget => {
+            crate::system::process::consent_surface::refuse_consent_surface_at(caps, &[point], deadline)
+        }
         HitTestResult::InterceptedBy { role, name, bounds } => Err(AdapterError::new(
             ErrorCode::ActionFailed,
             "Another element intercepts the pointer target",
@@ -232,6 +234,15 @@ impl LiveWorld<'_> {
             return Ok(());
         }
         validate_pointer_receiver(&self.caps, self.bus, element, point, deadline)
+    }
+
+    pub(crate) fn confirm_keyboard_recipient(
+        &self,
+        deadline: Deadline,
+    ) -> Result<(), AdapterError> {
+        crate::system::process::consent_surface::refuse_focused_consent_surface(
+            &self.caps, deadline,
+        )
     }
 
     pub(crate) fn send_plans(
