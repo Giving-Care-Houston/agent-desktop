@@ -182,3 +182,27 @@ fn shell_control_click_on_a_backend_owner_is_refused_before_the_click() {
         },
     );
 }
+
+#[test]
+fn a_wayland_desktop_with_a_live_xwayland_still_refuses_a_portal_backend() {
+    drive(
+        &format!("{TEST}a_wayland_desktop_with_a_live_xwayland_still_refuses_a_portal_backend"),
+        &[],
+        own_backend_name,
+        |scene: &Scene| {
+            let display = scene.variable("DISPLAY");
+            let caps = SessionCapabilities::for_test(
+                DesktopTransport::Wayland(PathBuf::from("/nonexistent/wayland-0")),
+                Some(display.as_str()),
+            );
+            refused(
+                refuse_consent_surface_at(&caps, &[&ON_DIALOG], scene.deadline())
+                    .expect_err("Xwayland's client list never stands in for a portal backend"),
+            );
+            refused(
+                refuse_focused_consent_surface(&caps, scene.deadline())
+                    .expect_err("a targetless key stays refused over a portal backend"),
+            );
+        },
+    );
+}

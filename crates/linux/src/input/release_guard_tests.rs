@@ -22,7 +22,9 @@ fn restore(logged: &Logged) -> KeymapEdit {
 }
 
 fn scratch(name: &str) -> std::path::PathBuf {
-    crate::system::test_support::scratch_dir::ScratchDir::new(&format!("ad-{name}")).into_path()
+    crate::system::test_support::scratch_dir::ScratchDir::new(&format!("ad-{name}"))
+        .into_path()
+        .join("journal")
 }
 
 #[test]
@@ -121,7 +123,7 @@ fn a_press_is_journaled_before_it_is_sent_and_cleared_when_released() {
 
 #[test]
 fn a_press_whose_journal_cannot_be_written_is_not_sent() {
-    let dir = scratch("guard-blocked").join("journal");
+    let dir = scratch("guard-blocked");
     std::fs::write(&dir, "a file where the directory belongs").expect("file");
     let logged = Logged::start();
     let mut sink = logged.sink();
