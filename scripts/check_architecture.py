@@ -201,8 +201,8 @@ HOST_MARKER_ALLOWLIST = {"crates/macos/src/system/process/legacy_host.rs"}
 # PR4 555/59064, +1/+253 over PR3: identity-only resolution and the dead-token fallback (U8 to U10), the gone-window STALE_REF in the adapter instead of core, nameless rows bound to their text (R7), GTK3 element tokens with death proved by empty reads (R9), Qt class-tail ids kept and cells repeating their table's id placed by position (+0/+10).
 # PR5 500/60664, -55/+1600 over PR4, a capability raise: X11 behind one read type (U11 -48/-26), the SurfaceState record with a truthful native correlation (U12 -12/+422), one calibrated transform and visibility rule (U13 +5/+1260), an unanswered frame read as a TIMEOUT instead of a closed window (+0/+19); the restack cut -0/-75.
 # PR6 445/61536, -55/+872 over PR5: focus, capture and overlay on SurfaceState (U14 +0/+480), the lifecycle services (U15 -27/+188), shell, tray and notifications (U16 -29/-93), the U15 and U16 fixes and the G3 notification disposition (+1/+332, of it +194 for the message list a mutation opens and the working surface list); the restack cut -0/-35.
-LINUX_RUNTIME_FILE_BUDGET = 443
-LINUX_RUNTIME_LINE_BUDGET = 61080
+LINUX_RUNTIME_FILE_BUDGET = 445
+LINUX_RUNTIME_LINE_BUDGET = 61596
 
 KILL_ALLOWED = {
     "crates/linux/src/system/process/signal.rs",
