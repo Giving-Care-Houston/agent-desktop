@@ -126,9 +126,9 @@ fn a_failed_first_dispatch_is_uncertain_and_unsafe_to_retry() {
     assert_eq!(error.details.unwrap()["physical_delivery_started"], true);
     assert_eq!(error.suggestion.as_deref(), Some(super::ABORT_SUGGESTION));
 
-    let dir =
-        crate::system::test_support::scratch_dir::ScratchDir::new("ad-worker-blocked-journal")
-            .into_path();
+    let workspace =
+        crate::system::test_support::scratch_dir::ScratchDir::new("ad-worker-blocked-journal");
+    let dir = workspace.join("blocked");
     let _ = std::fs::remove_file(&dir);
     std::fs::write(&dir, "not a directory").unwrap();
     let refused = FakeSink::new();
