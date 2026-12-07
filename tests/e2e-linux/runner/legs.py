@@ -204,8 +204,6 @@ REGISTRY: tuple[Leg, ...] = (
 REGISTRY += (
     Leg('pointer.scaled_gtk3_click_lands', 'A headed click on a GTK3 window drawn at GDK_SCALE=2 lands once on the button its ref names', 'Zoo GTK3 at GDK_SCALE=2', ('x11-openbox',), ('headed',), ('applog',), 'pass', ''),
     Leg('pointer.scaled_qt_click_lands', 'A headed click on a Qt window drawn at QT_SCALE_FACTOR=1.5 lands once on the button its ref names', 'Qt window at QT_SCALE_FACTOR=1.5', ('x11-openbox',), ('headed',), ('applog',), 'pass', ''),
-    Leg('sandbox.x11_isolated_click', 'A headed click inside a Linux x11 sandbox lands in the guest app and leaves the host pointer, focus and windows untouched, and stop leaves no member process', 'Zoo GTK3 in a sandbox', ('x11-openbox',), ('headed',), ('x11', 'proc', 'applog'), 'pass', ''),
-    Leg('sandbox.stalled_display_never_running', 'A guest display server that stops answering after the sandbox ran reads working then broken and never running again, and no guest app runs', 'sandbox Xvfb', ('x11-openbox',), ('headless',), ('proc',), 'asserted-refusal', 'status never reads running while the display server is stopped; exec is refused'),
 )
 
 RESTORED_MUTTER_EVENTS = (

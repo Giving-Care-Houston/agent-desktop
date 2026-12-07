@@ -5,8 +5,8 @@ use super::{is_fresh, recent_in, record_in};
 
 const WINDOW: u64 = 2_000;
 
-fn scratch(label: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("l311-clock-{label}-{}", std::process::id()));
+fn scratch(_label: &str) -> PathBuf {
+    let dir = crate::system::test_support::scratch_dir::ScratchDir::new("l311-clock").into_path();
     let _ = std::fs::remove_dir_all(&dir);
     dir
 }

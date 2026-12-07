@@ -15,25 +15,25 @@ const WITHIN: Duration = Duration::from_millis(300);
 fn the_runtime_directory_falls_back_to_the_login_directory_the_user_owns() {
     let root = ScratchDir::new("endpoint-login");
     let uid = rustix::process::getuid().as_raw();
-    fs::create_dir_all(root.join(&uid.to_string())).unwrap();
+    fs::create_dir_all(root.join(uid.to_string())).unwrap();
     fs::set_permissions(
-        root.join(&uid.to_string()),
+        root.join(uid.to_string()),
         fs::Permissions::from_mode(0o700),
     )
     .unwrap();
     assert_eq!(
         runtime_directory(None, root.path(), uid),
-        Some(root.join(&uid.to_string()))
+        Some(root.join(uid.to_string()))
     );
     assert_eq!(runtime_directory(None, root.path(), uid + 1), None);
     assert_eq!(
         runtime_directory(Some("/named".into()), root.path(), uid),
-        Some(root.join(&uid.to_string())),
+        Some(root.join(uid.to_string())),
         "a named directory that does not exist is not a directory to trust"
     );
     assert_eq!(
         runtime_directory(Some("relative".into()), root.path(), uid),
-        Some(root.join(&uid.to_string())),
+        Some(root.join(uid.to_string())),
         "a relative XDG_RUNTIME_DIR is not a directory to trust"
     );
 }

@@ -6,7 +6,6 @@
 
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use agent_desktop_core::Deadline;
 use zbus::Connection;
@@ -48,12 +47,8 @@ pub(crate) struct AtspiSeam {
 
 impl AtspiSeam {
     pub(crate) fn start(apps: &[ScriptedApp]) -> Self {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let directory = Scratch(std::env::temp_dir().join(format!(
-            "ad-as-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        )));
+        let directory =
+            Scratch(crate::system::test_support::scratch_dir::ScratchDir::new("ad-as").into_path());
         let config = bus_config(&directory.0);
         let runtime = directory.0.join("run");
         std::fs::create_dir_all(&runtime).expect("the runtime directory");

@@ -74,7 +74,13 @@ fn link_gone<S: Source>(
                 && frame.path() == token.frame()
                 && frame.pid() == token.pid
         });
-    let reason = if corroborated { "dead" } else { "chain" };
+    let reason = if corroborated && token.content {
+        "content"
+    } else if corroborated {
+        "dead"
+    } else {
+        "chain"
+    };
     element_token_stale(entry, reason, Some(depth))
 }
 

@@ -23,11 +23,8 @@ fn descriptor_holding(bytes: &[u8]) -> i32 {
 }
 
 fn tempfile_in_memory() -> File {
-    let path = std::env::temp_dir().join(format!(
-        "owner-payload-{}-{:?}",
-        std::process::id(),
-        std::thread::current().id()
-    ));
+    let path =
+        crate::system::test_support::scratch_dir::ScratchDir::new("owner-payload").into_path();
     let file = std::fs::OpenOptions::new()
         .read(true)
         .write(true)
