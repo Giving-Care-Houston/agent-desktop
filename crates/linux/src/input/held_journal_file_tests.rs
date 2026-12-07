@@ -21,7 +21,7 @@ fn a_failed_rewrite_keeps_the_previous_record_and_reports_the_error() {
 
 #[test]
 fn a_record_that_cannot_be_written_is_an_error() {
-    let dir = scratch("blocked");
+    let dir = scratch("blocked").join("journal");
     std::fs::write(&dir, "a file where the directory belongs").expect("file");
 
     HeldJournal::at(dir, unit_scope(), 111)
@@ -48,8 +48,7 @@ fn the_journal_file_is_private_to_its_owner() {
 #[test]
 fn a_symlink_planted_at_the_temporary_record_is_not_followed() {
     let dir = scratch("planted-temp");
-    std::fs::create_dir(&dir).expect("dir");
-    let victim = dir.with_extension("victim");
+    let victim = dir.join("victim");
     std::fs::write(&victim, "keep").expect("victim");
     std::os::unix::fs::symlink(&victim, dir.join("111.json.tmp")).expect("symlink");
 
@@ -67,7 +66,6 @@ fn a_symlinked_record_is_never_read_as_held_input() {
     HeldJournal::at(elsewhere.clone(), unit_scope(), 111)
         .record(&held(&[37], &[1]), &[])
         .expect("a real record elsewhere");
-    std::fs::create_dir(&dir).expect("dir");
     std::os::unix::fs::symlink(elsewhere.join("111.json"), dir.join("111.json")).expect("symlink");
 
     let found = HeldJournal::at(dir, unit_scope(), 222).stale_entries(&dead);

@@ -5,7 +5,7 @@
 
 use agent_desktop_core::{
     AdapterError, Deadline, DragParams, InteractionLease, Modifier, MouseEvent, MouseEventKind,
-    OperationReport,
+    OperationReport, Point,
 };
 
 use super::edge_send::send_pointer;
@@ -21,6 +21,7 @@ use crate::input::plan::Plan;
 use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
 use crate::system::display::session_route::{Intent, Route, input_route};
 use crate::system::display::wayland_outputs::{OutputLayout, read_path};
+use crate::system::process::consent_surface::refuse_consent_surface_at;
 
 /// The sink a physical pointer on this session goes through, from the route
 /// decision: the virtual pointer where the compositor advertises it, else the
@@ -44,11 +45,13 @@ fn layout_of(caps: &SessionCapabilities, deadline: Deadline) -> Result<OutputLay
 fn send(
     caps: &SessionCapabilities,
     kind: SinkKind,
+    points: &[&Point],
     plans: &[Plan],
     modifiers: &[Modifier],
     lease: &InteractionLease,
 ) -> Result<crate::input::deliver::Delivery, AdapterError> {
     let deadline = lease.deadline();
+    refuse_consent_surface_at(caps, points, deadline)?;
     let layout = layout_of(caps, deadline)?;
     let (output, batches) = batches_of(&layout, plans, modifiers)?;
     let sole_output_size = match layout.outputs.as_slice() {
@@ -61,7 +64,13 @@ fn send(
         output,
         sole_output_size,
     };
-    send_pointer(kind, target, &batches, &mut || Ok(()), deadline)
+    send_pointer(
+        kind,
+        target,
+        &batches,
+        &mut || refuse_consent_surface_at(caps, points, deadline),
+        deadline,
+    )
 }
 
 pub(crate) fn mouse_event(
@@ -87,7 +96,7 @@ pub(crate) fn mouse_event(
             return Err(AdapterError::not_supported("standalone_pointer_edge"));
         }
     };
-    let delivery = send(caps, kind, &plans, &event.modifiers, lease)?;
+    let delivery = send(caps, kind, &[&event.point], &plans, &event.modifiers, lease)?;
     Ok(with_event_count(
         OperationReport::pointer_dispatched(event, false),
         &delivery,
@@ -101,7 +110,7 @@ pub(crate) fn drag(
     lease: &InteractionLease,
 ) -> Result<OperationReport, AdapterError> {
     let plan = plan_drag(params, lease.deadline())?;
-    let delivery = send(caps, kind, &[plan], &[], lease)?;
+    let delivery = send(caps, kind, &[&params.from, &params.to], &[plan], &[], lease)?;
     Ok(with_event_count(
         OperationReport::drag_dispatched(params),
         &delivery,

@@ -121,7 +121,7 @@ fn a_press_is_journaled_before_it_is_sent_and_cleared_when_released() {
 
 #[test]
 fn a_press_whose_journal_cannot_be_written_is_not_sent() {
-    let dir = scratch("guard-blocked");
+    let dir = scratch("guard-blocked").join("journal");
     std::fs::write(&dir, "a file where the directory belongs").expect("file");
     let logged = Logged::start();
     let mut sink = logged.sink();

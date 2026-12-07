@@ -241,7 +241,12 @@ pub(crate) fn mouse_event(
     match decision {
         Decision::X11 { display } => {
             let plans = mouse_send::plans_for(&display, event, lease)?;
-            let delivery = session::run(&display, plans, &mut || Ok(()), lease)?;
+            let delivery = session::run(
+                &display,
+                plans,
+                &mut || refuse_consent_surface_at(caps, &[&event.point], lease.deadline()),
+                lease,
+            )?;
             Ok(with_event_count(
                 OperationReport::pointer_dispatched(event, false),
                 &delivery,
@@ -276,7 +281,12 @@ pub(crate) fn drag(
     match decision {
         Decision::X11 { display } => {
             let plan = plan_drag(params, deadline)?;
-            let delivery = session::run(&display, vec![plan], &mut || Ok(()), lease)?;
+            let delivery = session::run(
+                &display,
+                vec![plan],
+                &mut || refuse_consent_surface_at(caps, &[&params.from, &params.to], deadline),
+                lease,
+            )?;
             Ok(with_event_count(
                 OperationReport::drag_dispatched(params),
                 &delivery,

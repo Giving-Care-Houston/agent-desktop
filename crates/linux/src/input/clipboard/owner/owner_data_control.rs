@@ -34,6 +34,7 @@ pub(crate) fn claim(socket: &str, payload: &Payload, nonce: &str) -> Result<Data
     let deadline = Deadline::after(CONNECT_BUDGET_MS).map_err(|error| error.message)?;
     let mut session = Session::connect(Path::new(socket), deadline)
         .ok_or("the compositor does not offer ext-data-control")?;
+    session.ignore_offers();
     let source = session.create_source();
     for target in &payload.targets {
         source.offer(target.name.clone());

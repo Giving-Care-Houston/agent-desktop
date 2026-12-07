@@ -83,7 +83,6 @@ fn a_symlinked_entry_is_never_read_back() {
     let instance = "0123456789abcdef0123456789abcdef:1";
     let stem = named_stem(":1.42", instance);
     elsewhere.remember(&stem, "Planted");
-    std::fs::create_dir(&dir).expect("dir");
     std::os::unix::fs::symlink(source.join(&stem), dir.join(&stem)).expect("symlink");
     assert_eq!(names.recall(&stem), None);
     let _ = std::fs::remove_dir_all(dir);
