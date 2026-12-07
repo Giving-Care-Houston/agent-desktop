@@ -5,9 +5,9 @@ use x11rb::protocol::xproto::{
 use x11rb::rust_connection::RustConnection;
 
 use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
+use crate::system::x11::control::ActivateError;
 use crate::system::x11::control::activate::first_window;
-use crate::system::x11::control::activate_error::ActivateError;
-use crate::system::x11::control_display::open;
+use crate::system::x11::protocol::open;
 use crate::system::x11::stacking::bounded;
 
 const NO_TIMESTAMP: u32 = 0;

@@ -3,9 +3,9 @@ use serde_json::json;
 
 use super::Request;
 use super::standing::Standing;
-use crate::system::x11::control::control_error::ControlError;
-use crate::system::x11::window::toplevel::Toplevel;
-use crate::system::x11::window::window_kind::WindowKind;
+use crate::system::x11::control::ControlError;
+use crate::system::x11::protocol::Toplevel;
+use crate::system::x11::protocol::WindowKind;
 
 const NO_WINDOW: &str = "The app has no open window and may stay resident after its last window closes. Use --force to end the process.";
 const EXITING: &str = "The close request was delivered and every window of the app closed, but the process is still exiting or stays resident. Do not use --force yet: run 'wait --event app-terminated --app <name>' to watch the exit, or 'list-apps' to see whether it is gone. Use --force only if it stays after that wait.";

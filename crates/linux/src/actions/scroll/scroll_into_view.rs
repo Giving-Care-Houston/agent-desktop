@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use agent_desktop_core::{
     AdapterError, DeliverySemantics, ErrorCode, InteractionLease, NativeHandle,
 };
@@ -10,6 +12,7 @@ use super::scroll_plan::{
     next_value, rungs_for,
 };
 use crate::system::SharedBus;
+use crate::system::display::session_capabilities::SessionCapabilities;
 use crate::system::focus::focus_cause::{Cause as FocusCause, refusal};
 use crate::system::process::toolkit_id::ToolkitId;
 use crate::tree::{Extents, atspi_element};
@@ -295,13 +298,14 @@ pub(crate) fn before_pointer(scroll: Result<bool, AdapterError>) -> Result<(), A
 
 pub(crate) fn scroll_into_view(
     bus: &SharedBus,
+    caps: &Arc<SessionCapabilities>,
     handle: &NativeHandle,
     lease: &InteractionLease,
 ) -> Result<bool, AdapterError> {
     let deadline = lease.deadline();
     let element = atspi_element(handle)?;
     drive(
-        &mut BusPort::new(bus, handle, element, deadline),
+        &mut BusPort::new(bus, caps, handle, element, deadline),
         &mut Clock::new(deadline),
     )
 }

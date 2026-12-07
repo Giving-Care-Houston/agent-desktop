@@ -67,13 +67,12 @@ fn open_connection(
     cutoff_after: Duration,
 ) -> Result<(RustConnection, usize, IoCutoff), AdapterError> {
     let started = Instant::now();
-    let (connection, screen) =
-        crate::system::x11::DisplayReader::connect(display).map_err(|error| {
-            crate::system::display::fault_error(
-                display,
-                Some(crate::system::x11::fault_of_connect(&error)),
-            )
-        })?;
+    let (connection, screen) = crate::system::x11::connect(display).map_err(|error| {
+        crate::system::display::fault_error(
+            display,
+            Some(crate::system::x11::fault_of_connect(&error)),
+        )
+    })?;
     let cutoff = IoCutoff::arm(
         connection.stream().as_fd(),
         cutoff_after.saturating_sub(started.elapsed()),

@@ -4,7 +4,7 @@ use super::super::Request;
 use super::super::fake::{Fake, dialog, window};
 use super::close;
 use crate::system::process::liveness::Liveness;
-use crate::system::x11::control::ControlRead;
+use crate::system::x11::X11Read;
 
 fn request() -> Request<'static> {
     Request {
@@ -24,7 +24,7 @@ fn assert_no_signal(world: &Fake) {
 #[test]
 fn an_open_dialog_is_reported_and_no_close_request_is_sent_to_anything() {
     let mut world = Fake::new(Liveness::Alive);
-    world.windows = ControlRead::Ready(vec![window(1), dialog(2)]);
+    world.windows = X11Read::Ready(vec![window(1), dialog(2)]);
     world.exits_on_close = true;
     let error = close(&world, &request()).expect_err("a prompt is open");
     assert_eq!(error.code, ErrorCode::ActionFailed);
@@ -168,7 +168,7 @@ fn a_prompt_answered_while_the_result_settles_is_an_exit_not_a_refusal() {
 #[test]
 fn a_process_that_left_while_a_dialog_was_read_is_ok() {
     let mut world = Fake::new(Liveness::Alive);
-    world.windows = ControlRead::Ready(vec![window(1), dialog(2)]);
+    world.windows = X11Read::Ready(vec![window(1), dialog(2)]);
     world.state_after_toplevels = Some(Liveness::Gone);
     close(&world, &request()).expect("it left meanwhile");
 }

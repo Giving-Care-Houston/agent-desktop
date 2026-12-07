@@ -6,13 +6,15 @@ use crate::system::focus::restore_minimized::Lifted;
 
 use super::*;
 use crate::system::process::process_facts::ProcessFacts;
-use crate::system::x11::stacking::stacked_window::StackedWindow;
-use crate::system::x11::stacking::stacking_snapshot::StackingSnapshot;
-use crate::system::x11::twin_tie::Twins;
-use crate::system::x11::window::desktop_placement::DesktopPlacement;
-use crate::system::x11::window::window_flags::WindowFlags;
-use crate::system::x11::window::window_kind::WindowKind;
-use crate::system::x11::{FrameExtents, FrameFacts, X11Client};
+use crate::system::window::native_correlation::classify;
+use crate::system::window::native_correlation::fixture::{Shape, frame as listed_frame};
+use crate::system::window::surface_state::SurfaceState;
+use crate::system::x11::protocol::DesktopPlacement;
+use crate::system::x11::protocol::WindowFlags;
+use crate::system::x11::protocol::WindowKind;
+use crate::system::x11::stacking::types::StackedWindow;
+use crate::system::x11::stacking::types::StackingSnapshot;
+use crate::system::x11::{FrameExtents, X11Client};
 
 pub(super) const CLIENT: u32 = 0x0040_0003;
 pub(super) const OTHER: u32 = 0x0060_0001;
@@ -31,9 +33,8 @@ pub(super) struct World {
     pub(super) caps: SessionCapabilities,
     pub(super) lookup: Lookup,
     pub(super) minimized: Option<bool>,
-    pub(super) state: X11State,
+    pub(super) state: X11Read<ClientList>,
     pub(super) flags: WindowFlags,
-    pub(super) global: bool,
     pub(super) grant: Grant,
     pub(super) send_fails: bool,
     pub(super) active: Cell<Option<u32>>,
@@ -54,8 +55,7 @@ pub(super) struct World {
     pub(super) input_focus: bool,
     pub(super) menu_open: bool,
     pub(super) app_frame_active: bool,
-    pub(super) twins: Option<Twins>,
-    pub(super) frame_facts: Option<FrameFacts>,
+    pub(super) siblings: Vec<bool>,
 }
 
 pub(super) fn facts() -> ProcessFacts {
@@ -85,16 +85,15 @@ impl World {
             caps: SessionCapabilities::for_test(DesktopTransport::X11Native(":0".into()), None),
             lookup: Lookup::Found(facts()),
             minimized: Some(false),
-            state: X11State::Ready {
+            state: X11Read::Ready(ClientList {
                 active,
                 clients: vec![x11_client(CLIENT, "Doc")],
-            },
+            }),
             flags: WindowFlags {
                 hidden: false,
                 above: false,
                 mapped: true,
             },
-            global: true,
             grant: Grant::Now,
             send_fails: false,
             active: Cell::new(active),
@@ -115,8 +114,7 @@ impl World {
             input_focus: false,
             menu_open: false,
             app_frame_active: false,
-            twins: None,
-            frame_facts: None,
+            siblings: Vec::new(),
         }
     }
 
@@ -130,20 +128,6 @@ impl World {
             .iter()
             .filter(|write| *write == "lift")
             .count()
-    }
-}
-
-impl ClientWorld for World {
-    fn global_position(&self) -> bool {
-        self.global
-    }
-
-    fn twins(&self, _win: &WindowInfo) -> Option<Twins> {
-        self.twins.clone()
-    }
-
-    fn frame_facts(&self, _win: &WindowInfo) -> Option<FrameFacts> {
-        self.frame_facts.clone()
     }
 }
 
@@ -165,12 +149,34 @@ impl FocusWorld for World {
         })
     }
 
-    fn clients(&self) -> X11State {
+    fn surface(&self) -> SurfaceState {
+        let X11Read::Ready(list) = &self.state else {
+            return SurfaceState::unread(match &self.state {
+                X11Read::NoManager => X11Read::NoManager,
+                X11Read::NotX11 => X11Read::NotX11,
+                _ => X11Read::Unavailable,
+            });
+        };
+        let mut frames = vec![listed_frame(
+            100,
+            "Doc",
+            Shape::Shown,
+            self.frame_active.get() == Some(true),
+        )];
+        frames.extend(
+            self.siblings
+                .iter()
+                .map(|active| listed_frame(100, "Doc", Shape::Shown, *active)),
+        );
+        SurfaceState::unread(X11Read::Ready(classify(&frames, list).remove(0)))
+    }
+
+    fn clients(&self) -> X11Read<ClientList> {
         self.state.clone()
     }
 
-    fn stacking(&self, client: u32) -> StackingRead {
-        StackingRead::Ready(StackingSnapshot {
+    fn stacking(&self, client: u32) -> X11Read<StackingSnapshot> {
+        X11Read::Ready(StackingSnapshot {
             current_desktop: self.current_desktop,
             stack: vec![StackedWindow {
                 shadow: (0, 0, 0, 0),
@@ -194,6 +200,7 @@ impl FocusWorld for World {
             override_redirect_above: Vec::new(),
             override_redirect_receiving: Vec::new(),
             override_redirect_names: Vec::new(),
+            layers: Vec::new(),
         })
     }
 

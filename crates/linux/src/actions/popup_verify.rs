@@ -3,8 +3,8 @@ use super::context::Target;
 use crate::system::focus::focus_cause::Cause;
 use crate::system::menu::menu_surface::roots_below;
 use crate::system::menu::overview::overview_open;
-use crate::system::x11::control::ControlRead;
-use crate::system::x11::window::toplevel::Toplevel;
+use crate::system::x11::X11Read;
+use crate::system::x11::protocol::Toplevel;
 use crate::tree::AtspiElement;
 use crate::tree::capabilities::action_read::{NodeView, read_node_view};
 use crate::tree::vocabulary::role_numbers::{PUSH_BUTTON, PUSH_BUTTON_MENU, TOGGLE_BUTTON};
@@ -104,12 +104,12 @@ pub(crate) fn confirm(
 
 fn require_qt_popup_backend(
     display_configured: bool,
-    windows: ControlRead<Vec<Toplevel>>,
+    windows: X11Read<Vec<Toplevel>>,
 ) -> Result<(), AdapterError> {
     let native = match windows {
-        ControlRead::Ready(windows) if !windows.is_empty() => return Ok(()),
-        ControlRead::Ready(_) => true,
-        ControlRead::NotX11 if !display_configured => true,
+        X11Read::Ready(windows) if !windows.is_empty() => return Ok(()),
+        X11Read::Ready(_) => true,
+        X11Read::NotX11 if !display_configured => true,
         _ => false,
     };
     let (code, message, kind) = if native {
@@ -153,7 +153,11 @@ pub(super) fn run(
     {
         require_qt_popup_backend(
             session.scope().display().is_some(),
-            crate::system::x11::control::toplevels_of(target.element.pid(), target.deadline),
+            crate::system::x11::control::toplevels_of(
+                &session,
+                target.element.pid(),
+                target.deadline,
+            ),
         )?;
     }
     let Some(opener) = opener(target, view)? else {

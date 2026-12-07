@@ -11,6 +11,7 @@ use agent_desktop_core::{AdapterError, Deadline};
 pub(crate) use super::display_error::DisplayCause;
 use super::display_error::display_cause_error;
 use super::fault_error;
+use super::session_generation::failure;
 use super::session_services::{Facts, Service, ServiceMemo, read_live};
 use crate::system::x11::MonitorFault;
 
@@ -65,6 +66,7 @@ pub(super) enum Endpoint<'a> {
 }
 
 pub(crate) struct SessionCapabilities {
+    generation: u64,
     scope: EndpointScope,
     desktop: DesktopTransport,
     xwayland: Option<String>,
@@ -128,16 +130,6 @@ pub(super) fn canonical_display(display: &str) -> String {
     match display.strip_prefix("unix") {
         Some(rest) if rest.starts_with(':') => rest.to_owned(),
         _ => display.to_owned(),
-    }
-}
-
-fn failure(variable: &str, value: &str, reach: Reach) -> (bool, String) {
-    match reach {
-        Reach::Missing => (
-            false,
-            format!("{variable}={value} names a server that is not running"),
-        ),
-        _ => (true, format!("{variable}={value} refused the connection")),
     }
 }
 
@@ -208,6 +200,7 @@ impl SessionCapabilities {
             _ => None,
         };
         Self {
+            generation: super::session_generation::next(),
             scope,
             desktop,
             xwayland,
@@ -226,12 +219,17 @@ impl SessionCapabilities {
     #[cfg(test)]
     pub(crate) fn for_test(desktop: DesktopTransport, xwayland: Option<&str>) -> Self {
         Self {
+            generation: super::session_generation::next(),
             scope: EndpointScope::from_vars(&|_| None),
             desktop,
             xwayland: xwayland.map(str::to_owned),
             x11_answer: AtomicBool::new(false),
             services: ServiceMemo::new(),
         }
+    }
+
+    pub(crate) fn generation(&self) -> u64 {
+        self.generation
     }
 
     pub(crate) fn scope(&self) -> &EndpointScope {

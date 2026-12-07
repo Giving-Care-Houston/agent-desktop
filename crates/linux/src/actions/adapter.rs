@@ -14,6 +14,7 @@ impl LinuxAdapter {
         request: ActionRequest,
         lease: &InteractionLease,
     ) -> Result<ActionResult, AdapterError> {
+        let caps = SessionCapabilities::current();
         let target = crate::tree::atspi_element(handle)
             .ok()
             .map(|element| element.pid());
@@ -30,12 +31,13 @@ impl LinuxAdapter {
                     Some(result) => result,
                     None => crate::tree::menu::menu_resolve::require_mapped_popup(
                         self.bus(),
+                        &caps,
                         handle,
                         lease.deadline(),
                     )
                     .map_err(|error| error.with_disposition(DeliverySemantics::not_delivered()))
                     .and_then(|()| {
-                        crate::actions::execute_action(self.bus(), handle, request, lease)
+                        crate::actions::execute_action(self.bus(), &caps, handle, request, lease)
                     }),
                 }
             }
@@ -74,7 +76,13 @@ impl ActionOps for LinuxAdapter {
         request: &ActionRequest,
         deadline: Deadline,
     ) -> Result<Option<agent_desktop_core::DeclaredEffect>, AdapterError> {
-        crate::actions::foreground::foreground_effect(self.bus(), handle, request, deadline)
+        crate::actions::foreground::foreground_effect(
+            self.bus(),
+            &SessionCapabilities::current(),
+            handle,
+            request,
+            deadline,
+        )
     }
 
     fn scroll_ref_into_view(
@@ -84,7 +92,12 @@ impl ActionOps for LinuxAdapter {
         _policy: agent_desktop_core::InteractionPolicy,
         lease: &InteractionLease,
     ) -> Result<Option<NativeHandle>, AdapterError> {
-        crate::actions::scroll::scroll_ref::scroll(self.bus(), entry, handle, lease)
+        crate::actions::scroll::scroll_ref::scroll(
+            (self.bus(), &SessionCapabilities::current()),
+            entry,
+            handle,
+            lease,
+        )
     }
 
     fn execute_action(
@@ -93,6 +106,7 @@ impl ActionOps for LinuxAdapter {
         request: ActionRequest,
         lease: &InteractionLease,
     ) -> Result<ActionResult, AdapterError> {
+        let _reads = crate::system::window::surface_share::SurfaceScope::open();
         self.deliver(handle, request, lease)
     }
 
@@ -102,7 +116,13 @@ impl ActionOps for LinuxAdapter {
         request: &ActionRequest,
         lease: &InteractionLease,
     ) -> Result<(), AdapterError> {
-        crate::actions::refuse_before_scroll(self.bus(), handle, request, lease)
+        crate::actions::refuse_before_scroll(
+            self.bus(),
+            &SessionCapabilities::current(),
+            handle,
+            request,
+            lease,
+        )
     }
 
     fn scroll_into_view(
@@ -111,6 +131,11 @@ impl ActionOps for LinuxAdapter {
         _policy: agent_desktop_core::InteractionPolicy,
         lease: &InteractionLease,
     ) -> Result<(), AdapterError> {
-        crate::actions::before_pointer(crate::actions::scroll_into_view(self.bus(), handle, lease))
+        crate::actions::before_pointer(crate::actions::scroll_into_view(
+            self.bus(),
+            &SessionCapabilities::current(),
+            handle,
+            lease,
+        ))
     }
 }

@@ -37,6 +37,7 @@ jobs:
           PYTHONPYCACHEPREFIX=/tmp/agent-desktop-pycache python3 -m py_compile tests/e2e/*.py tests/e2e-linux/runner/*.py tests/e2e-linux/test_*.py tests/e2e-linux/scenarios/*.py
           PYTHONPYCACHEPREFIX=/tmp/agent-desktop-pycache python3 -m unittest discover -s tests/e2e -p 'test_*.py'
           AGENT_DESKTOP_E2E_SKIP_LIVE=1 PYTHONPYCACHEPREFIX=/tmp/agent-desktop-pycache python3 -I -m unittest discover -s tests/e2e-linux -p 'test_*.py'
+          python3 -I -B scripts/check_linux_findings_test.py
           python3 scripts/check-linux-findings.py
           shellcheck -x -e SC2034,SC2154 tests/real-apps/numbers-sheets.sh
           PYTHONPYCACHEPREFIX=/tmp/agent-desktop-pycache python3 -m unittest discover -s tests/real-apps -p '*_test.py'
@@ -345,6 +346,9 @@ jobs:
 
       - name: Model-check the Linux state machines (TLC)
         run: bash scripts/check-specs.sh
+
+      - name: Self-test the Linux probe gate
+        run: python3 scripts/linux_probe_gate.py --self-test
 
       - name: Cache cargo registry
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

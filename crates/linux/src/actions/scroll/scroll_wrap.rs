@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use agent_desktop_core::{
     Action, ActionResult, AdapterError, ChainRung, Deadline, DeliveryObservation, DeliveryOutcome,
     InteractionLease, NativeHandle, StepMechanism,
@@ -5,6 +7,7 @@ use agent_desktop_core::{
 
 use crate::actions::chain::run_semantic_chain;
 use crate::system::SharedBus;
+use crate::system::display::session_capabilities::SessionCapabilities;
 use crate::tree::get_live_state;
 
 const SCROLL_LABEL: &str = "Component.ScrollTo";
@@ -25,13 +28,14 @@ pub(crate) trait ScrollPort {
 
 struct BusPort<'a> {
     bus: &'a SharedBus,
+    caps: &'a Arc<SessionCapabilities>,
     handle: &'a NativeHandle,
     lease: &'a InteractionLease,
 }
 
 impl ScrollPort for BusPort<'_> {
     fn visibility(&mut self) -> Visibility {
-        match get_live_state(self.bus, self.handle, self.lease.deadline()) {
+        match get_live_state(self.bus, self.caps, self.handle, self.lease.deadline()) {
             Ok(Some(state)) => match (state.offscreen, state.hidden) {
                 (Some(false), hidden) if hidden != Some(true) => Visibility::OnScreen,
                 (Some(true), _) | (Some(false), _) => Visibility::OffScreen,
@@ -42,7 +46,7 @@ impl ScrollPort for BusPort<'_> {
     }
 
     fn scroll(&mut self) -> Result<bool, AdapterError> {
-        crate::actions::scroll_into_view(self.bus, self.handle, self.lease)
+        crate::actions::scroll_into_view(self.bus, self.caps, self.handle, self.lease)
     }
 }
 
@@ -74,10 +78,19 @@ pub(crate) fn scroll_with(
 
 pub(crate) fn scroll_to(
     bus: &SharedBus,
+    caps: &Arc<SessionCapabilities>,
     handle: &NativeHandle,
     lease: &InteractionLease,
 ) -> Result<ActionResult, AdapterError> {
-    scroll_with(&mut BusPort { bus, handle, lease }, lease.deadline())
+    scroll_with(
+        &mut BusPort {
+            bus,
+            caps,
+            handle,
+            lease,
+        },
+        lease.deadline(),
+    )
 }
 
 #[cfg(test)]

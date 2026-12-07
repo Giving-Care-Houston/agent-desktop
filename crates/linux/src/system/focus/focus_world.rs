@@ -1,3 +1,4 @@
+use crate::system::x11::stacking::types::StackingSnapshot;
 use std::{cell::RefCell, sync::Arc, time::Duration};
 
 use agent_desktop_core::{AdapterError, Deadline, SignalFilter, WaitWakeup, WindowInfo};
@@ -11,30 +12,24 @@ use crate::system::menu::menu_focus;
 use crate::system::menu::overview::overview_open;
 use crate::system::process::process_lookup::Lookup;
 use crate::system::process::{proc_stat, process_facts};
-use crate::system::registry::toolkit;
-use crate::system::window::listed_frame::listed_frame;
-use crate::system::window::window_client::ClientWorld;
-use crate::system::window::window_filter::frame_state;
-use crate::system::x11::FrameFacts;
+use crate::system::window::native_correlation::NativeCorrelation;
+use crate::system::window::surface_read::read_surface;
+use crate::system::window::surface_share::{forget_shared, remember_surface};
+use crate::system::window::surface_state::{SurfaceState, frame_state};
+use crate::system::x11::control::ActivateError;
+use crate::system::x11::control::ControlError;
 use crate::system::x11::control::activate::active_window_within;
-use crate::system::x11::control::activate_error::ActivateError;
-use crate::system::x11::control::control_error::ControlError;
 use crate::system::x11::control::control_send::activate_window;
-use crate::system::x11::stacking::stacking_read::StackingRead;
-use crate::system::x11::stacking::stacking_source::StackingSource;
-use crate::system::x11::twin_tie::Twins;
-use crate::system::x11::{DisplayReader, X11State};
+use crate::system::x11::stacking::types::StackingSource;
+use crate::system::x11::{ClientList, DisplayReader, X11Read};
 use crate::system::{SharedBus, bus::window_id};
-use crate::tree::properties::toolkit_trust::reports_global_position;
 use crate::tree::surfaces::top_level::is_dialog_role;
-use crate::tree::surfaces::twin_frames::read_twins;
 use crate::tree::vocabulary::state_bits::{ACTIVE, StateBits};
 use crate::tree::{AtspiElement, list_children, read_node};
 
 #[path = "focus_send.rs"]
 pub(in crate::system) mod focus_send;
 
-const ROOT_PATH: &str = "/org/a11y/atspi/accessible/root";
 const ACTIVE_READ: Duration = Duration::from_millis(500);
 const WAKE_POLL: Duration = Duration::from_millis(100);
 
@@ -122,20 +117,38 @@ impl FocusWorld for LiveWorld<'_> {
         })
     }
 
-    fn clients(&self) -> X11State {
-        DisplayReader.clients_within(self.deadline)
+    fn surface(&self) -> SurfaceState {
+        match read_surface(
+            self.bus,
+            &self.caps,
+            &self.frame,
+            Some(&self.owner),
+            self.deadline,
+        ) {
+            Ok(Some((window, state))) => {
+                remember_surface(&self.frame, Some((window, state.clone())));
+                state
+            }
+            Ok(None) => SurfaceState::unread(X11Read::Ready(NativeCorrelation::Incomplete)),
+            Err(_) => SurfaceState::unread(X11Read::Unavailable),
+        }
     }
 
-    fn stacking(&self, client: u32) -> StackingRead {
-        DisplayReader.read_within(client, self.deadline)
+    fn clients(&self) -> X11Read<ClientList> {
+        DisplayReader::new(&self.caps).clients_within(self.deadline)
+    }
+
+    fn stacking(&self, client: u32) -> X11Read<StackingSnapshot> {
+        DisplayReader::new(&self.caps).read_within(client, self.deadline)
     }
 
     fn send(&self, client: u32) -> Result<(), ControlError> {
-        activate_window(client, &self.owner, self.deadline, true)
+        forget_shared();
+        activate_window(&self.caps, client, &self.owner, self.deadline, true)
     }
 
     fn active(&self) -> Option<u32> {
-        active_window_within(ACTIVE_READ)
+        active_window_within(&self.caps, ACTIVE_READ)
     }
 
     fn stopped(&self, pid: u32) -> bool {
@@ -143,10 +156,12 @@ impl FocusWorld for LiveWorld<'_> {
     }
 
     fn send_untimed(&self, client: u32) -> Result<(), ControlError> {
-        activate_window(client, &self.owner, self.deadline, false)
+        forget_shared();
+        activate_window(&self.caps, client, &self.owner, self.deadline, false)
     }
 
     fn switch_desktop(&self, desktop: u32) -> Result<(), ActivateError> {
+        forget_shared();
         focus_send::switch_desktop(&self.caps, desktop, self.deadline)
     }
 
@@ -204,32 +219,7 @@ impl FocusWorld for LiveWorld<'_> {
     }
 
     fn lift(&self, client: u32) -> Result<Lifted, AdapterError> {
-        restore_minimized::lift(client, &self.owner, self.deadline)
-    }
-}
-
-impl ClientWorld for LiveWorld<'_> {
-    fn twins(&self, win: &WindowInfo) -> Option<Twins> {
-        let shared = self.bus.get(self.deadline).ok()?;
-        within(self.deadline, async {
-            Ok(read_twins(shared.inner(), &self.frame, &win.title).await)
-        })
-        .ok()
-        .flatten()
-    }
-
-    fn frame_facts(&self, win: &WindowInfo) -> Option<FrameFacts> {
-        listed_frame(self.bus, win, self.deadline)
-    }
-
-    fn global_position(&self) -> bool {
-        let Ok(shared) = self.bus.get(self.deadline) else {
-            return false;
-        };
-        let root = AtspiElement::new(self.frame.bus_name(), ROOT_PATH, self.frame.pid());
-        let read = within(self.deadline, async {
-            Ok(toolkit(shared.inner(), &root).await)
-        });
-        read.is_ok_and(|id| reports_global_position(&id))
+        forget_shared();
+        restore_minimized::lift(&self.caps, client, &self.owner, self.deadline)
     }
 }

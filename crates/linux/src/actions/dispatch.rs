@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use agent_desktop_core::{
     Action, ActionRequest, ActionResult, ActionStep, AdapterError, DeliverySemantics, ErrorCode,
     InteractionLease, InteractionPolicy, NativeHandle, StepMechanism,
@@ -16,6 +18,7 @@ use super::select::select_pointer::{LivePointer, Pointer};
 use super::toggle_state::toggle;
 use super::write::value_write::{clear, set_value, type_text};
 use crate::system::SharedBus;
+use crate::system::display::session_capabilities::SessionCapabilities;
 use crate::tree::{AtspiElement, atspi_element};
 
 fn handled_by_core(action: &Action) -> AdapterError {
@@ -114,16 +117,18 @@ fn right_click_dispatch(
 
 pub(crate) fn refuse_before_scroll(
     bus: &SharedBus,
+    caps: &Arc<SessionCapabilities>,
     handle: &NativeHandle,
     request: &ActionRequest,
     lease: &InteractionLease,
 ) -> Result<(), AdapterError> {
-    crate::tree::menu::menu_resolve::require_mapped_popup(bus, handle, lease.deadline())?;
+    crate::tree::menu::menu_resolve::require_mapped_popup(bus, caps, handle, lease.deadline())?;
     let Action::Select(display_value) = &request.action else {
         return Ok(());
     };
     let target = Target {
         bus,
+        caps,
         handle,
         element: atspi_element(handle)?,
         deadline: lease.deadline(),
@@ -133,6 +138,7 @@ pub(crate) fn refuse_before_scroll(
 
 pub(crate) fn execute_action(
     bus: &SharedBus,
+    caps: &Arc<SessionCapabilities>,
     handle: &NativeHandle,
     request: ActionRequest,
     lease: &InteractionLease,
@@ -146,6 +152,7 @@ pub(crate) fn execute_action(
     verify_process(bus, element, request.expected_process(), deadline)?;
     let target = Target {
         bus,
+        caps,
         handle,
         element,
         deadline,
@@ -187,7 +194,7 @@ pub(crate) fn execute_action(
             || type_text(&target, text, request.policy),
         ),
         Action::TypeText(text) => type_text(&target, text, request.policy),
-        Action::ScrollTo => scroll_to(bus, handle, lease),
+        Action::ScrollTo => scroll_to(bus, caps, handle, lease),
         Action::DoubleClick | Action::TripleClick | Action::Scroll(_, _) | Action::PressKey(_) => {
             deliver(bus, &request.action, Some(element), &request, lease)
         }

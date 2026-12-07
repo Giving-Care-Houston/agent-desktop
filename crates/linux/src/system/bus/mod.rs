@@ -298,7 +298,7 @@ impl SharedBus {
 pub(crate) mod tests;
 
 #[cfg(test)]
-mod recovery_fixture;
+pub(crate) mod recovery_fixture;
 
 #[cfg(test)]
 mod recovery_tests;

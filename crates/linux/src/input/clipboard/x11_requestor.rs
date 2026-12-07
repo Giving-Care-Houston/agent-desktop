@@ -42,8 +42,8 @@ fn atom(connection: &RustConnection, name: &str) -> Result<u32, Fault> {
 
 impl X11Requestor {
     pub(crate) fn connect(display: &str) -> Result<Self, Fault> {
-        let (connection, screen) = x11::DisplayReader::connect(display)
-            .map_err(|error| Fault::Connect(fault_of_connect(&error)))?;
+        let (connection, screen) =
+            x11::connect(display).map_err(|error| Fault::Connect(fault_of_connect(&error)))?;
         let root = connection
             .setup()
             .roots

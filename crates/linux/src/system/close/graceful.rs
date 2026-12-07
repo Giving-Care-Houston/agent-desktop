@@ -4,8 +4,8 @@ use super::standing::Standing;
 use super::world::World;
 use super::{Request, refusal};
 use crate::system::process::liveness::Liveness;
-use crate::system::x11::control::ControlRead;
-use crate::system::x11::control::control_error::ControlError;
+use crate::system::x11::X11Read;
+use crate::system::x11::control::ControlError;
 
 const DIALOG_LOOK_EVERY: u32 = 4;
 const SETTLE_LOOKS: u32 = 4;
@@ -77,17 +77,17 @@ fn fan_out(
 
 fn request_close(world: &impl World, request: &Request<'_>) -> Result<bool, AdapterError> {
     let windows = match world.toplevels() {
-        ControlRead::Ready(windows) => windows,
-        ControlRead::NotX11 | ControlRead::NoManager if world.caps().wayland_desktop() => {
+        X11Read::Ready(windows) => windows,
+        X11Read::NotX11 | X11Read::NoManager if world.caps().wayland_desktop() => {
             return unless_gone(world, refusal::wayland_session(request));
         }
-        ControlRead::NotX11 | ControlRead::NoManager => {
+        X11Read::NotX11 | X11Read::NoManager => {
             return unless_gone(world, refusal::no_route(request));
         }
-        ControlRead::Unavailable if world.remaining().is_zero() => {
+        X11Read::Unavailable if world.remaining().is_zero() => {
             return Err(world.timeout_error().unsent());
         }
-        ControlRead::Unavailable => {
+        X11Read::Unavailable => {
             return unless_gone(world, refusal::unavailable(request));
         }
     };

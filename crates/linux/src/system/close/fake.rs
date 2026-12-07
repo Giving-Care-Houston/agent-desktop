@@ -12,10 +12,10 @@ use crate::system::process::process_facts::ProcessFacts;
 use crate::system::process::process_lookup::Lookup;
 use crate::system::signal::Signal;
 use crate::system::signal::signal_sent::Sent;
-use crate::system::x11::control::ControlRead;
-use crate::system::x11::control::control_error::ControlError;
-use crate::system::x11::window::toplevel::Toplevel;
-use crate::system::x11::window::window_kind::WindowKind;
+use crate::system::x11::X11Read;
+use crate::system::x11::control::ControlError;
+use crate::system::x11::protocol::Toplevel;
+use crate::system::x11::protocol::WindowKind;
 
 pub(super) fn window(id: u32) -> Toplevel {
     Toplevel {
@@ -59,8 +59,8 @@ pub(super) struct Fake {
     pub(super) budget: Duration,
     pub(super) facts: Lookup,
     pub(super) protected: Result<bool, AdapterError>,
-    pub(super) windows: ControlRead<Vec<Toplevel>>,
-    pub(super) late: ControlRead<Vec<Toplevel>>,
+    pub(super) windows: X11Read<Vec<Toplevel>>,
+    pub(super) late: X11Read<Vec<Toplevel>>,
     pub(super) closes: RefCell<Vec<Result<(), ControlError>>>,
     pub(super) exits_on_close: bool,
     pub(super) exits_on_failed_close: bool,
@@ -87,8 +87,8 @@ impl Fake {
             budget: Duration::from_secs(10),
             facts: facts("calculator"),
             protected: Ok(false),
-            windows: ControlRead::Ready(vec![window(1)]),
-            late: ControlRead::Ready(Vec::new()),
+            windows: X11Read::Ready(vec![window(1)]),
+            late: X11Read::Ready(Vec::new()),
             closes: RefCell::new(Vec::new()),
             exits_on_close: false,
             exits_on_failed_close: false,
@@ -158,18 +158,18 @@ impl World for Fake {
         self.clock.set(self.clock.get() + POLL);
     }
 
-    fn toplevels(&self) -> ControlRead<Vec<Toplevel>> {
+    fn toplevels(&self) -> X11Read<Vec<Toplevel>> {
         self.note("toplevels");
         if let Some(state) = self.state_after_toplevels {
             self.state.set(state);
         }
         let mut read = self.windows.clone();
-        if let (ControlRead::Ready(windows), Some(after)) = (&mut read, self.dialog_after)
+        if let (X11Read::Ready(windows), Some(after)) = (&mut read, self.dialog_after)
             && self.clock.get() >= after
         {
             windows.push(dialog(99));
         }
-        if let (ControlRead::Ready(windows), Some(after)) = (&mut read, self.second_dialog_after)
+        if let (X11Read::Ready(windows), Some(after)) = (&mut read, self.second_dialog_after)
             && self.clock.get() >= after
         {
             windows.push(dialog(98));
@@ -177,7 +177,7 @@ impl World for Fake {
         read
     }
 
-    fn toplevels_late(&self) -> ControlRead<Vec<Toplevel>> {
+    fn toplevels_late(&self) -> X11Read<Vec<Toplevel>> {
         self.note("late");
         self.late.clone()
     }

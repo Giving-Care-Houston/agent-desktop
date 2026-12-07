@@ -1,6 +1,6 @@
-use crate::system::x11::stacking::overlays::Overlays;
-use crate::system::x11::stacking::root_stack_evidence::RootStackEvidence;
-use crate::system::x11::stacking::stack_selection::StackSelection;
+use crate::system::x11::stacking::types::Overlays;
+use crate::system::x11::stacking::types::RootStackEvidence;
+use crate::system::x11::stacking::types::StackSelection;
 use x11rb::protocol::xproto::{ConnectionExt, MapState, Window};
 use x11rb::rust_connection::RustConnection;
 

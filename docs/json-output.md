@@ -75,6 +75,10 @@ A `sandbox create` that times out, or whose provider ends without a readable rep
 
 `sandbox exec` passes the guest command's stdout and exit status through unchanged instead of adding an envelope; the guest's stderr is not passed through and the guest receives no stdin, so a guest command that reads `--stdin` gets empty input. A provider failure returns a host error envelope instead. agent-desktop reads at most 8 MiB from each of the guest's output streams; a command that prints more fails with `ACTION_FAILED`, so write large output to a file in the guest. A guest command that runs longer than 300 seconds fails with `TIMEOUT`. The host's session and agent id never reach the guest: the flags are refused before `sandbox exec`, and `AGENT_DESKTOP_SESSION` and `AGENT_DESKTOP_AGENT_ID` are not passed on. Give the guest command its own `--session` after `--`.
 
+## Window bounds
+
+`list-windows` `bounds`, the rectangle `move-window` and `resize-window` read back, and the window rectangle used to place nodes all name one rectangle: the area the application draws. On Linux that is the window's X client rectangle in screen pixels, less any client-side shadow the toolkit publishes in `_GTK_FRAME_EXTENTS`. It never includes the window manager's title bar or border, and it is in device pixels, not the toolkit's logical units. A window with no single X client falls back to the toolkit's own extents, less the shadow that every candidate client agrees on. A native Wayland window has no `bounds`.
+
 ## Disposition values
 
 Every error carries `disposition`, and commands that act on a target may also
@@ -269,7 +273,7 @@ After the core resolver chooses the element, the platform adapter lands it, and 
 | `AMBIGUOUS_TARGET` | Ref recovery matched multiple plausible targets |
 | `SNAPSHOT_NOT_FOUND` | Snapshot ID is missing or expired |
 | `SANDBOX_NOT_FOUND` | No sandbox has that name; run `agent-desktop sandbox list` to see the sandboxes that exist |
-| `POLICY_DENIED` | The interaction policy does not permit an effect of the operation; nothing was sent. `details.effect` names it when one effect decided: `focus_steal`, `cursor_move` or `clipboard_write`. A refusal of an effect on the user's foreground also carries `details.check: "foreground"` and `details.foreground_effect: true`. Before dispatch, `details.mechanisms` is the action name and `details.kind` is the reason: `shows_menu`, `opens_dialog`, `opens_popup`, `popover_command` (macOS: a button inside a popover, whose command can start a service that takes the front) or `focus`. When a delivery route is held back, `details.mechanisms` names the withheld route labels. A ref action whose remaining routes all deliver nothing, while one was held back, is `POLICY_DENIED`, not `ACTION_FAILED`, on every platform. Rerun with `--headed` to permit them. A key combo the platform blocks for safety is also `POLICY_DENIED`: headed mode does not lift the block, and `--force` overrides it only when the user authorized the combo's effect |
+| `POLICY_DENIED` | The interaction policy does not permit an effect of the operation; nothing was sent. `details.effect` names it when one effect decided: `focus_steal`, `cursor_move` or `clipboard_write`. A refusal of an effect on the user's foreground also carries `details.check: "foreground"` and `details.foreground_effect: true`. Before dispatch, `details.mechanisms` is the action name and `details.kind` is the reason: `shows_menu`, `opens_dialog`, `opens_popup`, `popover_command` (macOS: a button inside a popover, whose command can start a service that takes the front), `pointer_required` (Linux: a dropdown choice that only pointer input commits, such as a Qt combo option) or `focus`. When a delivery route is held back, `details.mechanisms` names the withheld route labels. A ref action whose remaining routes all deliver nothing, while one was held back, is `POLICY_DENIED`, not `ACTION_FAILED`, on every platform. Rerun with `--headed` to permit them. A key combo the platform blocks for safety is also `POLICY_DENIED`: headed mode does not lift the block, and `--force` overrides it only when the user authorized the combo's effect |
 | `ACTION_FAILED` | Action rejected, or its observed result contradicted the request |
 | `ACTION_NOT_SUPPORTED` | The target does not expose the requested action |
 | `APP_UNRESPONSIVE` | The matching application stopped responding |
@@ -292,6 +296,10 @@ After the core resolver chooses the element, the platform adapter lands it, and 
 | `traversal_limit` | A fixed traversal limit (node, edge, child, text or depth) was hit. More time does not help. | `false` |
 
 When `details.retryable` is `false`, narrow the query with `--role` or `--name`, or run `snapshot`, which returns the readable part of the tree with `complete: false`. When `details.cause` is `unreadable_elements` on selected-match hydration without a traversal limit, run the command again. An exhausted operation deadline takes precedence over read failures, which take precedence over traversal limits. An incomplete result with no recorded cause is `unreadable_elements`. `details.query_stats` and the kind's additional fields carry the evidence. The disposition is `not_delivered`. A selector wait that expires preserves the locator's `kind` and `cause` in `details.last_error` under its `wait_timeout` error.
+
+### Linux display mapping refusal
+
+On Linux, a pointer aimed at a window whose scale or place on the display is not proven returns `ACTION_NOT_SUPPORTED` with `details.reason` `display_mapping`, `details.physical_delivery_started` `false` and disposition `not_delivered`. `details.cause` is one of `ratio_unmatched`, `no_window_origin`, `no_unique_client`, `no_native_evidence`, `origin_disagrees` or `popup_unmeasured`. A screenshot whose image fits no layout uses the same `reason` with `PLATFORM_NOT_SUPPORTED`.
 
 ## Exit codes
 

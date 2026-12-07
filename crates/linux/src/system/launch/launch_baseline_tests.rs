@@ -5,7 +5,7 @@ use crate::system::process::toolkit_id::ToolkitId;
 use crate::system::registry::app_outcome::AppOutcome;
 use crate::system::registry::registry_app::assemble;
 use crate::system::signal::signal_inventory::pass_over;
-use crate::system::x11::X11State;
+use crate::system::x11::X11Read;
 use crate::tree::AtspiElement;
 
 #[test]
@@ -80,7 +80,7 @@ fn an_old_frame_omitted_by_an_incomplete_baseline_cannot_be_a_launch_window() {
             read: RootRead::TimedOut,
         }],
         Vec::new(),
-        &X11State::Unavailable,
+        &X11Read::Unavailable,
     );
     let old = agent_desktop_core::WindowInfo {
         id: "w-old".to_owned(),

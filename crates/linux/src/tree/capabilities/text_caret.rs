@@ -5,7 +5,7 @@
 use agent_desktop_core::{AdapterError, Deadline};
 
 use super::text_selection::BusText;
-use crate::tree::placement::visibility::is_sentinel;
+use crate::tree::placement::extents::is_sentinel;
 use crate::tree::{AtspiElement, Extents};
 
 const CARET_WIDTH: i32 = 2;

@@ -138,6 +138,7 @@ pub(super) fn container_target<'a>(
 ) -> Result<Target<'a>, AdapterError> {
     Ok(Target {
         bus: parent.bus,
+        caps: parent.caps,
         handle,
         element: atspi_element(handle)?,
         deadline: parent.deadline,

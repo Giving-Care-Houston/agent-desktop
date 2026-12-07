@@ -200,7 +200,16 @@ fn a_headless_focus_takes_the_foreground_and_a_policy_that_allows_it_reads_nothi
     let bus = crate::system::SharedBus::default();
     let handle = crate::tree::AtspiElement::new(":1.9", "/item", 9).into_native_handle();
     let deadline = Deadline::standard().unwrap();
-    let of = |request: ActionRequest| foreground_effect(&bus, &handle, &request, deadline).unwrap();
+    let of = |request: ActionRequest| {
+        foreground_effect(
+            &bus,
+            crate::actions::context::test_caps(),
+            &handle,
+            &request,
+            deadline,
+        )
+        .unwrap()
+    };
     assert_eq!(
         of(ActionRequest::headless(Action::SetFocus)),
         Some(DeclaredEffect {

@@ -1,17 +1,15 @@
 use crate::system::capture::capture_env::CaptureEnv;
 use agent_desktop_core::{AdapterError, Deadline, DisplayInfo, ImageBuffer, WindowInfo};
 
-use super::window_xid::XidOutcome;
+use crate::system::window::surface_state::SurfaceState;
+use crate::system::x11::capture::grab::GrabError;
 use crate::system::x11::capture::grab::Raw;
-use crate::system::x11::capture::grab_error::GrabError;
 
-/// The listings a capture re-reads around a grab: the strictly resolved
-/// window, the X11 window it maps to, and the displays.
-pub(crate) trait WindowLookup {
-    fn resolve(&self, window: &WindowInfo, deadline: Deadline) -> Result<WindowInfo, AdapterError>;
-    fn xid(&self, window: &WindowInfo, deadline: Deadline) -> XidOutcome;
-    fn displays(&self, deadline: Deadline) -> Result<Vec<DisplayInfo>, AdapterError>;
-}
+/// Reads the strictly resolved window and what the displays say about it.
+pub(crate) type ReadWindow<'a> =
+    dyn Fn(&WindowInfo, Deadline) -> Result<(WindowInfo, SurfaceState), AdapterError> + 'a;
+
+pub(crate) type ReadDisplays<'a> = dyn Fn(Deadline) -> Result<Vec<DisplayInfo>, AdapterError> + 'a;
 
 pub(crate) type Decode = fn(&Raw) -> Result<Vec<u8>, AdapterError>;
 pub(crate) type Encode = fn(&[u8], u32, u32, f64) -> Result<ImageBuffer, AdapterError>;

@@ -68,17 +68,24 @@ pub(crate) trait PhysicalWorld {
 }
 
 pub(crate) fn validate_pointer_receiver(
-    caps: &SessionCapabilities,
+    caps: &Arc<SessionCapabilities>,
     bus: &SharedBus,
     element: &AtspiElement,
     point: &Point,
     deadline: Deadline,
 ) -> Result<(), AdapterError> {
-    let placed = crate::tree::live_read::live_offscreen::placement(bus, element, deadline);
+    let _scope = crate::system::window::surface_share::SurfaceScope::open();
+    let placed =
+        crate::tree::live_read::live_offscreen::pointer_placement(bus, caps, element, deadline);
     crate::input::physical::physical_aim::validate(
         point,
         &placed,
         element.scroll_container().is_some(),
+    )?;
+    let aimed = crate::system::window::surface_share::aimed_epoch();
+    crate::input::physical::physical_aim::require_aimed_epoch(
+        aimed.as_ref(),
+        placed.transform.as_ref(),
     )?;
     let on_x11 = matches!(
         input_route(caps, Intent::Pointer, deadline),
@@ -88,7 +95,19 @@ pub(crate) fn validate_pointer_receiver(
         if on_x11 && element.frame().is_none() && crate::system::shell::is_shell_element(element) {
             crate::system::shell::hit::hit_test(bus, element, point.clone(), deadline)?
         } else {
-            crate::tree::hit_test::pointer_hit_test(bus, element, point.clone(), deadline)?
+            let aimed = aimed.or_else(|| {
+                placed
+                    .transform
+                    .and_then(|t| t.calibration().map(|c| c.epoch()))
+            });
+            crate::tree::hit_test::pointer_hit_test_in(
+                bus,
+                caps,
+                element,
+                point.clone(),
+                aimed,
+                deadline,
+            )?
         };
     match verdict {
         HitTestResult::ReachesTarget => Ok(()),
@@ -177,7 +196,7 @@ impl PhysicalWorld for LiveWorld<'_> {
         deadline: Deadline,
     ) -> Result<Option<Rect>, AdapterError> {
         let handle = element.clone().into_native_handle();
-        crate::tree::get_element_bounds(self.bus, &handle, deadline)
+        crate::tree::get_element_bounds(self.bus, &self.caps, &handle, deadline)
     }
 
     fn validate_pointer(

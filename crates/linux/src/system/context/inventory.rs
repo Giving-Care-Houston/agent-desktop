@@ -1,3 +1,4 @@
+use crate::system::display::session_capabilities::SessionCapabilities;
 use std::collections::HashSet;
 
 use agent_desktop_core::{AdapterError, AppInventory, AppInventoryQuery, Deadline};
@@ -39,7 +40,13 @@ pub(crate) fn query(
     let (windows, outcomes) = if matches!(query, AppInventoryQuery::Exact { .. }) {
         (Vec::new(), Vec::new())
     } else {
-        read_selected(bus, &registry, |_| true, deadline)?
+        read_selected(
+            bus,
+            &SessionCapabilities::current(),
+            &registry,
+            |_| true,
+            deadline,
+        )?
     };
     let windowed = windows.into_iter().map(|window| window.app).collect();
     finish(registry, query, &windowed, &outcomes)

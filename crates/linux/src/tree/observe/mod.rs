@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use agent_desktop_core::{
@@ -5,6 +6,7 @@ use agent_desktop_core::{
     ObservedTree, SnapshotSurface,
 };
 
+use self::refuse_stopped::refuse_stopped;
 use super::element::ancestry;
 use super::menu::observe_menu::observe_menu;
 use super::observe::projection::project_with;
@@ -17,19 +19,8 @@ use super::surfaces::nested_dialog::{
 };
 use super::walk::walker::walk_tree_for;
 use super::{AtspiElement, ObservedRead, Walk, WalkLimits, atspi_element};
-use crate::system::{SharedBus, bus::window_id, process::proc_stat, shell};
-
-/// A window of a stopped process cannot be read, so observing it is
-/// `APP_UNRESPONSIVE` at once instead of a walk that waits out its budget.
-fn refuse_stopped(
-    window: &agent_desktop_core::WindowInfo,
-    is_stopped: impl Fn(u32) -> bool,
-) -> Result<(), AdapterError> {
-    if is_stopped(window.pid.get()) {
-        return Err(AdapterError::app_unresponsive(&window.app));
-    }
-    Ok(())
-}
+use crate::system::display::session_capabilities::SessionCapabilities;
+use crate::system::{SharedBus, bus::window_id, process::proc_stat, shell, x11::MonitorReader};
 
 fn root_element(root: &ObservationRoot<'_>) -> Result<AtspiElement, AdapterError> {
     match root {
@@ -300,16 +291,17 @@ fn observe_decorated(
 /// budget cut short is a success that reports `structurally_complete` false.
 pub(crate) fn observe_tree(
     bus: &SharedBus,
+    caps: &Arc<SessionCapabilities>,
     root: ObservationRoot<'_>,
     request: &ObservationRequest,
 ) -> Result<ObservedTree, AdapterError> {
     bus.observing(|| {
         if let ObservationRoot::Window(window) = &root {
             if request.surface == SnapshotSurface::Menu {
-                return observe_menu(bus, window, request);
+                return observe_menu(bus, caps, window, request);
             }
             if shell::kinds::kind_of(request.surface).is_some() {
-                return shell::observe_shell(bus, window, request);
+                return shell::observe_shell(bus, caps, window, request);
             }
         }
         if let ObservationRoot::Element { handle, .. } = &root {
@@ -318,10 +310,10 @@ pub(crate) fn observe_tree(
                 let context =
                     super::menu::menu_context::for_element(bus, element, request.deadline)?
                         .ok_or_else(super::menu::menu_resolve::menu_closed)?;
-                return observe_tree_with(bus, root, request, Some(&context));
+                return observe_tree_with(bus, caps, root, request, Some(&context));
             }
         }
-        observe_tree_with(bus, root, request, None)
+        observe_tree_with(bus, caps, root, request, None)
     })
 }
 
@@ -329,6 +321,7 @@ pub(crate) fn observe_tree(
 /// retained-object stamp of an open menu when `menu` is given.
 fn observe_tree_with(
     bus: &SharedBus,
+    caps: &Arc<SessionCapabilities>,
     root: ObservationRoot<'_>,
     request: &ObservationRequest,
     menu: Option<&super::menu::menu_context::MenuContext>,
@@ -338,15 +331,14 @@ fn observe_tree_with(
         walk_tree_for(&bus.get(deadline)?, element, limits, deadline, purpose)
     };
     let mut pause = std::thread::sleep;
-    use crate::system::x11::{self, MonitorReader, MonitorSource};
-    let displays = x11::start(|| MonitorReader.read());
+    let displays = MonitorReader::new(caps).start_read();
     observe_decorated(
         root,
         request,
         SettleHost {
             walker: &mut walker,
             guid: guid.as_str(),
-            place: &mut |walk| place_nodes(bus, walk, request.deadline),
+            place: &mut |walk| place_nodes(bus, caps, walk, request.deadline),
             is_web_process: &|element| {
                 let connection = bus.get(request.deadline)?;
                 crate::system::within(request.deadline, async {
@@ -377,6 +369,7 @@ pub(super) mod observed_read;
 pub(crate) mod projection;
 pub(super) mod readiness;
 pub(super) mod readiness_step;
+mod refuse_stopped;
 #[cfg(test)]
 #[path = "observe_tests.rs"]
 mod tests;

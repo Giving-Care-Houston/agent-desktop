@@ -151,7 +151,13 @@ fn a_row_gone_stale_after_a_delivered_scroll_lets_the_caller_resolve_the_ref_aga
             Err(AdapterError::stale_ref_because("the row was recycled")
                 .with_disposition(DeliverySemantics::uncertain()))
         };
-    let recovered = recover(&bus, &entry, &handle, &lease, stale)
-        .expect("a stale row after a delivered scroll is left for re-resolution");
+    let recovered = recover(
+        (&bus, crate::actions::context::test_caps()),
+        &entry,
+        &handle,
+        &lease,
+        stale,
+    )
+    .expect("a stale row after a delivered scroll is left for re-resolution");
     assert!(recovered.is_none());
 }

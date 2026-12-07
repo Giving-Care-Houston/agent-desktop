@@ -2,9 +2,10 @@ use agent_desktop_core::{DeliverySemantics, ErrorCode};
 
 use super::*;
 use crate::system::capture::window::fakes::*;
-use crate::system::capture::window_xid::XidOutcome;
-use crate::system::x11::capture::grab_error::GrabError;
-use crate::system::x11::stacking::stacking_read::StackingRead;
+use crate::system::window::native_correlation::NativeCorrelation;
+use crate::system::x11::X11Read;
+use crate::system::x11::capture::grab::GrabError;
+use crate::tree::test_support::helpers::rect;
 
 fn x11() -> Route {
     Route::X11(":0".to_owned())
@@ -42,25 +43,36 @@ fn rows() -> Vec<(&'static str, Tweak, ScreenshotTarget)> {
     vec![
         (
             "ambiguous",
-            |rig| rig.lookup.xids.set(vec![XidOutcome::Several(vec![1, 2])]),
+            |rig| {
+                rig.lookup
+                    .correlations
+                    .set(vec![X11Read::Ready(NativeCorrelation::Ambiguous(vec![
+                        1, 2,
+                    ]))])
+            },
             window(),
         ),
         (
             "no client",
-            |rig| rig.lookup.xids.set(vec![XidOutcome::NoClient]),
+            |rig| {
+                rig.lookup
+                    .correlations
+                    .set(vec![X11Read::Ready(NativeCorrelation::Incomplete)])
+            },
             window(),
         ),
         (
             "no manager",
-            |rig| rig.lookup.xids.set(vec![XidOutcome::NoManager]),
+            |rig| rig.lookup.correlations.set(vec![X11Read::NoManager]),
             window(),
         ),
         (
             "stale xid",
             |rig| {
-                rig.lookup
-                    .xids
-                    .set(vec![XidOutcome::One(CLIENT), XidOutcome::One(9)])
+                rig.lookup.correlations.set(vec![
+                    X11Read::Ready(NativeCorrelation::UniqueBijection(CLIENT)),
+                    X11Read::Ready(NativeCorrelation::UniqueBijection(9)),
+                ])
             },
             window(),
         ),
@@ -74,8 +86,8 @@ fn rows() -> Vec<(&'static str, Tweak, ScreenshotTarget)> {
             |rig| {
                 rig.stacking.reads.set(vec![snapshot(
                     vec![
-                        stacked(CLIENT, extents(101, 138, 1000, 700)),
-                        stacked(11, extents(500, 400, 100, 100)),
+                        stacked(CLIENT, rect(101, 138, 1000, 700)),
+                        stacked(11, rect(500, 400, 100, 100)),
                     ],
                     Vec::new(),
                 )]);
@@ -108,7 +120,7 @@ fn rows() -> Vec<(&'static str, Tweak, ScreenshotTarget)> {
         ),
         (
             "unknown stacking",
-            |rig| rig.stacking.reads.set(vec![StackingRead::NotX11]),
+            |rig| rig.stacking.reads.set(vec![X11Read::NotX11]),
             window(),
         ),
         ("display out of range", |_| {}, ScreenshotTarget::Screen(4)),

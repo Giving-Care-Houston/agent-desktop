@@ -2,10 +2,11 @@ use agent_desktop_core::Deadline;
 
 use super::hit::display_extents;
 use super::light::extents_of;
-use crate::system::x11::window::window_x11_state::WindowX11State;
+use crate::system::x11::protocol::WindowX11State;
 use crate::system::{SharedBus, within};
 use crate::tree::placement::Placement;
-use crate::tree::placement::display_bounds::off_every_display;
+use crate::tree::placement::extents::off_every_display;
+use crate::tree::placement::transform::Transform;
 use crate::tree::{AtspiElement, Extents};
 
 fn union(displays: &[Extents]) -> Option<Extents> {
@@ -46,8 +47,8 @@ pub(crate) fn project(extents: Option<Extents>, displays: Option<&[Extents]>) ->
             hidden: cannot_show,
             client_origin: (0, 0),
             shadow: (0, 0, 0, 0),
-            scale: 1,
         }),
+        transform: Some(Transform::shell_identity()),
         ..Placement::default()
     }
 }

@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use agent_desktop_core::{
     AdapterError, Deadline, LocatorEvidence, NativeHandle, RefEntry, SnapshotSurface,
 };
@@ -6,10 +8,12 @@ use zbus::Connection;
 
 use super::menu_context::MenuContext;
 use super::observe_menu::rooted;
+use crate::system::display::session_capabilities::SessionCapabilities;
 use crate::system::menu::menu_surface::popups_at;
 use crate::system::{SharedBus, owner_process_id, process::process_facts, within};
 use crate::tree::AtspiElement;
-use crate::tree::live_read::{NodeReader, with_reader};
+use crate::tree::live_read::BusReader;
+use crate::tree::live_read::reader_scope::with_reader;
 use crate::tree::observe::node_evidence::read_evidence;
 use crate::tree::placement::popup_position::{PopupPosition, popup_position_via};
 use crate::tree::properties::liveness::Liveness;
@@ -184,6 +188,7 @@ pub(crate) fn resolve_menu(
 /// proof runs before an action reaches the item, never during resolution.
 pub(crate) fn require_mapped_popup(
     bus: &SharedBus,
+    caps: &Arc<SessionCapabilities>,
     handle: &NativeHandle,
     deadline: Deadline,
 ) -> Result<(), AdapterError> {
@@ -194,7 +199,7 @@ pub(crate) fn require_mapped_popup(
         return Ok(());
     }
     with_reader(
-        bus,
+        (bus, Some(caps)),
         handle,
         deadline,
         ReadPurpose::Bounds,
@@ -202,8 +207,8 @@ pub(crate) fn require_mapped_popup(
     )
 }
 
-pub(crate) fn require_mapped_via<R: NodeReader>(
-    reader: &mut R,
+pub(crate) fn require_mapped_via(
+    reader: &mut BusReader<'_>,
     handle: &NativeHandle,
     deadline: Deadline,
 ) -> Result<(), AdapterError> {

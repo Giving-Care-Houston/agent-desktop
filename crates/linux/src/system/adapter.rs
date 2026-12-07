@@ -1,3 +1,4 @@
+use crate::system::display::session_capabilities::SessionCapabilities;
 use agent_desktop_core::system::launch_options::LaunchOptions;
 use agent_desktop_core::system::launch_result::LaunchResult;
 use agent_desktop_core::system::process_state::ProcessState;
@@ -68,7 +69,7 @@ impl SystemOps for LinuxAdapter {
     }
 
     fn focused_window(&self, deadline: Deadline) -> Result<Option<WindowInfo>, AdapterError> {
-        crate::system::focused_window(self.bus(), deadline)
+        crate::system::focused_window(self.bus(), &SessionCapabilities::current(), deadline)
     }
 
     fn resolve_window_strict(
@@ -76,7 +77,12 @@ impl SystemOps for LinuxAdapter {
         win: &WindowInfo,
         deadline: Deadline,
     ) -> Result<WindowInfo, AdapterError> {
-        crate::system::resolve_window_strict(self.bus(), win, deadline)
+        crate::system::resolve_window_strict(
+            self.bus(),
+            &SessionCapabilities::current(),
+            win,
+            deadline,
+        )
     }
 
     fn resolve_ref_focus_window(
@@ -215,7 +221,13 @@ impl SystemOps for LinuxAdapter {
         policy: InteractionPolicy,
         lease: &InteractionLease,
     ) -> Result<Option<ActionResult>, AdapterError> {
-        escape_popup::close_transient_surface(self.bus(), process, window, policy, lease)
+        escape_popup::close_transient_surface(
+            (self.bus(), &SessionCapabilities::current()),
+            process,
+            window,
+            policy,
+            lease,
+        )
     }
 
     fn is_blocked_combo(&self, combo: &KeyCombo) -> bool {

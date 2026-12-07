@@ -3,7 +3,8 @@ use zbus::Connection;
 
 use crate::actions::write::mutation::Corroboration;
 use crate::system::{ACCESSIBLE_INTERFACE, SharedBus, within};
-use crate::tree::live_read::{read_live, with_reader};
+use crate::tree::live_read::read_live;
+use crate::tree::live_read::reader_scope::with_reader;
 use crate::tree::observe::node_evidence::NodeEvidence;
 use crate::tree::observe::observation::Observation;
 use crate::tree::properties::absence::failure;
@@ -149,7 +150,7 @@ pub(crate) fn read_node_view(
     deadline: Deadline,
 ) -> Result<NodeView, AdapterError> {
     with_reader(
-        bus,
+        (bus, None),
         handle,
         deadline,
         ReadPurpose::Element,

@@ -3,8 +3,8 @@ use agent_desktop_core::{AdapterError, ErrorCode};
 use super::refusal;
 use super::world::World;
 use crate::system::menu::nested_dialogs::NestedDialogs;
-use crate::system::x11::control::ControlRead;
-use crate::system::x11::window::toplevel::Toplevel;
+use crate::system::x11::X11Read;
+use crate::system::x11::protocol::Toplevel;
 
 /// One read of what a process shows that a close request must not answer: its
 /// top-level windows, and the titles of the dialogs drawn inside them, which no
@@ -30,7 +30,7 @@ impl Standing {
 
     pub(super) fn read(world: &impl World) -> Option<Self> {
         match world.toplevels() {
-            ControlRead::Ready(windows) => Self::of(world, windows).ok(),
+            X11Read::Ready(windows) => Self::of(world, windows).ok(),
             _ => None,
         }
     }

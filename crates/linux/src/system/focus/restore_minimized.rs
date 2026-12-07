@@ -1,12 +1,15 @@
 use agent_desktop_core::{AdapterError, Deadline, DeliverySemantics, ErrorCode};
 use serde_json::json;
 
+use crate::system::display::session_capabilities::SessionCapabilities;
+
 use super::focus_cause::Cause;
 use crate::system::window::window_op::window_op_verdict::{POLL, SETTLE_BUDGET};
-use crate::system::x11::control::control_error::ControlError;
+use crate::system::x11::X11Read;
+use crate::system::x11::control::ControlError;
 use crate::system::x11::control::control_send::activate_window;
+use crate::system::x11::control::manager_name;
 use crate::system::x11::control::window_facts::{WindowFacts, read_facts};
-use crate::system::x11::control::{ControlRead, manager_name};
 
 const UNNAMED_MANAGER: &str = "the window manager";
 
@@ -21,23 +24,26 @@ pub(crate) enum Lifted {
 /// desktop.
 trait LiftWorld {
     fn activate(&self, client: u32, deadline: Deadline) -> Result<(), ControlError>;
-    fn facts(&self, client: u32, deadline: Deadline) -> ControlRead<WindowFacts>;
+    fn facts(&self, client: u32, deadline: Deadline) -> X11Read<WindowFacts>;
     fn manager(&self, deadline: Deadline) -> Option<String>;
 }
 
-struct Live<'a>(&'a agent_desktop_core::ProcessIdentity);
+struct Live<'a>(
+    &'a agent_desktop_core::ProcessIdentity,
+    &'a SessionCapabilities,
+);
 
 impl LiftWorld for Live<'_> {
     fn activate(&self, client: u32, deadline: Deadline) -> Result<(), ControlError> {
-        activate_window(client, self.0, deadline, false)
+        activate_window(self.1, client, self.0, deadline, false)
     }
 
-    fn facts(&self, client: u32, deadline: Deadline) -> ControlRead<WindowFacts> {
-        read_facts(client, self.0, deadline)
+    fn facts(&self, client: u32, deadline: Deadline) -> X11Read<WindowFacts> {
+        read_facts(self.1, client, self.0, deadline)
     }
 
     fn manager(&self, deadline: Deadline) -> Option<String> {
-        manager_name(deadline)
+        manager_name(self.1, deadline)
     }
 }
 
@@ -117,7 +123,7 @@ fn lift_via(
     let settle = deadline.capped(SETTLE_BUDGET);
     let mut read_once = false;
     loop {
-        if let ControlRead::Ready(facts) = world.facts(client, deadline) {
+        if let X11Read::Ready(facts) = world.facts(client, deadline) {
             read_once = true;
             if !facts.hidden {
                 return Ok(Lifted::Cleared);
@@ -141,11 +147,12 @@ fn lift_via(
 /// hidden flag cleared inside the settle budget. The request is
 /// judged by the flag, never by having been sent.
 pub(crate) fn lift(
+    caps: &SessionCapabilities,
     client: u32,
     owner: &agent_desktop_core::ProcessIdentity,
     deadline: Deadline,
 ) -> Result<Lifted, AdapterError> {
-    lift_via(&Live(owner), client, deadline)
+    lift_via(&Live(owner, caps), client, deadline)
 }
 
 #[cfg(test)]

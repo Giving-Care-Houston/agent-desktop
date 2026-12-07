@@ -86,6 +86,7 @@ Request `--cdp` only for the step that needs it. `close-app` ends the exposure. 
   batch so the baseline is captured before the action; a later event wait can miss an
   already-completed transition. A surface a click opens late is a state: `wait --surface <kind> --app <app>`.
   A timed-out event `wait` that took a baseline has no recovery hint (`details.retryable: false`): the event may predate its baseline, so a retry repeats the miss; check state with `wait --window`, `wait --surface` or `list-windows`, or put the action in the batch. `wait <ms>` needs no permission; `wait` options of another mode return `INVALID_ARGS`.
+- When the target app exits or never registers during a `wait`, the wait ends with `TIMEOUT` and `details.last_error.code: APP_NOT_FOUND`; check that field before you retry.
 - Several windows or copies of one app make `wait --text|--surface|--menu`, `list-surfaces` and `close-app` return `AMBIGUOUS_TARGET`; repeat with `--window-id <id>` from `list-windows`. `get` and `is` take `--timeout-ms`.
 - Targeting: use `find` when the role or name is known; explore a large window with
   a skeleton snapshot and a `--root` drill.
@@ -94,6 +95,9 @@ Request `--cdp` only for the step that needs it. `close-app` ends the exposure. 
 - Window and scroll control: `focus-window` returns `POLICY_DENIED` headless on every platform, before anything is sent; `minimize`, `maximize`, `restore`, `resize-window`, `move-window`, `scroll` and `scroll-to` follow the platform skill's headless refusals. Use `--headed focus-window` only when the user asks for a visible focus change.
 - Parallel tasks: create a session per task with `session start` (the `session` command) and pass `--session`
   or `AGENT_DESKTOP_SESSION` to every command. Each agent uses refs from its own snapshots.
+  Agents that share one session share its snapshot store, which keeps at most the newest 128
+  snapshots, so one agent that snapshots in a loop evicts the refs of the others
+  (`SNAPSHOT_NOT_FOUND`). Give every agent its own session.
 - Concurrency: read-only observations of independent targets can run in parallel;
   actions take turns under the interaction lease. The caller must serialize multi-step
   edits to the same window because the lease does not make a workflow atomic.

@@ -73,7 +73,7 @@ pub(super) fn classify(
         if hosts.iter().any(|(other, _)| other.info.id == host.info.id)
             || native.iter().any(|other| {
                 helper_ids.contains(&other.id)
-                    && super::native_group::same_geometry(&host.frame, other)
+                    && super::frame_match::same_geometry(&host.frame, other)
             })
         {
             return None;
@@ -88,14 +88,14 @@ pub(super) fn classify(
             .iter()
             .filter(|client| {
                 helper_ids.contains(&client.id)
-                    && super::native_group::same_geometry(&peer.frame, client)
+                    && super::frame_match::same_geometry(&peer.frame, client)
             })
             .collect();
         if !helpers.is_empty() {
             if helpers.len() != 1
                 || peers
                     .iter()
-                    .filter(|other| super::native_group::same_geometry(&other.frame, helpers[0]))
+                    .filter(|other| super::frame_match::same_geometry(&other.frame, helpers[0]))
                     .count()
                     != 1
             {

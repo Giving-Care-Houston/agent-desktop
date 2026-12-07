@@ -21,6 +21,8 @@ use crate::system::display::session_capabilities::{DesktopTransport, SessionCapa
 use crate::system::display::session_route::{Intent, input_route_with};
 use crate::system::display::session_services::Facts;
 use crate::tree::AtspiElement;
+use crate::tree::live_read::pointer_refusal::display_mapping;
+use crate::tree::placement::transform::Uncalibrated;
 use crate::tree::resolve::resolve_errors::no_candidate;
 
 const GOLDEN: &str = include_str!("../../../tests/fixtures/linux-contract-details.json");
@@ -49,6 +51,10 @@ fn current() -> Vec<(&'static str, AdapterError)> {
         ("wayland_session", pointer_refusal("A click")),
         ("window_active", window_inactive(Some(false))),
         ("display_mapping", wayland_crop::unproven()),
+        (
+            "pointer_display_mapping",
+            display_mapping(Uncalibrated::RatioUnmatched),
+        ),
         ("monitor_transform", unknown_transform(9)),
         (
             "physical_delivery_started",

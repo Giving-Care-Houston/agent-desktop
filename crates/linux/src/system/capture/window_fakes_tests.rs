@@ -10,18 +10,18 @@ use agent_desktop_core::{
 pub(crate) use super::world::{FakeLookup, FakeStacking, Seq};
 use super::*;
 use crate::system::capture::pixels::VisualFormat;
-use crate::system::capture::window_xid::XidOutcome;
-use crate::system::x11::X11State;
-use crate::system::x11::capture::drawable_info::DrawableInfo;
+use crate::system::window::native_correlation::NativeCorrelation;
+use crate::system::x11::X11Read;
+use crate::system::x11::capture::grab::DrawableInfo;
+use crate::system::x11::capture::grab::GrabError;
 use crate::system::x11::capture::grab::{Grabber, Raw};
-use crate::system::x11::capture::grab_error::GrabError;
-use crate::system::x11::stacking::stacked_window::StackedWindow;
-use crate::system::x11::stacking::stacking_read::StackingRead;
-use crate::system::x11::stacking::stacking_snapshot::StackingSnapshot;
-use crate::system::x11::window::desktop_placement::DesktopPlacement;
-use crate::system::x11::window::window_flags::WindowFlags;
-use crate::system::x11::window::window_kind::WindowKind;
+use crate::system::x11::protocol::DesktopPlacement;
+use crate::system::x11::protocol::WindowFlags;
+use crate::system::x11::protocol::WindowKind;
+use crate::system::x11::stacking::types::StackedWindow;
+use crate::system::x11::stacking::types::StackingSnapshot;
 use crate::system::x11::{FrameExtents, MonitorFault};
+use crate::tree::test_support::helpers::rect;
 
 pub(crate) const CLIENT: u32 = 10;
 pub(crate) const FRAME: u32 = 20;
@@ -31,15 +31,6 @@ pub(crate) struct Drawn {
     pub(crate) rect: Extents,
     pub(crate) parent: Option<u32>,
     pub(crate) state: u8,
-}
-
-pub(crate) fn extents(x: i32, y: i32, width: i32, height: i32) -> Extents {
-    Extents {
-        x,
-        y,
-        width,
-        height,
-    }
 }
 
 pub(crate) type GrabLog = (u32, (i16, i16, u16, u16));
@@ -265,21 +256,22 @@ pub(crate) fn stacked(id: u32, client: Extents) -> StackedWindow {
     }
 }
 
-pub(crate) fn snapshot(stack: Vec<StackedWindow>, above: Vec<Extents>) -> StackingRead {
-    StackingRead::Ready(StackingSnapshot {
+pub(crate) fn snapshot(
+    stack: Vec<StackedWindow>,
+    above: Vec<Extents>,
+) -> X11Read<StackingSnapshot> {
+    X11Read::Ready(StackingSnapshot {
         current_desktop: Some(0),
         stack,
         override_redirect_above: above,
         override_redirect_receiving: Vec::new(),
         override_redirect_names: Vec::new(),
+        layers: Vec::new(),
     })
 }
 
-pub(crate) fn clear_read() -> StackingRead {
-    snapshot(
-        vec![stacked(CLIENT, extents(101, 138, 1000, 700))],
-        Vec::new(),
-    )
+pub(crate) fn clear_read() -> X11Read<StackingSnapshot> {
+    snapshot(vec![stacked(CLIENT, rect(101, 138, 1000, 700))], Vec::new())
 }
 
 impl Rig {
@@ -299,7 +291,7 @@ impl Rig {
         grabber.describe_as(
             CLIENT,
             vec![Drawn {
-                rect: extents(1, 38, 1000, 700),
+                rect: rect(1, 38, 1000, 700),
                 parent: Some(FRAME),
                 state: 0,
             }],
@@ -307,7 +299,7 @@ impl Rig {
         grabber.describe_as(
             FRAME,
             vec![Drawn {
-                rect: extents(100, 100, 1002, 739),
+                rect: rect(100, 100, 1002, 739),
                 parent: None,
                 state: 0,
             }],
@@ -317,12 +309,14 @@ impl Rig {
             stacking: FakeStacking {
                 reads: Seq::of(vec![clear_read()]),
                 per_target: Mutex::new(HashMap::new()),
-                clients: Mutex::new(X11State::Unavailable),
+                clients: Mutex::new(X11Read::Unavailable),
                 read_count: AtomicUsize::new(0),
             },
             lookup: FakeLookup {
                 resolved: Seq::of(vec![Some(window_info(frame_bounds()))]),
-                xids: Seq::of(vec![XidOutcome::One(CLIENT)]),
+                correlations: Seq::of(vec![X11Read::Ready(NativeCorrelation::UniqueBijection(
+                    CLIENT,
+                ))]),
                 displays: Seq::of(vec![Some(vec![display_at("A", 0.0, 1920.0, 1.0, true)])]),
                 calls: AtomicUsize::new(0),
             },
@@ -334,7 +328,8 @@ impl Rig {
         CaptureEnv {
             grabber: &self.grabber,
             stacking: &self.stacking,
-            lookup: &self.lookup,
+            read_window: Box::new(|window, deadline| self.lookup.read_window(window, deadline)),
+            read_displays: Box::new(|deadline| self.lookup.read_displays(deadline)),
             decode,
             encode,
             stopped: self.stopped,

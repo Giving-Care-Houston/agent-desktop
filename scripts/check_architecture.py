@@ -110,8 +110,9 @@ SESSION_ENV_ALLOWLIST = {
 SESSION_BRANCH_ALLOWLIST = {
     "crates/linux/src/system/display/session_capabilities.rs",
     "crates/linux/src/system/display/session_route.rs",
-    "crates/linux/src/system/x11/control/mod.rs",
-    "crates/linux/src/system/x11/stacking/stacking_read.rs",
+    "crates/linux/src/system/x11/reader.rs",
+    # KTD6: SurfaceState carries the transport of a surface, X11 native or Wayland
+    "crates/linux/src/system/window/surface_state.rs",
 }
 SESSION_BRANCH_FNS = ("is_wayland", "on_wayland", "is_x11", "on_x11")
 X11_VARIANT = re.compile(r"X11(?:Native)?")
@@ -137,6 +138,8 @@ RESOLVE_IMPORT = re.compile(
 # #[cfg(test)] items do not count. Keys are `<file>::<Trait>`. The list only shrinks and every entry must still match.
 SINGLE_IMPL_TRAIT_ALLOWLIST = {
     "crates/linux/src/actions/scroll/scroll_observe.rs::Waiter",
+    "crates/linux/src/actions/scroll/scroll_into_view.rs::ScrollPort",
+    "crates/linux/src/actions/scroll/scroll_wrap.rs::ScrollPort",
     "crates/linux/src/actions/select/select_index.rs::IndexLookup",
     "crates/linux/src/actions/select/select_pointer.rs::Pointer",
     "crates/linux/src/actions/select/select_pointer_combo.rs::Choices",
@@ -157,7 +160,6 @@ SINGLE_IMPL_TRAIT_ALLOWLIST = {
     "crates/linux/src/notifications/world.rs::ShellWorld",
     "crates/linux/src/system/capture/wayland_portal_call.rs::Pending",
     "crates/linux/src/system/capture/wayland_portal_call.rs::PortalWire",
-    "crates/linux/src/system/capture/window_context.rs::WindowLookup",
     "crates/linux/src/system/close/world.rs::World",
     "crates/linux/src/system/focus/escape_popup_world.rs::PopupWorld",
     "crates/linux/src/system/focus/focus_window.rs::FocusWorld",
@@ -172,15 +174,11 @@ SINGLE_IMPL_TRAIT_ALLOWLIST = {
     "crates/linux/src/system/signal/mod.rs::Kernel",
     "crates/linux/src/system/signal/signal_capture.rs::CaptureWorld",
     "crates/linux/src/system/tray/activate.rs::ItemWire",
-    "crates/linux/src/system/window/window_op/mod.rs::OpWorld",
     "crates/linux/src/system/x11/capture/grab.rs::Grabber",
-    "crates/linux/src/system/x11/monitor/monitor_source.rs::MonitorSource",
-    "crates/linux/src/system/x11/source.rs::X11Source",
-    "crates/linux/src/system/x11/stacking/stacking_source.rs::StackingSource",
+    "crates/linux/src/system/x11/stacking/types.rs::StackingSource",
     "crates/linux/src/tree/capabilities/text_selection.rs::TextSource",
     "crates/linux/src/tree/hit_test/hit_descent.rs::NodeSource",
     "crates/linux/src/tree/hit_test/mod.rs::HitWorld",
-    "crates/linux/src/tree/live_read/mod.rs::NodeReader",
 }
 # G17: a fn outside the capability homes whose whole body is one call that passes its own parameters unchanged and in
 # order. Narrow shape: `call(a, b)`, optionally ending in `?`, `.await` or `.into()` and wrapped in `Ok(..)`; at least one
@@ -194,13 +192,11 @@ PASSTHROUGH_ALLOWLIST = {
     "crates/linux/src/system/shell/mod.rs::is_shell_process",
     "crates/linux/src/system/tray/call.rs::session",
     "crates/linux/src/system/x11/bounded.rs::start",
-    "crates/linux/src/system/x11/control/mod.rs::request_close",
-    "crates/linux/src/system/x11/reader.rs::connect",
 }
 PASSTHROUGH_HOME = re.compile(r"crates/linux/src/(?:[^/]+/)?adapter\.rs")
 TRAIT_DEF = re.compile(r"(?<![A-Za-z0-9_])trait\s+([A-Za-z_]\w*)")
 TRAIT_IMPL_HEAD = re.compile(
-    r"(?<![A-Za-z0-9_])impl\s*(?:<[^{};]*?>)?\s*(?:::)?(?:[A-Za-z_]\w*\s*::\s*)*(?P<trait>[A-Za-z_]\w*)\s*(?:<[^{};]*?>)?\s+for\s[^{};]*\{")
+    r"(?<![A-Za-z0-9_])impl\s*(?:<[^{};]*?>)?\s*(?:::)?(?P<prefix>(?:[A-Za-z_]\w*\s*::\s*)*)(?P<trait>[A-Za-z_]\w*)\s*(?:<[^{};]*?>)?\s+for\s[^{};]*\{")
 FN_HEAD = re.compile(r"(?<![A-Za-z0-9_])fn\s+([A-Za-z_]\w*)\s*([<(])")
 PASSTHROUGH_CALL = re.compile(
     r"(?P<callee>[A-Za-z_][\w:.<>]*)\((?P<args>[A-Za-z_]\w*(?:,[A-Za-z_]\w*)*)\)(?:\?|\.await|\.into\(\))*")
@@ -217,8 +213,9 @@ HOST_MARKER_ALLOWLIST = {"crates/macos/src/system/process/legacy_host.rs"}
 # U8 U9 U10: identity-only resolution, dead-token fallback under verified absence, tray reads with Get.
 # R7 (PR4): +65 lines (58916 -> 58981 at the restack), identity read for nameless list items closes a measured wrong-row click (21/27 -> 0); the PR1-PR4 cuts removed 23 lines (PR2 -2, PR3 -21), not an offset.
 # PR4 555/59064, +1/+253 over PR3: identity-only resolution and the dead-token fallback (U8 to U10), the gone-window STALE_REF in the adapter instead of core, nameless rows bound to their text (R7), GTK3 element tokens with death proved by empty reads (R9), Qt class-tail ids kept and cells repeating their table's id placed by position (+0/+10).
-LINUX_RUNTIME_FILE_BUDGET = 555
-LINUX_RUNTIME_LINE_BUDGET = 59064
+# PR5 500/60664, -55/+1600 over PR4, a capability raise: X11 behind one read type (U11 -48/-26), the SurfaceState record with a truthful native correlation (U12 -12/+422), one calibrated transform and visibility rule (U13 +5/+1260), an unanswered frame read as a TIMEOUT instead of a closed window (+0/+19); the restack cut -0/-75.
+LINUX_RUNTIME_FILE_BUDGET = 500
+LINUX_RUNTIME_LINE_BUDGET = 60664
 TEST_FILE = re.compile(r"(^|/)tests/|_tests\.rs$|test_support")
 TEST_MODULE = re.compile(r"#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]\s*(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+\w+\s*\{")
 
@@ -848,8 +845,40 @@ def passthrough_fns(code):
     return found
 
 
+def module_path(rel):
+    parts = rel.removeprefix("crates/linux/src/").removesuffix(".rs").split("/")
+    return parts[:-1] if parts[-1] == "mod" else parts
+
+
+def use_prefix(code, name):
+    pattern = re.compile(r"(?<![A-Za-z0-9_])use\s+([A-Za-z_][\w:\s]*?)::\s*(?:" + re.escape(name)
+                         + r"(?![A-Za-z0-9_])|\{[^{};]*?(?<![A-Za-z0-9_])" + re.escape(name) + r"(?![A-Za-z0-9_])[^{};]*?\})")
+    found = pattern.search(code)
+    return [seg.strip() for seg in found.group(1).split("::")] if found else []
+
+
+def resolve_trait(impl_rel, prefix, name, code, defs):
+    if len(defs) == 1:
+        return defs[0]
+    here = module_path(impl_rel)
+    segments = prefix or use_prefix(code, name)
+    if not segments:
+        same = [d for d in defs if d == impl_rel]
+        return same[0] if same else None
+    if segments[0] == "crate":
+        target = segments[1:]
+    elif segments[0] == "self":
+        target = here + segments[1:]
+    elif segments[0] == "super":
+        target = here[:-1] + segments[1:]
+    else:
+        target = segments
+    found = [d for d in defs if module_path(d)[-len(target):] == target] if target else []
+    return found[0] if len(found) == 1 else None
+
+
 def linux_shape_checks(repo, sources, reached, err):
-    defined, impls, passes = {}, {}, {}
+    defined, impls, passes = {}, [], {}
     for f in sorted(reached):
         src = sources[f]
         rel = os.path.relpath(f, repo).replace(os.sep, "/")
@@ -859,15 +888,24 @@ def linux_shape_checks(repo, sources, reached, err):
                 defined[(rel, m.group(1))] = True
         for m in TRAIT_IMPL_HEAD.finditer(code):
             if not cfg_test(attrs_before(code, m.start())):
-                impls[m.group("trait")] = impls.get(m.group("trait"), 0) + 1
+                prefix = [seg.strip() for seg in m.group("prefix").split("::") if seg.strip()]
+                impls.append((rel, prefix, m.group("trait"), code))
         if not PASSTHROUGH_HOME.fullmatch(rel):
             for name in passthrough_fns(code):
                 passes.setdefault(f"{rel}::{name}", 0)
                 passes[f"{rel}::{name}"] += 1
     seen16 = set()
+    definitions = {}
+    for rel, name in sorted(defined):
+        definitions.setdefault(name, []).append(rel)
+    counts = {}
+    for impl_rel, prefix, name, code in impls:
+        owner = resolve_trait(impl_rel, prefix, name, code, definitions.get(name, []))
+        if owner is not None:
+            counts[(owner, name)] = counts.get((owner, name), 0) + 1
     for rel, name in sorted(defined):
         key = f"{rel}::{name}"
-        count = impls.get(name, 0)
+        count = counts.get((rel, name), 0)
         if count < 2:
             if key in SINGLE_IMPL_TRAIT_ALLOWLIST:
                 seen16.add(key)
@@ -1123,6 +1161,16 @@ def self_test():
         build({**DECLARE_LEAK, solo: "trait Fake {}\nstruct X;\nimpl Fake for X {}\n#[cfg(test)]\nmod t { struct Y; impl super::Fake for Y {} }\n"})
         if not [e for e in check(tmp) if e.startswith("G16:") and "Fake" in e]:
             raise SystemExit("self-test: G16 counted an impl inside a test module")
+        other = "crates/linux/src/tree/other.rs"
+        both = {"crates/linux/src/tree/mod.rs": "mod adapter;\nmod leak;\nmod other;\n"}
+        one_impl = "trait Dup {}\nstruct X;\nimpl Dup for X {}\n"
+        build({**both, solo: one_impl, other: one_impl})
+        merged = [e for e in check(tmp) if e.startswith("G16:") and "Dup" in e]
+        if len(merged) != 2:
+            raise SystemExit("self-test: G16 merged two same-named traits of different modules into one count")
+        build({**both, solo: "pub trait Dup {}\nstruct X;\nimpl Dup for X {}\n", other: "struct Y;\nimpl crate::tree::leak::Dup for Y {}\n"})
+        if [e for e in check(tmp) if e.startswith("G16:") and "Dup" in e]:
+            raise SystemExit("self-test: G16 missed an impl that names its trait by module path")
         SINGLE_IMPL_TRAIT_ALLOWLIST = {f"{solo}::Solo"}
         build({**DECLARE_LEAK, solo: "trait Solo {}\nstruct X;\nimpl Solo for X {}\n"})
         if [e for e in check(tmp) if e.startswith("G16:")]:

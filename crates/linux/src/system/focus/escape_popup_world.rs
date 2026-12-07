@@ -1,6 +1,9 @@
 //! The live desktop the background Escape popup fallback reads and acts on,
 //! behind a seam so the identity checks can be driven by a fixed desktop.
 
+use std::sync::Arc;
+
+use crate::system::display::session_capabilities::SessionCapabilities;
 use agent_desktop_core::{AdapterError, Deadline, ProcessIdentity, WindowInfo};
 
 use super::{close_verbs, popup_open, verify_element_owner};
@@ -57,13 +60,18 @@ pub(super) trait PopupWorld {
     fn popup_still_open(&self, owner: &AtspiElement, deadline: Deadline) -> Option<bool>;
 }
 
-impl PopupWorld for SharedBus {
+pub(super) struct BusWorld<'a> {
+    pub(super) bus: &'a SharedBus,
+    pub(super) caps: &'a Arc<SessionCapabilities>,
+}
+
+impl PopupWorld for BusWorld<'_> {
     fn live(&self, pid: u32) -> Lookup {
         process_facts::lookup(pid)
     }
 
     fn windows(&self, pid: u32, deadline: Deadline) -> Result<Vec<WindowInfo>, AdapterError> {
-        Ok(windows_of_process(self, pid, deadline)?.0)
+        Ok(windows_of_process(self.bus, self.caps, pid, deadline)?.0)
     }
 
     fn verify_owner(
@@ -72,7 +80,7 @@ impl PopupWorld for SharedBus {
         element: &AtspiElement,
         deadline: Deadline,
     ) -> Result<(), AdapterError> {
-        verify_element_owner(self, expected, element, deadline)
+        verify_element_owner(self.bus, expected, element, deadline)
     }
 
     fn walk(
@@ -81,7 +89,7 @@ impl PopupWorld for SharedBus {
         deadline: Deadline,
     ) -> Result<WalkedNode<ObservedRead>, AdapterError> {
         scan_walk_structure(
-            self,
+            self.bus,
             frame,
             SCAN_NODES,
             Some(POPUP_CONTAINER_CHILDREN),
@@ -95,10 +103,11 @@ impl PopupWorld for SharedBus {
         role: Option<u32>,
         deadline: Deadline,
     ) -> Result<(Vec<String>, &'static [&'static str]), AdapterError> {
-        let verbs = close_verbs(role, owner_toolkit(self, owner, deadline));
+        let verbs = close_verbs(role, owner_toolkit(self.bus, owner, deadline));
         let handle = owner.clone().into_native_handle();
         let target = Target {
-            bus: self,
+            bus: self.bus,
+            caps: self.caps,
             handle: &handle,
             element: owner,
             deadline,
@@ -116,7 +125,8 @@ impl PopupWorld for SharedBus {
     ) -> Result<WriteReply, AdapterError> {
         let handle = owner.clone().into_native_handle();
         let target = Target {
-            bus: self,
+            bus: self.bus,
+            caps: self.caps,
             handle: &handle,
             element: owner,
             deadline,
@@ -125,7 +135,7 @@ impl PopupWorld for SharedBus {
     }
 
     fn popup_still_open(&self, owner: &AtspiElement, deadline: Deadline) -> Option<bool> {
-        still_open(self, owner, deadline)
+        still_open(self.bus, owner, deadline)
     }
 }
 

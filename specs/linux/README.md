@@ -102,3 +102,34 @@ FlipBus to B, GetOpen(c1) connects B, FlipBus back to A, GetPublish(c1) stores b
 Finding: with read-once on, compare-and-commit is not needed for `SlotCoherent`. It guards a different property,
 `NoStalePublish` (no publish under a scope that changed during the open). Without read-once, compare-and-commit alone does not
 fix `SlotCoherent`, because the environment can return to A before the publish.
+
+## SurfaceOp.tla
+
+Models one window operation of `system/window/window_op*.rs` as a transaction over the surface reads of U12: read the frame, decide,
+write, read again; a follow-up write (the resize move-back, restore's unmaximize then place give-back) needs a new read. The
+environment can resize the window, replace the owner process, or add a twin frame at any step. At most two writes per operation.
+
+| Action | Rust function it names |
+|---|---|
+| ReadSurface | `system/window/surface_read.rs` `read_surface` |
+| Settle | `system/window/window_op.rs` `settle`: the client facts it polls are read fresh, so it is a `ReadSurface` for the next decision |
+| WriteWindow | `system/x11/control/control_send.rs` `write_window` |
+| UserResize, OwnerReplaced, TwinAppears | outside events (a user drag, pid reuse, a second frame of the same title) |
+
+Constants: `FreshRead` (FALSE: the read taken before the first write authorizes every later write, the pre-fix design) and
+`AuthCheck` (FALSE: a write is made whatever the read saw).
+
+Properties: `AuthorizedByFreshRead` (every write is authorized by a read taken after the previous write) and
+`AuthorizedOnSameOwnerAndOneClient` (the authorizing read saw the stored owner and exactly one client).
+
+| Config | Meaning | TLC verdict (workers 1) |
+|---|---|---|
+| SurfaceOpFixed.cfg | both fixes, both properties | No error. 493 states generated, 117 distinct, depth 10 |
+| SurfaceOpPreFix.cfg | `FreshRead` FALSE (follow-up write on the before read) | `Invariant AuthorizedByFreshRead is violated`, depth 4 |
+| SurfaceOpNoAuthCheck.cfg | `AuthCheck` FALSE | `Invariant AuthorizedOnSameOwnerAndOneClient is violated`, depth 4 |
+
+Pre-fix trace: ReadSurface, WriteWindow, WriteWindow. The second write carries the stamp of the read taken before the first write.
+NoAuthCheck trace: OwnerReplaced, ReadSurface (sees the replaced owner), WriteWindow.
+
+Assumptions and limits: the owner check inside `write_window` is atomic with the write, so a change between a fresh read and its
+write is not modeled; one owner, one frame, at most two clients; no fairness (safety only).

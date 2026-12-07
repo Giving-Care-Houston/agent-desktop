@@ -1,3 +1,4 @@
+use crate::system::display::session_capabilities::SessionCapabilities;
 use std::collections::HashSet;
 
 use agent_desktop_core::{AdapterError, Deadline, ProcessIdentity};
@@ -90,7 +91,13 @@ pub(super) fn capture(
     deadline: Deadline,
 ) -> Result<HashSet<String>, AdapterError> {
     let registry = read_registry_for(bus, Some(owner.pid), deadline)?;
-    let pass = run_pass(bus, &registry, |app| owns(owner, app), deadline)?;
+    let pass = run_pass(
+        bus,
+        &SessionCapabilities::current(),
+        &registry,
+        |app| owns(owner, app),
+        deadline,
+    )?;
     ids_of(&registry, &pass, owner)
 }
 

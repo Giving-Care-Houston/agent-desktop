@@ -14,20 +14,23 @@ use crate::system::display::session_capabilities::{DesktopTransport, SessionCapa
 use crate::system::process::{proc_stat, process_facts};
 use crate::system::x11::control::activate::ACTIVATION_GRACE;
 use crate::system::x11::control::control_send::{activate_window, restack_window_below};
-use crate::system::x11::stacking::client_stack;
-use crate::system::x11::stacking::stacking_source::StackingSource;
-use crate::system::x11::{DisplayReader, X11Client, X11State};
+use crate::system::x11::stacking::read_client_stack;
+use crate::system::x11::stacking::types::StackingSource;
+use crate::system::x11::{ClientList, DisplayReader, X11Client, X11Read};
 
 const WRITE_BUDGET: Duration = ACTIVATION_GRACE;
 
 pub(crate) fn read_front(deadline: Deadline) -> Result<FrontView, AdapterError> {
-    let X11State::Ready { active, clients } = DisplayReader.clients_within(deadline) else {
-        return Err(unreadable_or_unsupported(&SessionCapabilities::current()));
+    let caps = SessionCapabilities::current();
+    let X11Read::Ready(ClientList { active, clients }) =
+        DisplayReader::new(&caps).clients_within(deadline)
+    else {
+        return Err(unreadable_or_unsupported(&caps));
     };
     if active.is_some_and(|id| clients.iter().all(|client| client.id != id)) {
         return Err(AdapterError::app_unresponsive("the active window"));
     }
-    let stack = client_stack::read().unwrap_or_default();
+    let stack = read_client_stack(&caps).unwrap_or_default();
     Ok(view_of(active, &clients, &stack))
 }
 
@@ -142,13 +145,21 @@ pub(crate) fn keep_below(window: &FrontWindow, above: &FrontWindow) -> Result<()
     let (id, owner) = client_of(window)?;
     let (sibling, _) = client_of(above)?;
     let deadline = Deadline::detached_after(WRITE_BUDGET.as_millis() as u64)?;
-    restack_window_below(id, sibling, &owner, deadline).map_err(|_| control_failed("restack"))
+    restack_window_below(
+        &SessionCapabilities::current(),
+        id,
+        sibling,
+        &owner,
+        deadline,
+    )
+    .map_err(|_| control_failed("restack"))
 }
 
 pub(crate) fn give_back(window: &FrontWindow) -> Result<(), AdapterError> {
     let (id, owner) = client_of(window)?;
     let deadline = Deadline::detached_after(WRITE_BUDGET.as_millis() as u64)?;
-    activate_window(id, &owner, deadline, true).map_err(|_| control_failed("activation"))
+    activate_window(&SessionCapabilities::current(), id, &owner, deadline, true)
+        .map_err(|_| control_failed("activation"))
 }
 
 #[cfg(test)]

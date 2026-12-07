@@ -131,6 +131,7 @@ REGISTRY: tuple[Leg, ...] = (
     Leg('toolkit_qt.wait_menu_closes', 'wait --menu-closed succeeds after the menu closes', 'Qt window', ('x11-openbox',), ('headless',), ('applog',), 'pass', ''),
     Leg('toolkit_qt.menu_already_open', 'A menu predicate reads the already-open state at once', 'Qt window', ('x11-openbox',), ('headless',), ('applog',), 'pass', ''),
     Leg('toolkit_qt.headed_click_logged_once', 'A headed click logs exactly one activation', 'Qt window', ('x11-openbox', 'x11-mutter'), ('headed',), ('applog',), 'pass', ''),
+    Leg('toolkit_qt.sibling_hidden_window_survivor_clicks', 'Two same-title Qt windows of one process: after one hides, list-windows shows one and a headed click lands in it', 'Qt Twins', ('x11-openbox',), ('headed',), ('applog',), 'pass', ''),
     Leg('headed_actions.focus_reads_active_window', "The product's focus step makes the target the active window", 'Calculator', ('x11-openbox', 'x11-mutter'), ('headed',), ('atspi', 'x11'), 'pass', ''),
     Leg('headed_actions.type_text', 'Headed typing reaches the document', 'Text Editor', ('x11-openbox', 'x11-mutter'), ('headed',), ('atspi', 'x11'), 'pass', ''),
     Leg('pointer.drag_delivery_report', 'The drag delivery report agrees with the oracle delivered and undelivered', 'Text Editor', ('x11-openbox',), ('headed',), ('x11', 'atspi'), 'pass', ''),
@@ -138,6 +139,7 @@ REGISTRY: tuple[Leg, ...] = (
     Leg('pointer.mouse_click_delivery_report', 'The mouse-click delivery report agrees with the oracle delivered and undelivered', 'Calculator', ('x11-openbox',), ('headed',), ('x11', 'atspi'), 'pass', ''),
     Leg('occlusion.ordinary_cover_removed_click_lands', 'An ordinary cover is removed by focus preparation and the click lands', 'Calculator over Text Editor', ('x11-openbox', 'x11-mutter'), ('headed',), ('x11', 'atspi'), 'pass', ''),
     Leg('occlusion.above_cover_refused_no_effect', 'An above-layer cover is refused with no effect in either window', 'Calculator over Text Editor', ('x11-openbox',), ('headed',), ('x11', 'atspi'), 'asserted-refusal', "the leg asserts the product's refusal as its expected outcome"),
+    Leg('occlusion.popup_above_cover_named', 'An override-redirect popup above an above-layer cover is the interceptor the refusal names, with no effect in the editor', 'Popup over Calculator over Text Editor', ('x11-openbox',), ('headed',), ('x11', 'atspi'), 'asserted-refusal', "the leg asserts the product's refusal naming the popup as its expected outcome"),
     Leg('occlusion.above_flag_dropped_click_lands', 'Without the above flag the same click lands in the editor', 'Calculator over Text Editor', ('x11-openbox',), ('headed',), ('x11', 'atspi'), 'pass', ''),
     Leg('text_entry.typed_text_reaches_document', 'Typed text reaches the document', 'Text Editor', ('x11-openbox',), ('headed',), ('atspi', 'x11'), 'pass', ''),
     Leg('text_entry.held_key_released', 'A held key is not left pressed', 'Text Editor', ('x11-openbox', 'x11-mutter'), ('headed',), ('atspi', 'x11'), 'pass', ''),
@@ -199,6 +201,8 @@ REGISTRY: tuple[Leg, ...] = (
 )
 
 REGISTRY += (
+    Leg('pointer.scaled_gtk3_click_lands', 'A headed click on a GTK3 window drawn at GDK_SCALE=2 lands once on the button its ref names', 'Zoo GTK3 at GDK_SCALE=2', ('x11-openbox',), ('headed',), ('applog',), 'pass', ''),
+    Leg('pointer.scaled_qt_click_lands', 'A headed click on a Qt window drawn at QT_SCALE_FACTOR=1.5 lands once on the button its ref names', 'Qt window at QT_SCALE_FACTOR=1.5', ('x11-openbox',), ('headed',), ('applog',), 'pass', ''),
     Leg('sandbox.x11_isolated_click', 'A headed click inside a Linux x11 sandbox lands in the guest app and leaves the host pointer, focus and windows untouched, and stop leaves no member process', 'Zoo GTK3 in a sandbox', ('x11-openbox',), ('headed',), ('x11', 'proc', 'applog'), 'pass', ''),
     Leg('sandbox.stalled_display_never_running', 'A guest display server that stops answering after the sandbox ran reads working then broken and never running again, and no guest app runs', 'sandbox Xvfb', ('x11-openbox',), ('headless',), ('proc',), 'asserted-refusal', 'status never reads running while the display server is stopped; exec is refused'),
 )

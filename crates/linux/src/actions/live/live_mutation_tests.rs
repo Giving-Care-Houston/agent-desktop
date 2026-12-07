@@ -215,6 +215,7 @@ fn numeric_read_only_is_refused_before_set_without_requiring_editable() {
         let handle = element.clone().into_native_handle();
         let target = Target {
             bus: &bus,
+            caps: crate::actions::context::test_caps(),
             handle: &handle,
             element: &element,
             deadline: deadline(),
@@ -252,6 +253,7 @@ fn a_selection_failure_after_clear_is_returned_with_partial_delivery() {
         let handle = element.clone().into_native_handle();
         let target = Target {
             bus: &bus,
+            caps: crate::actions::context::test_caps(),
             handle: &handle,
             element: &element,
             deadline: deadline(),
@@ -322,8 +324,13 @@ fn scroll_to_only_falls_through_for_a_proven_absent_affordance() {
         .unwrap();
         let element = element(connection.unique_name().unwrap().as_str(), "/scroll");
         let handle = element.clone().into_native_handle();
-        let mut port =
-            crate::actions::scroll::scroll_bus::BusPort::new(&bus, &handle, &element, deadline());
+        let mut port = crate::actions::scroll::scroll_bus::BusPort::new(
+            &bus,
+            crate::actions::context::test_caps(),
+            &handle,
+            &element,
+            deadline(),
+        );
         let outcome = port.scroll_to();
         match expected {
             Some((code, disposition)) => {

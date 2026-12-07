@@ -13,6 +13,7 @@ fn a_foreign_handle_is_invalid_args_before_any_arm_runs() {
     let foreign = NativeHandle::new(5u32);
     let error = execute_action(
         adapter.bus(),
+        crate::actions::context::test_caps(),
         &foreign,
         ActionRequest::headless(Action::Click),
         &lease,

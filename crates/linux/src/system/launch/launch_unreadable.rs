@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use agent_desktop_core::{AdapterError, ErrorCode};
 
-use crate::system::window::native_group::is_unproven;
+use crate::system::window::window_filter::is_unproven;
 
 /// How long an attach keeps asking an application that does not answer for
 /// its windows. An attach sends nothing, so waiting longer cannot change what

@@ -1,5 +1,6 @@
 use crate::system::focus::focus_client_view::ClientView;
 use crate::system::focus::focus_frame_view::FrameView;
+use crate::system::x11::stacking::types::StackingSnapshot;
 use std::time::Duration;
 
 use agent_desktop_core::{AdapterError, Deadline, DeliverySemantics, InteractionLease, WindowInfo};
@@ -7,19 +8,19 @@ use agent_desktop_core::{AdapterError, Deadline, DeliverySemantics, InteractionL
 use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
 use crate::system::process::process_lookup::Lookup;
 use crate::system::window::window_op::window_op_verdict::POLL;
-use crate::system::x11::X11State;
+use crate::system::x11::control::ActivateError;
+use crate::system::x11::control::ControlError;
 use crate::system::x11::control::activate::ACTIVATION_GRACE;
-use crate::system::x11::control::activate_error::ActivateError;
-use crate::system::x11::control::control_error::ControlError;
-use crate::system::x11::stacking::stacking_read::StackingRead;
+use crate::system::x11::{ClientList, X11Read};
 use crate::system::{SharedBus, bus::window_id, shell};
 
 use super::focus_cause::{Cause, lift_refusal, modal_refusal, refusal};
 use super::focus_world;
 use super::key_dispatch;
 use super::restore_minimized::Lifted;
-use crate::system::window::window_client::{ClientWorld, client_of};
-use crate::system::x11::window::desktop_placement::DesktopPlacement;
+use crate::system::window::native_correlation::NativeCorrelation;
+use crate::system::window::surface_state::SurfaceState;
+use crate::system::x11::protocol::DesktopPlacement;
 
 const FIRST_LOOK: Duration = Duration::from_millis(100);
 
@@ -46,12 +47,14 @@ impl Activation {
 
 /// Everything `focus_window` reads and writes, so the decision can be driven
 /// by a fixed desktop.
-pub(in crate::system) trait FocusWorld: ClientWorld {
+pub(in crate::system) trait FocusWorld {
     fn caps(&self) -> &SessionCapabilities;
     fn lookup(&self, pid: u32) -> Lookup;
     fn frame(&self) -> Result<FrameView, AdapterError>;
-    fn clients(&self) -> X11State;
-    fn stacking(&self, client: u32) -> StackingRead;
+    /// What the displays say about the window's frame, read fresh.
+    fn surface(&self) -> SurfaceState;
+    fn clients(&self) -> X11Read<ClientList>;
+    fn stacking(&self, client: u32) -> X11Read<StackingSnapshot>;
     fn send(&self, client: u32) -> Result<(), ControlError>;
     fn active(&self) -> Option<u32>;
     fn lift(&self, client: u32) -> Result<Lifted, AdapterError>;
@@ -84,8 +87,18 @@ fn check_process(world: &impl FocusWorld, win: &WindowInfo) -> Result<(), Adapte
     }
 }
 
+fn client_of(state: &SurfaceState) -> Result<u32, Cause> {
+    match &state.correlation {
+        X11Read::Ready(NativeCorrelation::UniqueBijection(client)) => Ok(*client),
+        X11Read::Ready(NativeCorrelation::Ambiguous(_)) => Err(Cause::AmbiguousWindow),
+        X11Read::Ready(NativeCorrelation::Incomplete) => Err(Cause::WindowNotMapped),
+        X11Read::NoManager => Err(Cause::NoWindowManager),
+        X11Read::Unavailable | X11Read::NotX11 => Err(Cause::X11Unavailable),
+    }
+}
+
 fn client_view(world: &impl FocusWorld, client: u32) -> Result<ClientView, Cause> {
-    let StackingRead::Ready(snapshot) = world.stacking(client) else {
+    let X11Read::Ready(snapshot) = world.stacking(client) else {
         return Err(Cause::X11Unavailable);
     };
     let window = snapshot
@@ -242,12 +255,12 @@ pub(in crate::system) fn run(
         DesktopTransport::BusOnly(_) => return Err(refusal(Cause::NoDisplay)),
     }
     let frame = world.frame()?;
-    let (active, clients) = match world.clients() {
-        X11State::Ready { active, clients } => (active, clients),
-        X11State::NoWindowManager => return Err(refusal(Cause::NoWindowManager)),
-        X11State::Unavailable => return Err(refusal(Cause::X11Unavailable)),
+    let active = match world.clients() {
+        X11Read::Ready(ClientList { active, .. }) => active,
+        X11Read::NoManager => return Err(refusal(Cause::NoWindowManager)),
+        X11Read::Unavailable | X11Read::NotX11 => return Err(refusal(Cause::X11Unavailable)),
     };
-    let client = client_of(world, win, &clients, || active).map_err(refusal)?;
+    let client = client_of(&world.surface()).map_err(refusal)?;
     if world.overview_open() == Some(true) {
         return Err(refusal(Cause::OverviewOpen));
     }

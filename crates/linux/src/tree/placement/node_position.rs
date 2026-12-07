@@ -1,20 +1,21 @@
-use super::visibility::is_sentinel;
+use std::sync::Arc;
+
+use super::extents::is_sentinel;
 use agent_desktop_core::BoundsSpace;
 use agent_desktop_core::{AdapterError, Deadline, ErrorCode};
 
-use super::frame_geometry::{frame_scale, pointer_bounds, popup_origin, scaled};
+use super::calibrate::{pointer_bounds, popup_origin};
+use super::transform::{Quarter, Transform};
+use crate::system::display::session_capabilities::SessionCapabilities;
 use crate::system::process::toolkit_id::ToolkitId;
-use crate::system::window::window_position::{origin_of_client, rect_of_client};
-use crate::system::x11::map::ClientMatch;
-use crate::system::x11::stacking::stacking_source::StackingSource;
-use crate::system::x11::twin_tie::client_among_twins;
-use crate::system::x11::{DisplayReader, FrameFacts, X11State};
+use crate::system::window::surface_share::read_surface_shared;
+use crate::system::window::surface_state::{Placement, SurfaceState};
+use crate::system::x11::DisplayReader;
 use crate::system::{REGISTRY_ROOT_PATH, SharedBus, shell, within};
 use crate::tree::element::bounded::collect_bounded;
 use crate::tree::properties::node_read::read_node_for;
 use crate::tree::properties::read_purpose::ReadPurpose;
 use crate::tree::properties::toolkit_trust::{read_toolkit, reports_global_position};
-use crate::tree::surfaces::twin_frames::read_twins;
 use crate::tree::surfaces::window_extents::read_window_extents_async;
 use crate::tree::{AtspiElement, Extents, Field, ObservedRead, Walk, WalkedNode};
 
@@ -39,7 +40,7 @@ fn for_each_read(node: &mut WalkedNode<ObservedRead>, visit: &mut impl FnMut(&mu
 struct FramePlace {
     origin: (i32, i32),
     drawn: Option<Extents>,
-    scale: i32,
+    scale: Quarter,
 }
 
 /// The rectangle the frame's X11 client draws `element` at, when `element` is
@@ -97,7 +98,7 @@ fn place_read_bounds(
                 pointer_bounds(
                     toolkit,
                     screen,
-                    scaled(window, place.scale)?,
+                    place.scale.scale_rect(window)?,
                     Some(place.origin),
                 )
             })
@@ -166,7 +167,7 @@ async fn frame_facts(
 /// display-server read then runs here, outside any polled future, under the
 /// caller's deadline.
 fn place_of(
-    bus: &SharedBus,
+    (bus, caps): (&SharedBus, &Arc<SessionCapabilities>),
     connection: &zbus::Connection,
     element: &AtspiElement,
     toolkit: &ToolkitId,
@@ -178,7 +179,6 @@ fn place_of(
     let Some(node) = geometry_or_unknown(within(deadline, frame_facts(connection, frame)))? else {
         return Ok(None);
     };
-    let title = node.properties.name.present().cloned().unwrap_or_default();
     let role = node.traits.role.present().copied();
     let screen = node.extents.present().copied();
     if super::popup_frame::uses_popup_origin(role, toolkit, element.is_menu_target()) {
@@ -189,50 +189,44 @@ fn place_of(
         .or(screen) else {
             return Ok(None);
         };
-        return Ok(DisplayReader::popup_origin(
-            frame.pid(),
-            (window.width, window.height),
-            deadline,
-        )
-        .and_then(|origin| popup_origin(origin, window))
-        .map(|origin| FramePlace {
-            origin,
-            drawn: None,
-            scale: 1,
-        }));
+        return Ok(DisplayReader::new(caps)
+            .popup_origin(
+                frame.pid(),
+                (window.width, window.height),
+                crate::tree::live_read::live_offscreen::popup_owner(bus, caps, element, deadline),
+                deadline,
+            )
+            .and_then(|origin| popup_origin(origin, window))
+            .map(|origin| FramePlace {
+                origin,
+                drawn: None,
+                scale: Quarter::UNIT,
+            }));
     }
-    let facts = FrameFacts {
-        size_identity: title.is_empty()
-            && crate::system::window::frame_identity::permits_on_bus(
-                bus, frame, toolkit, screen, deadline,
-            ),
-        pid: frame.pid(),
-        title,
-        extents: screen,
-        global_position: false,
-    };
-    let X11State::Ready { active, clients } = DisplayReader.clients_within(deadline) else {
+    let Some((_, state)) = geometry_or_unknown(read_surface_shared(bus, caps, frame, deadline))?
+    else {
         return Ok(None);
     };
-    let found = client_among_twins(&facts, &clients, active, || {
-        within(deadline, async {
-            Ok(read_twins(connection, frame, &facts.title).await)
-        })
-        .ok()
-        .flatten()
-    });
-    Ok(match found {
-        ClientMatch::One(id) => origin_of_client(&clients, id).map(|origin| {
-            let drawn = rect_of_client(&clients, id);
-            FramePlace {
-                origin,
-                drawn,
-                scale: screen
-                    .zip(drawn)
-                    .map_or(1, |(frame, drawn)| frame_scale(frame, drawn, (0, 0, 0, 0))),
-            }
-        }),
-        ClientMatch::Several(_) | ClientMatch::NoClient => None,
+    Ok(place_from(&state))
+}
+
+/// The place of a frame from what the displays say about it: only a frame
+/// with one client of its own and a measured transform has a place.
+fn place_from(state: &SurfaceState) -> Option<FramePlace> {
+    state.unique_client()?;
+    let Placement::Known {
+        visible,
+        transform: Transform::Calibrated(calibration),
+        ..
+    } = state.placement
+    else {
+        return None;
+    };
+    let drawn = (visible.width > 0 && visible.height > 0).then_some(visible);
+    Some(FramePlace {
+        origin: (visible.x, visible.y),
+        drawn,
+        scale: calibration.scale(),
     })
 }
 
@@ -244,6 +238,7 @@ fn place_of(
 /// dropped.
 pub(crate) fn place_nodes(
     bus: &SharedBus,
+    caps: &Arc<SessionCapabilities>,
     walk: &mut Walk<ObservedRead>,
     deadline: Deadline,
 ) -> Result<(), AdapterError> {
@@ -267,7 +262,13 @@ pub(crate) fn place_nodes(
     if reports_global_position(&toolkit) {
         return Ok(());
     }
-    let place = place_of(bus, connection.inner(), &element, &toolkit, deadline)?;
+    let place = place_of(
+        (bus, caps),
+        connection.inner(),
+        &element,
+        &toolkit,
+        deadline,
+    )?;
     let elements = placed_elements(&mut walk.root);
     let windows = geometry_or_unknown(within(
         deadline,
@@ -288,3 +289,7 @@ fn geometry_or_unknown<T: Default>(read: Result<T, AdapterError>) -> Result<T, A
 #[cfg(test)]
 #[path = "node_position_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "node_position_place_tests.rs"]
+mod place_tests;

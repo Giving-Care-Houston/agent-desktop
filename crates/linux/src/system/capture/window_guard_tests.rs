@@ -1,12 +1,14 @@
 use super::fakes::*;
 use super::*;
-use crate::system::x11::stacking::stacking_read::StackingRead;
+use crate::system::x11::X11Read;
+use crate::system::x11::stacking::types::StackingSnapshot;
+use crate::tree::test_support::helpers::rect;
 
-fn covering() -> StackingRead {
+fn covering() -> X11Read<StackingSnapshot> {
     snapshot(
         vec![
-            stacked(CLIENT, extents(101, 138, 1000, 700)),
-            stacked(11, extents(500, 400, 100, 100)),
+            stacked(CLIENT, rect(101, 138, 1000, 700)),
+            stacked(11, rect(500, 400, 100, 100)),
         ],
         Vec::new(),
     )
@@ -54,7 +56,7 @@ fn a_clear_window_is_a_plain_grab_and_never_a_redirect() {
 
 #[test]
 fn redirect_failures_preserve_the_cause_without_false_focus_advice() {
-    use crate::system::x11::capture::grab_error::GrabError;
+    use crate::system::x11::capture::grab::GrabError;
     for (failure, code, reason) in [
         (GrabError::Timeout, ErrorCode::Timeout, None),
         (GrabError::Resource, ErrorCode::ActionFailed, None),
@@ -122,13 +124,13 @@ fn a_cover_that_appears_after_the_grab_discards_the_bytes() {
 #[test]
 fn unknown_stacking_takes_the_redirect_route_and_refuses_without_one() {
     let rig = Rig::standard();
-    rig.stacking.reads.set(vec![StackingRead::Unavailable]);
+    rig.stacking.reads.set(vec![X11Read::Unavailable]);
     let error = capture(&rig.env(), &target(), false, deadline()).expect_err("unknown");
     assert_eq!(error.code, ErrorCode::ActionFailed);
     assert_eq!(rig.grabber.grab_count(), 0);
     let working = Rig::standard();
     working.grabber.redirect_works();
-    working.stacking.reads.set(vec![StackingRead::Unavailable]);
+    working.stacking.reads.set(vec![X11Read::Unavailable]);
     capture(&working.env(), &target(), false, deadline()).expect("captured");
     assert_eq!(working.grabber.redirect_count(), 1);
 }
@@ -180,7 +182,7 @@ fn missing_bounds_refuse_the_debug_frame_but_not_screenshot() {
             rig.grabber.describe_as(
                 CLIENT,
                 vec![Drawn {
-                    rect: extents(100, 138, 1000, 700),
+                    rect: rect(100, 138, 1000, 700),
                     parent: None,
                     state: 0,
                 }],
@@ -196,7 +198,7 @@ fn missing_bounds_refuse_the_debug_frame_but_not_screenshot() {
             strict.grabber.describe_as(
                 CLIENT,
                 vec![Drawn {
-                    rect: extents(100, 138, 1000, 700),
+                    rect: rect(100, 138, 1000, 700),
                     parent: None,
                     state: 0,
                 }],
@@ -238,7 +240,7 @@ fn rig_with_window_of(side: i32) -> Rig {
     rig.grabber.describe_as(
         FRAME,
         vec![Drawn {
-            rect: extents(0, 0, side, side),
+            rect: rect(0, 0, side, side),
             parent: None,
             state: 0,
         }],
@@ -267,7 +269,7 @@ fn an_image_over_the_pixel_cap_is_refused_before_the_grab() {
 
     let at_cap = rig_with_window_of(8_192);
     *at_cap.grabber.grab_with.lock().expect("grab lock") = Box::new(|_, _| {
-        Ok(raw_of(crate::system::x11::capture::grab_rect::GrabRect {
+        Ok(raw_of(crate::system::x11::capture::grab::GrabRect {
             x: 0,
             y: 0,
             width: 16,
