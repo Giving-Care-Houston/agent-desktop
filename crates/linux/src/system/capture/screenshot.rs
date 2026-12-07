@@ -2,12 +2,15 @@ use agent_desktop_core::{
     AdapterError, Deadline, ErrorCode, ImageBuffer, ScreenshotTarget, WindowInfo,
 };
 
+use std::sync::Arc;
+
 use crate::system::SharedBus;
-use crate::system::capture::bus_lookup::BusLookup;
 use crate::system::capture::capture_env::CaptureEnv;
 use crate::system::capture::wayland_portal::capture_wayland;
 use crate::system::capture::window_context::real_decode;
+use crate::system::capture::window_xid::read_window;
 use crate::system::capture::{display, png_encode::encode_png, window};
+use crate::system::display::list_displays_in;
 use crate::system::display::session_capabilities::SessionCapabilities;
 use crate::system::display::session_route::{Route, capture_route};
 use crate::system::overlay::cursor_overlay;
@@ -98,16 +101,17 @@ pub(crate) fn capture_frame_with(
 }
 
 fn with_env<T>(
+    caps: &Arc<SessionCapabilities>,
     bus: &SharedBus,
     route: &Route,
     deadline: Deadline,
     run: impl FnOnce(&CaptureEnv) -> Result<T, AdapterError>,
 ) -> Result<T, AdapterError> {
-    let lookup = BusLookup { bus };
     let env = CaptureEnv {
-        grabber: &DisplayGrabber,
-        stacking: &DisplayReader,
-        lookup: &lookup,
+        grabber: &DisplayGrabber::new(caps),
+        stacking: &DisplayReader::new(caps),
+        read_window: Box::new(|window, deadline| read_window(bus, caps, window, deadline)),
+        read_displays: Box::new(|deadline| list_displays_in(caps, deadline)),
         decode: real_decode,
         encode: encode_png,
         stopped: crate::system::process::proc_stat::is_stopped,
@@ -127,8 +131,9 @@ pub(crate) fn screenshot(
     target: ScreenshotTarget,
     deadline: Deadline,
 ) -> Result<ImageBuffer, AdapterError> {
-    let route = capture_route(&SessionCapabilities::current()).map_err(AdapterError::unsent)?;
-    with_env(bus, &route, deadline, |env| {
+    let caps = SessionCapabilities::current();
+    let route = capture_route(&caps).map_err(AdapterError::unsent)?;
+    with_env(&caps, bus, &route, deadline, |env| {
         capture_with(env, &route, target, deadline)
     })
     .map_err(AdapterError::unsent)
@@ -139,8 +144,9 @@ pub(crate) fn screenshot_window_frame(
     window: &WindowInfo,
     deadline: Deadline,
 ) -> Result<ImageBuffer, AdapterError> {
-    let route = capture_route(&SessionCapabilities::current()).map_err(AdapterError::unsent)?;
-    with_env(bus, &route, deadline, |env| {
+    let caps = SessionCapabilities::current();
+    let route = capture_route(&caps).map_err(AdapterError::unsent)?;
+    with_env(&caps, bus, &route, deadline, |env| {
         capture_frame_with(env, &route, window, deadline)
     })
     .map_err(AdapterError::unsent)

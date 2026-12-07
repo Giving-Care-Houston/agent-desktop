@@ -1,7 +1,7 @@
-use crate::system::x11::stacking::stacked_window::StackedWindow;
-use crate::system::x11::stacking::stacking_read::StackingRead;
-use crate::system::x11::stacking::stacking_snapshot::StackingSnapshot;
-use crate::system::x11::window::desktop_placement::DesktopPlacement;
+use crate::system::x11::X11Read;
+use crate::system::x11::protocol::DesktopPlacement;
+use crate::system::x11::stacking::types::StackedWindow;
+use crate::system::x11::stacking::types::StackingSnapshot;
 use crate::tree::Extents;
 
 /// Whether anything paints over a rectangle. `Unknown` is the absence of an
@@ -61,8 +61,8 @@ fn above_target(snapshot: &StackingSnapshot, target_client: u32) -> Option<&[Sta
 /// override-redirect window above the target always counts. A window above
 /// whose desktop is unknown, or a target the snapshot does not list, leaves the
 /// answer unknown unless another window already covers.
-pub(crate) fn cover(read: &StackingRead, target_client: u32, rect: Extents) -> Cover {
-    let StackingRead::Ready(snapshot) = read else {
+pub(crate) fn cover(read: &X11Read<StackingSnapshot>, target_client: u32, rect: Extents) -> Cover {
+    let X11Read::Ready(snapshot) = read else {
         return Cover::Unknown;
     };
     let Some(above) = above_target(snapshot, target_client) else {

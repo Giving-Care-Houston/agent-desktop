@@ -72,6 +72,7 @@ fn tied_scroll_bars_refuse_without_writes_and_a_unique_bar_moves_only_its_value(
         let port = || {
             crate::actions::scroll::scroll_bus::BusPort::new(
                 bench.adapter().bus(),
+                crate::actions::context::test_caps(),
                 &target,
                 element,
                 Deadline::after(3000).unwrap(),

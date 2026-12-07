@@ -1,3 +1,4 @@
+use crate::system::display::session_capabilities::SessionCapabilities;
 use std::collections::HashSet;
 use std::time::Duration;
 
@@ -130,9 +131,12 @@ impl Launch<'_> {
         waits: bool,
         known: &HashSet<String>,
     ) -> Result<Option<WindowInfo>, AdapterError> {
-        self.wait_for_window(owner, waits, known, || {
-            windows_of_process(self.bus, owner.pid, self.deadline)
-        })
+        self.wait_for_window(owner, waits, known, || self.owner_windows(owner))
+    }
+
+    fn owner_windows(&self, owner: &Running) -> Result<(Vec<WindowInfo>, RootRead), AdapterError> {
+        let caps = SessionCapabilities::current();
+        windows_of_process(self.bus, &caps, owner.pid, self.deadline)
     }
 
     /// Reads the owner's windows until one is reported. `waits` is true for an
@@ -216,10 +220,7 @@ impl Launch<'_> {
             })?;
             let activation = focus_window(self.bus, window, lease)?;
             Ok(FocusAnswer {
-                window: same_window(
-                    windows_of_process(self.bus, owner.pid, self.deadline),
-                    window,
-                ),
+                window: same_window(self.owner_windows(owner), window),
                 dispatched: activation.dispatched(),
             })
         });

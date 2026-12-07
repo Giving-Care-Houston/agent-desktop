@@ -4,15 +4,7 @@ use std::time::{Duration, Instant};
 use agent_desktop_core::Deadline;
 
 use super::start;
-use crate::system::x11::{X11Source, X11State};
-
-struct Fixed(X11State);
-
-impl X11Source for Fixed {
-    fn read(&self) -> X11State {
-        self.0.clone()
-    }
-}
+use crate::system::x11::{ClientList, X11Read};
 
 fn deadline(ms: u64) -> Deadline {
     Deadline::after(ms).expect("deadline")
@@ -24,7 +16,7 @@ fn a_reader_that_never_answers_is_unavailable_within_the_deadline() {
     let started = Instant::now();
     let mut pending = start(move || {
         let _ = blocked.recv();
-        X11State::NoWindowManager
+        X11Read::<()>::NoManager
     });
     let worker = pending.worker.take().expect("worker");
     let answer = pending.finish(deadline(150));
@@ -36,8 +28,8 @@ fn a_reader_that_never_answers_is_unavailable_within_the_deadline() {
 
 #[test]
 fn a_reader_that_panics_is_unavailable_not_a_caller_failure() {
-    let answer =
-        start(|| -> X11State { panic!("the display server sent garbage") }).finish(deadline(2_000));
+    let answer = start(|| -> X11Read<ClientList> { panic!("the display server sent garbage") })
+        .finish(deadline(2_000));
     assert_eq!(answer, None);
 }
 
@@ -113,7 +105,7 @@ fn a_cancelled_reader_does_not_send_sigpipe_to_its_host() {
 fn work_done_before_the_wait_overlaps_the_read() {
     let (done, ready) = channel();
     let pending = start(move || {
-        let answer = Fixed(X11State::NoWindowManager).read();
+        let answer: X11Read<ClientList> = X11Read::NoManager;
         done.send(()).expect("ready");
         answer
     });
@@ -122,7 +114,7 @@ fn work_done_before_the_wait_overlaps_the_read() {
         .expect("read finished");
     let started = Instant::now();
     let answer = pending.finish(deadline(2_000));
-    assert_eq!(answer, Some(X11State::NoWindowManager));
+    assert_eq!(answer, Some(X11Read::NoManager));
     assert!(started.elapsed() < Duration::from_secs(2));
 }
 

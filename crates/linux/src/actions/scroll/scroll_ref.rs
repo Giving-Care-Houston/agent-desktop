@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use agent_desktop_core::{
     AdapterError, BoundsSpace, InteractionLease, NativeHandle, Rect, RefEntry, RefGeometry,
 };
@@ -7,6 +9,7 @@ use super::scroll_find_bar::Orientation;
 use super::scroll_into_view::{BarFound, Geometry, ScrollPort};
 use super::scroll_plan::{Axis, BarRange};
 use crate::system::SharedBus;
+use crate::system::display::session_capabilities::SessionCapabilities;
 use crate::tree::{AtspiElement, atspi_element};
 
 struct Witness {
@@ -141,23 +144,27 @@ fn eligible(
 }
 
 pub(crate) fn scroll(
-    bus: &SharedBus,
+    session: (&SharedBus, &Arc<SessionCapabilities>),
     entry: &RefEntry,
     handle: &NativeHandle,
     lease: &InteractionLease,
 ) -> Result<Option<NativeHandle>, AdapterError> {
-    recover(bus, entry, handle, lease, crate::actions::scroll_into_view)
+    let (bus, caps) = session;
+    recover(session, entry, handle, lease, |_, handle, lease| {
+        crate::actions::scroll_into_view(bus, caps, handle, lease)
+    })
 }
 
 fn recover(
-    bus: &SharedBus,
+    session: (&SharedBus, &Arc<SessionCapabilities>),
     entry: &RefEntry,
     handle: &NativeHandle,
     lease: &InteractionLease,
     scroll: impl FnOnce(&SharedBus, &NativeHandle, &InteractionLease) -> Result<bool, AdapterError>,
 ) -> Result<Option<NativeHandle>, AdapterError> {
+    let (bus, caps) = session;
     let element = atspi_element(handle)?;
-    let mut port = BusPort::new(bus, handle, element, lease.deadline());
+    let mut port = BusPort::new(bus, caps, handle, element, lease.deadline());
     let toolkit = port.toolkit();
     let before = eligible(entry, element, &toolkit)
         .then(|| Witness::read(&mut port))
@@ -166,7 +173,7 @@ fn recover(
     let Some(before) = before else {
         return Ok(None);
     };
-    let mut port = BusPort::new(bus, handle, element, lease.deadline());
+    let mut port = BusPort::new(bus, caps, handle, element, lease.deadline());
     let Some(after) = Witness::read(&mut port) else {
         return Ok(None);
     };

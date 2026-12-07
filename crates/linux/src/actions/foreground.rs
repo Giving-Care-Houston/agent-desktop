@@ -11,11 +11,13 @@
 use agent_desktop_core::{
     Action, ActionRequest, AdapterError, Deadline, DeclaredEffect, Effect, NativeHandle,
 };
+use std::sync::Arc;
 
 use super::context::Target;
 use super::select::advertises_selection;
 use super::select::select_popup::{displayed_value, value_already_shown};
 use crate::system::SharedBus;
+use crate::system::display::session_capabilities::SessionCapabilities;
 use crate::tree::atspi_element;
 use crate::tree::capabilities::action_read::{NodeView, read_node_view};
 use crate::tree::live_read::live_offscreen::toolkit_of;
@@ -28,6 +30,7 @@ const SHOW_MENU: &str = "ShowMenu";
 /// policy that denies focus is read, because no other policy refuses it.
 pub(crate) fn foreground_effect(
     bus: &SharedBus,
+    caps: &Arc<SessionCapabilities>,
     handle: &NativeHandle,
     request: &ActionRequest,
     deadline: Deadline,
@@ -69,6 +72,7 @@ pub(crate) fn foreground_effect(
     };
     let target = Target {
         bus,
+        caps,
         handle,
         element,
         deadline,

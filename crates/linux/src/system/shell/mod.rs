@@ -1,3 +1,6 @@
+use std::sync::Arc;
+
+use crate::system::display::session_capabilities::SessionCapabilities;
 pub(crate) mod anchor;
 pub(crate) mod call_failure;
 pub(crate) mod located;
@@ -115,6 +118,7 @@ pub(crate) fn open_surface(
 
 pub(crate) fn observe_shell(
     bus: &SharedBus,
+    caps: &Arc<SessionCapabilities>,
     window: &WindowInfo,
     request: &ObservationRequest,
 ) -> Result<ObservedTree, AdapterError> {
@@ -133,5 +137,5 @@ pub(crate) fn observe_shell(
         let view = crate::system::tray::view::read(request.deadline)?;
         return tray_tree::logical_tree(&view, window, request.surface);
     }
-    crate::tree::observe_tree(bus, root, &inner)
+    crate::tree::observe_tree(bus, caps, root, &inner)
 }

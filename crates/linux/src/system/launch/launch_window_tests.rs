@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::*;
-use crate::system::window::native_group::{is_unproven, unproven};
+use crate::system::window::window_filter::{is_unproven, unproven};
 
 fn this_process() -> Running {
     let facts = process_facts::read(std::process::id()).unwrap();

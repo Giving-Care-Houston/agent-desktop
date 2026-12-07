@@ -1,7 +1,8 @@
-use super::{Population, classified, without_owner_frames};
+use super::{Population, classified};
 use crate::system::registry::listed_window::ListedWindow;
 use crate::system::x11::{FrameFacts, X11Client};
 use crate::tree::Extents;
+use crate::tree::test_support::helpers::x11_client;
 use agent_desktop_core::{Deadline, WindowInfo, WindowState};
 use std::collections::{HashMap, HashSet};
 
@@ -48,13 +49,10 @@ fn window(pid: u32, x: i32) -> ListedWindow {
 
 fn client(id: u32, pid: u32, x: i32) -> X11Client {
     X11Client {
-        id,
         pid: Some(pid),
         title: format!("window {pid}").into(),
-        extents: None,
         bounds: Some(bounds(x)),
-        hidden: false,
-        shadow: (0, 0, 0, 0),
+        ..x11_client(id)
     }
 }
 
@@ -106,18 +104,6 @@ fn a_process_the_window_manager_manages_a_window_of_is_never_dropped_as_a_helper
         .expect("a process with a managed window is an application");
     let pids: Vec<_> = listed.iter().map(|window| window.frame.pid).collect();
     assert_eq!(pids, [APP, WINDOWED_UNPROVEN]);
-}
-
-#[test]
-fn the_display_owners_frames_are_dropped_and_every_other_application_stays() {
-    let windows = vec![window(APP, 0), window(DECORATION_HOST, 500)];
-    let kept = without_owner_frames(windows.clone(), |pid| pid == DECORATION_HOST, deadline())
-        .expect("the owner's frames are dropped");
-    assert_eq!(kept.len(), 1);
-    assert_eq!(kept[0].frame.pid, APP);
-    let unproven = without_owner_frames(windows, |_| false, deadline())
-        .expect("an owner that is not proven hides nothing");
-    assert_eq!(unproven.len(), 2);
 }
 
 #[test]

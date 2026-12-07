@@ -104,6 +104,7 @@ impl Inner {
     pub(super) fn target<'a>(&'a self, parent: &Target<'a>) -> Result<Target<'a>, AdapterError> {
         Ok(Target {
             bus: parent.bus,
+            caps: parent.caps,
             handle: &self.handle,
             element: atspi_element(&self.handle)?,
             deadline: parent.deadline,

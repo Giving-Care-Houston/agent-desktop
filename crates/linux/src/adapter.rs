@@ -26,6 +26,10 @@ pub struct LinuxAdapter {
     bus: SharedBus,
 }
 
+fn caps() -> std::sync::Arc<SessionCapabilities> {
+    SessionCapabilities::current()
+}
+
 impl LinuxAdapter {
     pub fn new() -> Self {
         Self {
@@ -85,7 +89,7 @@ impl ObservationOps for LinuxAdapter {
         {
             return crate::system::tray::observe::observe(target, root, request.deadline);
         }
-        crate::tree::observe_tree(self.bus(), root, request)
+        crate::tree::observe_tree(self.bus(), &caps(), root, request)
     }
 
     fn resolve_element_strict(
@@ -126,7 +130,7 @@ impl ObservationOps for LinuxAdapter {
         handle: &NativeHandle,
         deadline: Deadline,
     ) -> Result<Option<String>, AdapterError> {
-        crate::tree::get_live_value(self.bus(), handle, deadline)
+        crate::tree::get_live_value(self.bus(), &caps(), handle, deadline)
     }
 
     fn read_effect_witness(
@@ -145,7 +149,7 @@ impl ObservationOps for LinuxAdapter {
         if let Some(target) = crate::system::tray::target_of(handle) {
             return crate::system::tray::live_state(target, deadline);
         }
-        crate::tree::get_live_state(self.bus(), handle, deadline)
+        crate::tree::get_live_state(self.bus(), &caps(), handle, deadline)
     }
 
     fn get_live_actions(
@@ -156,7 +160,7 @@ impl ObservationOps for LinuxAdapter {
         if let Some(target) = crate::system::tray::target_of(handle) {
             return crate::system::tray::live_actions(target, deadline);
         }
-        crate::tree::get_live_actions(self.bus(), handle, deadline)
+        crate::tree::get_live_actions(self.bus(), &caps(), handle, deadline)
     }
 
     fn get_live_element(
@@ -167,7 +171,7 @@ impl ObservationOps for LinuxAdapter {
         if let Some(target) = crate::system::tray::target_of(handle) {
             return crate::system::tray::live_element(target, deadline);
         }
-        crate::tree::get_live_element(self.bus(), handle, deadline)
+        crate::tree::get_live_element(self.bus(), &caps(), handle, deadline)
     }
 
     fn get_element_bounds(
@@ -178,7 +182,7 @@ impl ObservationOps for LinuxAdapter {
         if let Some(target) = crate::system::tray::target_of(handle) {
             return crate::system::tray::bounds(target, deadline);
         }
-        crate::tree::get_element_bounds(self.bus(), handle, deadline)
+        crate::tree::get_element_bounds(self.bus(), &caps(), handle, deadline)
     }
 
     fn get_insertion_caret(
@@ -201,7 +205,7 @@ impl ObservationOps for LinuxAdapter {
                 .map_or_else(Vec::new, |state| state.states);
             return Ok(agent_desktop_core::PointerObservation { bounds, states });
         }
-        crate::tree::live_read::observe_pointer(self.bus(), handle, deadline)
+        crate::tree::live_read::observe_pointer(self.bus(), &caps(), handle, deadline)
     }
 
     fn pointer_position_refusal(
@@ -214,6 +218,7 @@ impl ObservationOps for LinuxAdapter {
         }
         crate::tree::live_read::pointer_refusal::pointer_position_refusal(
             self.bus(),
+            &caps(),
             handle,
             deadline,
         )
@@ -236,7 +241,7 @@ impl ObservationOps for LinuxAdapter {
         if let Some(target) = crate::system::tray::target_of(handle) {
             return crate::system::tray::hit_test(target, point, deadline);
         }
-        crate::tree::hit_test(self.bus(), handle, point, deadline)
+        crate::tree::hit_test(self.bus(), &caps(), handle, point, deadline)
     }
 
     fn confirm_pointer_receiver(
@@ -258,7 +263,12 @@ impl ObservationOps for LinuxAdapter {
         filter: &WindowFilter,
         deadline: Deadline,
     ) -> Result<Vec<WindowInfo>, AdapterError> {
-        crate::system::list_windows(self.bus(), filter, deadline)
+        crate::system::list_windows(
+            self.bus(),
+            &SessionCapabilities::current(),
+            filter,
+            deadline,
+        )
     }
 
     fn query_app_inventory(
@@ -316,7 +326,13 @@ impl InputOps for LinuxAdapter {
         policy: InteractionPolicy,
         lease: &InteractionLease,
     ) -> Result<OperationReport, AdapterError> {
-        crate::actions::window_click::click_window(self.bus(), window_id, &event, policy, lease)
+        crate::actions::window_click::click_window(
+            (self.bus(), &caps()),
+            window_id,
+            &event,
+            policy,
+            lease,
+        )
     }
 
     fn drag(

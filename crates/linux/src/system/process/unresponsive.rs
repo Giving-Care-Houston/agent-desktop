@@ -1,3 +1,4 @@
+use crate::system::display::session_capabilities::SessionCapabilities;
 use agent_desktop_core::{AdapterError, AppInfo, Deadline, DeliverySemantics, ErrorCode};
 
 use super::proc_stat;
@@ -79,7 +80,13 @@ pub(crate) fn scoped_windows_of(
     select: impl Fn(&RegistryApp) -> bool,
     deadline: Deadline,
 ) -> Result<Vec<ListedWindow>, AdapterError> {
-    let (windows, outcomes) = read_selected(bus, registry, &select, deadline)?;
+    let (windows, outcomes) = read_selected(
+        bus,
+        &SessionCapabilities::current(),
+        registry,
+        &select,
+        deadline,
+    )?;
     let windows = settle_scoped(
         windows,
         stopped_target(registry, &select, proc_stat::is_stopped),

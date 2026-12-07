@@ -1,17 +1,19 @@
-use std::time::Duration;
-
-use agent_desktop_core::Deadline;
-
+pub(crate) mod decode;
+pub(crate) mod stacking_scope;
+pub(super) mod stacking_wire;
+pub(crate) mod types;
+use super::protocol::FrameWindow;
+use super::protocol::WindowX11State;
+use super::stacking::types::StackingSource;
+use super::{ClientList, X11Read, start};
 use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
-
-use super::map::ClientMatch;
-use super::stacking::stacking_read::StackingRead;
-use super::stacking::stacking_source::StackingSource;
-use super::twin_tie::{Twins, client_among_twins, tied_agree};
-use super::window::frame_window::FrameWindow;
-use super::window::window_x11_state::WindowX11State;
-use super::{FrameFacts, X11State, start};
-use crate::tree::placement::frame_geometry::frame_scale;
+use crate::system::window::native_correlation::{NativeCorrelation, tied_agree};
+use crate::system::window::surface_state::SurfaceState;
+use crate::system::x11::protocol::{atoms, longs, native_display, open, property};
+use crate::system::x11::stacking::types::StackingSnapshot;
+use agent_desktop_core::Deadline;
+use std::time::Duration;
+use x11rb::protocol::xproto::AtomEnum;
 
 /// How long one stacking read may take on the real display. A read is a
 /// handful of pipelined round trips, 2 to 4 ms in `L27-3`.
@@ -39,40 +41,39 @@ pub(in crate::system) fn bounded<T: Send + 'static>(
 /// even when Xwayland is up.
 pub(super) fn route(
     caps: &SessionCapabilities,
-    read: impl FnOnce(String) -> StackingRead,
-) -> StackingRead {
+    read: impl FnOnce(String) -> X11Read<StackingSnapshot>,
+) -> X11Read<StackingSnapshot> {
     match caps.desktop() {
         DesktopTransport::X11Native(display) => read(display.clone()),
-        DesktopTransport::Wayland(_) => StackingRead::NotX11,
-        DesktopTransport::BusOnly(_) => StackingRead::Unavailable,
+        DesktopTransport::Wayland(_) => X11Read::NotX11,
+        DesktopTransport::BusOnly(_) => X11Read::Unavailable,
     }
 }
 
-/// The X11 client of a listed window and its state. Several clients that
-/// share the frame's process and title are told apart by `twins`, which is
-/// read only for such a tie; a tie nothing breaks is reported as one.
+/// The X11 client of a listed window and its state, for the client the
+/// window's `state` names. A frame the displays leave several candidates for
+/// is tied, and says what those clients agree on being hidden.
 pub(crate) fn frame_window_state(
     source: &dyn StackingSource,
     deadline: Deadline,
-    frame: &FrameFacts,
-    twins: impl FnOnce() -> Option<Twins>,
+    state: &SurfaceState,
 ) -> FrameWindow {
-    let X11State::Ready { active, clients } = source.clients_within(deadline) else {
-        return FrameWindow::Unknown;
-    };
-    let client_id = match client_among_twins(frame, &clients, active, twins) {
-        ClientMatch::One(id) => id,
-        ClientMatch::Several(ids) => {
+    let client_id = match &state.correlation {
+        X11Read::Ready(NativeCorrelation::UniqueBijection(id)) => *id,
+        X11Read::Ready(NativeCorrelation::Ambiguous(ids)) => {
+            let X11Read::Ready(ClientList { clients, .. }) = source.clients_within(deadline) else {
+                return FrameWindow::Unknown;
+            };
             return FrameWindow::Tied {
-                hidden: tied_agree(&clients, &ids, |client| client.hidden),
+                hidden: tied_agree(&clients, ids, |client| client.hidden),
             };
         }
-        ClientMatch::NoClient => return FrameWindow::Unknown,
+        _ => return FrameWindow::Unknown,
     };
     if deadline.is_expired() {
         return FrameWindow::Unknown;
     }
-    let StackingRead::Ready(snapshot) = source.read_within(client_id, deadline) else {
+    let X11Read::Ready(snapshot) = source.read_within(client_id, deadline) else {
         return FrameWindow::Unknown;
     };
     if deadline.is_expired() {
@@ -86,28 +87,23 @@ pub(crate) fn frame_window_state(
         hidden: window.flags.hidden,
         client_origin: (window.client.x, window.client.y),
         shadow: window.shadow,
-        scale: match frame.extents {
-            Some(extents) if !frame.global_position => {
-                frame_scale(extents, window.client, window.shadow)
-            }
-            _ => 1,
-        },
     })
 }
 
-pub(crate) mod client_stack;
-pub(super) mod overlays;
-pub(super) mod root_stack_evidence;
-pub(super) mod stack_selection;
-pub(crate) mod stacked_window;
-pub(super) mod stacking_atoms;
-pub(crate) mod stacking_decode;
-pub(super) mod stacking_input;
-pub(crate) mod stacking_read;
-pub(crate) mod stacking_snapshot;
-pub(crate) mod stacking_source;
-pub(super) mod stacking_wire;
 #[cfg(test)]
 #[path = "stacking_tests.rs"]
-mod tests;
-pub(crate) mod type_atoms;
+mod mod_tests;
+
+const MAX_CLIENTS: u32 = 4_096;
+
+/// The managed windows of the session's X11 display from the bottom of the
+/// stacking order to the top, or `None` when the session is not X11 or the
+/// window manager publishes no stacking list.
+pub(crate) fn read_client_stack(caps: &SessionCapabilities) -> Option<Vec<u32>> {
+    let display = native_display(caps)?;
+    let (connection, root) = open(&display)?;
+    let [list] = <[u32; 1]>::try_from(atoms(&connection, &[b"_NET_CLIENT_LIST_STACKING"])?).ok()?;
+    property(&connection, root, list, AtomEnum::WINDOW, MAX_CLIENTS)
+        .and_then(|reply| longs(reply.format, &reply.value, reply.bytes_after))
+        .filter(|stack| !stack.is_empty())
+}

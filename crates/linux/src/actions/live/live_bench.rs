@@ -195,7 +195,13 @@ impl Bench {
         request: ActionRequest,
     ) -> Result<ActionResult, AdapterError> {
         let lease = SystemOps::acquire_interaction_lease(&self.adapter, deadline(30_000))?;
-        crate::actions::execute_action(self.adapter.bus(), handle, request, &lease)
+        crate::actions::execute_action(
+            self.adapter.bus(),
+            &crate::system::display::session_capabilities::SessionCapabilities::current(),
+            handle,
+            request,
+            &lease,
+        )
     }
 
     pub(in crate::actions) fn fixture_file(&self, name: &str) -> std::path::PathBuf {

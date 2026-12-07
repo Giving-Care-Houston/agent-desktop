@@ -35,6 +35,5 @@ pub(crate) mod nested_dialog;
 #[path = "surfaces_tests.rs"]
 mod tests;
 pub(crate) mod top_level;
-pub(crate) mod twin_frames;
 pub(crate) mod window_extents;
 pub(crate) mod window_tie;

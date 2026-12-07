@@ -1,3 +1,4 @@
+use crate::system::display::session_capabilities::SessionCapabilities;
 use agent_desktop_core::{
     AdapterError, Deadline, SignalBaseline, SignalCompleteness, SignalFilter,
 };
@@ -46,7 +47,13 @@ impl CaptureWorld for BusWorld<'_> {
         select: &dyn Fn(&RegistryApp) -> bool,
         deadline: Deadline,
     ) -> Result<Pass, AdapterError> {
-        run_pass(self.0, registry, select, deadline)
+        run_pass(
+            self.0,
+            &SessionCapabilities::current(),
+            registry,
+            select,
+            deadline,
+        )
     }
 
     fn is_stopped(&self, pid: u32) -> bool {

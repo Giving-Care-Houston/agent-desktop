@@ -10,6 +10,8 @@
 //! that the element still belongs to the original process instance, so a
 //! recycled process id never receives the dismissal.
 
+use std::sync::Arc;
+
 use std::time::Duration;
 
 use agent_desktop_core::{
@@ -22,6 +24,7 @@ use crate::actions::chain::run_semantic_chain;
 use crate::actions::process_check::{judge_frame, judge_owner};
 use crate::actions::write::mutation::WriteReply;
 use crate::system::bus::window_id;
+use crate::system::display::session_capabilities::SessionCapabilities;
 use crate::system::process::process_facts;
 use crate::system::process::process_lookup::Lookup;
 use crate::system::{SharedBus, owner_process_id, within};
@@ -36,7 +39,7 @@ use crate::tree::{AtspiElement, ObservedRead, WalkedNode};
 #[path = "escape_popup_world.rs"]
 mod world;
 
-use world::PopupWorld;
+use world::{BusWorld, PopupWorld};
 
 const CLOSE_SETTLE: Duration = Duration::from_millis(1000);
 const CLOSE_STEP: Duration = Duration::from_millis(50);
@@ -236,13 +239,13 @@ fn popup_outcome(reply: WriteReply, read_closed: impl FnOnce() -> Option<bool>) 
 /// open, which leaves core's refusal as it was; every other result, the
 /// attempt's own failure included, is the answer.
 pub(crate) fn close_transient_surface(
-    bus: &SharedBus,
+    (bus, caps): (&SharedBus, &Arc<SessionCapabilities>),
     process: &ProcessIdentity,
     window: Option<&WindowInfo>,
     _policy: InteractionPolicy,
     lease: &InteractionLease,
 ) -> Result<Option<ActionResult>, AdapterError> {
-    close_popup_with(bus, process, window, lease.deadline())
+    close_popup_with(&BusWorld { bus, caps }, process, window, lease.deadline())
 }
 
 fn close_popup_with(

@@ -230,6 +230,7 @@ pub(super) fn target<'a>(
 ) -> Target<'a> {
     Target {
         bus: &probe.bus,
+        caps: crate::actions::context::test_caps(),
         handle,
         element,
         deadline: deadline(budget_ms),

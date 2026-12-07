@@ -182,14 +182,6 @@ async fn read_app(
     .await)
 }
 
-/// One pass over the registry. An application whose bus name or process is
-/// gone is reported as skipped; one that does not answer its own calls is
-/// still listed, with its process id from the bus daemon and its name from
-/// `/proc`.
-pub(crate) fn read_registry(bus: &SharedBus, deadline: Deadline) -> Result<Registry, AdapterError> {
-    read_registry_for(bus, None, deadline)
-}
-
 pub(crate) fn read_processes(
     bus: &SharedBus,
     deadline: Deadline,

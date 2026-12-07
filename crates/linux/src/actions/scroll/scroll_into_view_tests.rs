@@ -3,6 +3,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use super::*;
+use crate::tree::test_support::helpers::rect;
 
 #[derive(Clone)]
 struct Clockwork {
@@ -28,15 +29,6 @@ fn clock(lease_ms: u64) -> Clockwork {
     Clockwork {
         now: Rc::new(Cell::new(Duration::ZERO)),
         lease: Duration::from_millis(lease_ms),
-    }
-}
-
-fn rect(x: i32, y: i32, width: i32, height: i32) -> Extents {
-    Extents {
-        x,
-        y,
-        width,
-        height,
     }
 }
 

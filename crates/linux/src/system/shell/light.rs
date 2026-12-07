@@ -1,4 +1,4 @@
-use crate::tree::placement::visibility::is_placed;
+use crate::tree::placement::extents::aimable;
 use agent_desktop_core::{AdapterError, Deadline, ErrorCode};
 use futures_util::future::{join_all, join5};
 use zbus::Connection;
@@ -26,7 +26,7 @@ pub(crate) struct Light {
 
 impl Light {
     pub(crate) fn placed(&self) -> Option<Extents> {
-        self.extents.filter(|extents| is_placed(*extents))
+        self.extents.filter(|extents| aimable(*extents))
     }
 }
 

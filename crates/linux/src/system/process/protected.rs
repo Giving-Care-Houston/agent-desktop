@@ -88,17 +88,19 @@ fn owns_socket(pid: u32, socket: &std::path::Path) -> Result<bool, AdapterError>
 /// What names the display server's owner, read once and then asked about any
 /// number of processes: the listeners of the display socket and, on X11, the
 /// owner of the window manager's supporting window.
-pub(in crate::system) struct DisplayOwner {
+pub(in crate::system) struct DisplayOwner<'a> {
+    caps: &'a SessionCapabilities,
     sockets: Result<HashSet<String>, AdapterError>,
     x11: bool,
     manager: OnceCell<Result<Option<u32>, AdapterError>>,
     deadline: Deadline,
 }
 
-impl DisplayOwner {
-    pub(in crate::system) fn read(caps: &SessionCapabilities, deadline: Deadline) -> Self {
+impl<'a> DisplayOwner<'a> {
+    pub(in crate::system) fn read(caps: &'a SessionCapabilities, deadline: Deadline) -> Self {
         let x11 = matches!(caps.desktop(), DesktopTransport::X11Native(_));
         Self {
+            caps,
             sockets: socket_of(caps).and_then(|socket| listening_inodes(&socket)),
             x11,
             manager: OnceCell::new(),
@@ -114,15 +116,21 @@ impl DisplayOwner {
         if !self.x11 {
             return Ok(false);
         }
-        match self.manager.get_or_init(|| manager_owner(self.deadline)) {
+        match self
+            .manager
+            .get_or_init(|| manager_owner(self.caps, self.deadline))
+        {
             Ok(owner) => Ok(*owner == Some(pid)),
             Err(error) => Err(error.clone()),
         }
     }
 }
 
-fn manager_owner(deadline: Deadline) -> Result<Option<u32>, AdapterError> {
-    crate::system::x11::control::manager_pid(deadline)
+fn manager_owner(
+    caps: &SessionCapabilities,
+    deadline: Deadline,
+) -> Result<Option<u32>, AdapterError> {
+    crate::system::x11::control::manager_pid(caps, deadline)
         .ready()
         .ok_or_else(|| {
             unknown().with_platform_detail("The X root supporting-WM resource owner is unavailable")
@@ -164,8 +172,8 @@ async fn service_owner(pid: u32, connection: &zbus::Connection) -> Result<bool, 
     Ok(false)
 }
 
-fn has_managed_window(pid: u32, deadline: Deadline) -> bool {
-    crate::system::x11::control::toplevels_of(pid, deadline)
+fn has_managed_window(caps: &SessionCapabilities, pid: u32, deadline: Deadline) -> bool {
+    crate::system::x11::control::toplevels_of(caps, pid, deadline)
         .ready()
         .is_some_and(|windows| !windows.is_empty())
 }
@@ -193,8 +201,16 @@ fn answering_app_is_session_service(
         || session_origin::launched_by_agent(pid),
         || {
             shows_a_window(
-                || has_managed_window(pid, deadline),
-                || windows_of(bus, registry, |app| app.root.pid() == pid, deadline),
+                || has_managed_window(caps, pid, deadline),
+                || {
+                    windows_of(
+                        bus,
+                        &SessionCapabilities::current(),
+                        registry,
+                        |app| app.root.pid() == pid,
+                        deadline,
+                    )
+                },
             )
         },
         || session_origin::runs_as_service(pid),
@@ -285,7 +301,7 @@ pub(crate) fn is_protected(
     }
     let owner = silent_app_is_session_service(
         || session_origin::launched_by_agent(pid),
-        || has_managed_window(pid, deadline),
+        || has_managed_window(caps, pid, deadline),
         || owns_session_bus_name(pid, deadline),
     )?;
     if !instance_matches() {

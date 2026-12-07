@@ -3,7 +3,6 @@ use agent_desktop_core::ErrorCode;
 use super::fake::*;
 use super::*;
 use crate::system::display::display_error::DisplayCause;
-use crate::system::x11::twin_tie::Twins;
 
 #[test]
 fn a_window_already_active_by_both_measures_sends_nothing() {
@@ -32,10 +31,10 @@ fn an_unmapped_window_is_refused_before_any_send() {
     world.flags.mapped = false;
     assert_refused(&failure(&world), "window_not_mapped");
     let mut none = World::new(Some(OTHER));
-    none.state = X11State::Ready {
+    none.state = X11Read::Ready(ClientList {
         active: Some(OTHER),
         clients: Vec::new(),
-    };
+    });
     assert_refused(&failure(&none), "window_not_mapped");
     assert_eq!(world.sends() + none.sends(), 0);
 }
@@ -43,57 +42,51 @@ fn an_unmapped_window_is_refused_before_any_send() {
 #[test]
 fn an_ambiguous_mapping_is_refused_before_any_send() {
     let mut world = World::new(Some(OTHER));
-    world.global = false;
-    world.state = X11State::Ready {
+    world.state = X11Read::Ready(ClientList {
         active: Some(OTHER),
         clients: vec![x11_client(CLIENT, "Doc"), x11_client(CLIENT + 1, "Doc")],
-    };
+    });
     assert_refused(&failure(&world), "ambiguous_window");
     assert_eq!(world.sends(), 0);
 }
 
-fn twin_world(active: u32, twins: Twins) -> World {
-    let mut world = World::new(Some(active));
-    world.global = false;
-    world.state = X11State::Ready {
-        active: Some(active),
-        clients: vec![x11_client(CLIENT, "Doc"), x11_client(CLIENT + 1, "Doc")],
-    };
-    world.frame_active.set(Some(twins.active[twins.me]));
-    world.twins = Some(twins);
+fn twin_world(active_client: u32, me_active: bool, siblings: Vec<bool>) -> World {
+    let mut world = World::new(Some(active_client));
+    let clients = (0..=siblings.len() as u32)
+        .map(|offset| x11_client(CLIENT + offset, "Doc"))
+        .collect();
+    world.state = X11Read::Ready(ClientList {
+        active: Some(active_client),
+        clients,
+    });
+    world.frame_active.set(Some(me_active));
+    world.siblings = siblings;
     world
 }
 
 #[test]
 fn the_inactive_twin_is_the_other_client_and_is_activated() {
-    let world = twin_world(
-        CLIENT + 1,
-        Twins {
-            active: vec![false, true],
-            me: 0,
-        },
-    );
+    let world = twin_world(CLIENT + 1, false, vec![true]);
     run(&world, &window(), budget()).expect("the other client answers to this window");
     assert_eq!(*world.sent.borrow(), vec![CLIENT]);
 }
 
 #[test]
 fn the_active_twin_is_already_focused_and_sends_nothing() {
-    let world = twin_world(
-        CLIENT,
-        Twins {
-            active: vec![true, false],
-            me: 0,
-        },
-    );
+    let world = twin_world(CLIENT, true, vec![false]);
     run(&world, &window(), budget()).expect("the active client is this window");
     assert_eq!(world.sends(), 0);
 }
 
 #[test]
 fn a_tie_the_twins_cannot_break_is_refused_before_any_send() {
-    for active in [vec![false, false], vec![true, true]] {
-        let world = twin_world(CLIENT + 1, Twins { active, me: 0 });
+    for (me_active, siblings) in [
+        (false, vec![false]),
+        (true, vec![true]),
+        (true, vec![false, false]),
+        (false, vec![true, false]),
+    ] {
+        let world = twin_world(CLIENT + 1, me_active, siblings);
         assert_refused(&failure(&world), "ambiguous_window");
         assert_eq!(world.sends(), 0);
     }
@@ -121,10 +114,10 @@ fn wayland_no_display_and_no_manager_are_refused_before_any_send() {
         SessionCapabilities::for_test(DesktopTransport::BusOnly(DisplayCause::NotConfigured), None);
     assert_eq!(failure(&none).code, ErrorCode::PlatformNotSupported);
     let mut bare = World::new(Some(OTHER));
-    bare.state = X11State::NoWindowManager;
+    bare.state = X11Read::NoManager;
     assert_refused(&failure(&bare), "no_window_manager");
     let mut dark = World::new(Some(OTHER));
-    dark.state = X11State::Unavailable;
+    dark.state = X11Read::Unavailable;
     assert_eq!(failure(&dark).code, ErrorCode::Timeout);
     assert_eq!(
         wayland.sends() + none.sends() + bare.sends() + dark.sends(),

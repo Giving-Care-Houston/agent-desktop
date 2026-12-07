@@ -15,9 +15,10 @@ pub(crate) fn report(
     deadline: Deadline,
 ) -> Result<PermissionReport, AdapterError> {
     crate::input::x11::stale_release::sweep();
+    let caps = SessionCapabilities::current();
     let capture = capture_availability(
-        capture_route(&SessionCapabilities::current()),
-        &DisplayGrabber,
+        capture_route(&caps),
+        &DisplayGrabber::new(&caps),
         deadline.capped(CAPTURE_PROBE_SLICE),
     );
     let probed = bus

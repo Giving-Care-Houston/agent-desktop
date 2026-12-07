@@ -4,8 +4,8 @@ use super::super::Request;
 use super::super::fake::{Fake, dialog, wayland_session, window};
 use super::close;
 use crate::system::process::liveness::Liveness;
-use crate::system::x11::control::ControlRead;
-use crate::system::x11::control::control_error::ControlError;
+use crate::system::x11::X11Read;
+use crate::system::x11::control::ControlError;
 
 fn request() -> Request<'static> {
     Request {
@@ -25,7 +25,7 @@ fn assert_no_signal(world: &Fake) {
 #[test]
 fn a_request_to_every_window_then_an_exit_is_ok_without_a_signal() {
     let mut world = Fake::new(Liveness::Alive);
-    world.windows = ControlRead::Ready(vec![window(1), window(2), window(3)]);
+    world.windows = X11Read::Ready(vec![window(1), window(2), window(3)]);
     world.exits_on_close = true;
     close(&world, &request()).expect("closes");
     assert_eq!(world.count("close"), 3);
@@ -54,7 +54,7 @@ fn a_process_that_stops_before_the_requests_is_unresponsive() {
 fn unconfirmed_close_sends_are_uncertain_even_when_fan_out_expires() {
     for expires in [false, true] {
         let mut world = Fake::new(Liveness::Alive);
-        world.windows = ControlRead::Ready(vec![window(1), window(2)]);
+        world.windows = X11Read::Ready(vec![window(1), window(2)]);
         *world.closes.borrow_mut() = vec![Err(ControlError::SendFailed); 2];
         world.expire_after_closes = expires.then_some(1);
         let error = close(&world, &request()).expect_err("unconfirmed send");
@@ -83,14 +83,14 @@ fn a_process_exit_after_an_unconfirmed_send_does_not_claim_no_delivery() {
 #[test]
 fn a_process_that_exited_while_the_route_was_unavailable_is_ok() {
     let mut world = Fake::new(Liveness::Alive);
-    world.windows = ControlRead::NotX11;
+    world.windows = X11Read::NotX11;
     world.state_after_toplevels = Some(Liveness::Gone);
     close(&world, &request()).expect("it exited meanwhile");
 }
 
 #[test]
 fn wayland_or_no_manager_is_not_supported_and_sends_nothing() {
-    for route in [ControlRead::NotX11, ControlRead::NoManager] {
+    for route in [X11Read::NotX11, X11Read::NoManager] {
         let mut world = Fake::new(Liveness::Alive);
         world.windows = route;
         let error = close(&world, &request()).expect_err("no route");
@@ -103,7 +103,7 @@ fn wayland_or_no_manager_is_not_supported_and_sends_nothing() {
 #[test]
 fn an_unreachable_display_is_action_failed_not_delivered() {
     let mut world = Fake::new(Liveness::Alive);
-    world.windows = ControlRead::Unavailable;
+    world.windows = X11Read::Unavailable;
     let error = close(&world, &request()).expect_err("fails");
     assert_eq!(error.code, ErrorCode::ActionFailed);
     assert_eq!(error.disposition, DeliverySemantics::not_delivered());
@@ -112,7 +112,7 @@ fn an_unreachable_display_is_action_failed_not_delivered() {
 #[test]
 fn a_windowless_live_process_is_refused_with_the_resident_suggestion() {
     let mut world = Fake::new(Liveness::Alive);
-    world.windows = ControlRead::Ready(Vec::new());
+    world.windows = X11Read::Ready(Vec::new());
     let error = close(&world, &request()).expect_err("refused");
     assert_eq!(error.code, ErrorCode::ActionFailed);
     assert_eq!(error.disposition, DeliverySemantics::not_delivered());
@@ -122,7 +122,7 @@ fn a_windowless_live_process_is_refused_with_the_resident_suggestion() {
 #[test]
 fn a_windowless_process_on_a_wayland_session_is_not_supported_with_its_cause() {
     let mut world = Fake::new(Liveness::Alive);
-    world.windows = ControlRead::Ready(Vec::new());
+    world.windows = X11Read::Ready(Vec::new());
     world.caps = wayland_session();
     let error = close(&world, &request()).expect_err("refused");
     assert_eq!(error.code, ErrorCode::ActionNotSupported);
@@ -134,7 +134,7 @@ fn a_windowless_process_on_a_wayland_session_is_not_supported_with_its_cause() {
 #[test]
 fn a_wayland_session_with_no_xwayland_is_not_supported_with_its_cause() {
     let mut world = Fake::new(Liveness::Alive);
-    world.windows = ControlRead::NotX11;
+    world.windows = X11Read::NotX11;
     world.caps = wayland_session();
     let error = close(&world, &request()).expect_err("refused");
     assert_eq!(error.code, ErrorCode::ActionNotSupported);
@@ -145,7 +145,7 @@ fn a_wayland_session_with_no_xwayland_is_not_supported_with_its_cause() {
 #[test]
 fn a_wayland_session_with_no_x11_manager_keeps_the_wayland_cause() {
     let mut world = Fake::new(Liveness::Alive);
-    world.windows = ControlRead::NoManager;
+    world.windows = X11Read::NoManager;
     world.caps = wayland_session();
     let error = close(&world, &request()).expect_err("refused");
     assert_eq!(error.code, ErrorCode::ActionNotSupported);
@@ -158,7 +158,7 @@ fn a_wayland_session_with_no_x11_manager_keeps_the_wayland_cause() {
 #[test]
 fn a_windowless_process_that_exited_on_a_wayland_session_is_ok() {
     let mut world = Fake::new(Liveness::Alive);
-    world.windows = ControlRead::Ready(Vec::new());
+    world.windows = X11Read::Ready(Vec::new());
     world.caps = wayland_session();
     world.state_after_toplevels = Some(Liveness::Gone);
     close(&world, &request()).expect("it left meanwhile");
@@ -167,7 +167,7 @@ fn a_windowless_process_that_exited_on_a_wayland_session_is_ok() {
 #[test]
 fn a_headless_graceful_close_on_wayland_with_xwayland_windows_fails_closed() {
     let mut world = Fake::new(Liveness::Alive);
-    world.windows = ControlRead::Ready(vec![window(1)]);
+    world.windows = X11Read::Ready(vec![window(1)]);
     world.caps = wayland_session();
     world.exits_on_close = true;
 
@@ -182,7 +182,7 @@ fn a_headless_graceful_close_on_wayland_with_xwayland_windows_fails_closed() {
 #[test]
 fn a_headed_graceful_close_on_wayland_with_xwayland_windows_dispatches() {
     let mut world = Fake::new(Liveness::Alive);
-    world.windows = ControlRead::Ready(vec![window(1)]);
+    world.windows = X11Read::Ready(vec![window(1)]);
     world.caps = wayland_session();
     world.exits_on_close = true;
     let headed = Request {
@@ -198,7 +198,7 @@ fn a_headed_graceful_close_on_wayland_with_xwayland_windows_dispatches() {
 #[test]
 fn one_failing_send_does_not_stop_the_others() {
     let mut world = Fake::new(Liveness::Alive);
-    world.windows = ControlRead::Ready(vec![window(1), window(2), window(3)]);
+    world.windows = X11Read::Ready(vec![window(1), window(2), window(3)]);
     *world.closes.borrow_mut() = vec![Err(ControlError::SendFailed)];
     world.exits_on_close = true;
     close(&world, &request()).expect("the other two closed the app");
@@ -208,7 +208,7 @@ fn one_failing_send_does_not_stop_the_others() {
 #[test]
 fn a_window_that_vanished_is_not_a_failed_send() {
     let mut world = Fake::new(Liveness::Alive);
-    world.windows = ControlRead::Ready(vec![window(1), window(2)]);
+    world.windows = X11Read::Ready(vec![window(1), window(2)]);
     *world.closes.borrow_mut() = vec![Err(ControlError::BadWindow)];
     world.exits_on_close = true;
     close(&world, &request()).expect("the second window closed the app");
@@ -218,7 +218,7 @@ fn a_window_that_vanished_is_not_a_failed_send() {
 fn a_stale_close_target_refuses_further_sends_and_preserves_prior_delivery() {
     for sent_first in [false, true] {
         let mut world = Fake::new(Liveness::Alive);
-        world.windows = ControlRead::Ready(vec![window(1), window(2), window(3)]);
+        world.windows = X11Read::Ready(vec![window(1), window(2), window(3)]);
         let mut results = world.closes.borrow_mut();
         if sent_first {
             results.push(Ok(()));
@@ -243,7 +243,7 @@ fn a_stale_close_target_refuses_further_sends_and_preserves_prior_delivery() {
 #[test]
 fn a_stale_window_after_a_delivered_close_stays_delivered_unverified() {
     let mut world = Fake::new(Liveness::Alive);
-    world.windows = ControlRead::Ready(vec![window(1), window(2)]);
+    world.windows = X11Read::Ready(vec![window(1), window(2)]);
     let mut closes = world.closes.borrow_mut();
     closes.push(Ok(()));
     closes.push(Err(ControlError::StaleWindow));
@@ -256,7 +256,7 @@ fn a_stale_window_after_a_delivered_close_stays_delivered_unverified() {
 #[test]
 fn a_deadline_in_the_middle_of_the_fan_out_is_a_timeout_not_a_failed_send() {
     let mut world = Fake::new(Liveness::Alive);
-    world.windows = ControlRead::Ready(vec![window(1), window(2), window(3)]);
+    world.windows = X11Read::Ready(vec![window(1), window(2), window(3)]);
     world.expire_after_closes = Some(1);
     let error = close(&world, &request()).expect_err("times out");
     assert_eq!(error.code, ErrorCode::Timeout);
@@ -276,7 +276,7 @@ fn a_deadline_before_the_first_send_is_a_timeout_that_was_not_delivered() {
 #[test]
 fn a_graceful_timeout_is_the_envelope_macos_and_windows_pin() {
     let mut world = Fake::new(Liveness::Alive);
-    world.late = ControlRead::Ready(vec![window(1), dialog(2)]);
+    world.late = X11Read::Ready(vec![window(1), dialog(2)]);
     let error = close(&world, &request()).expect_err("the app stays");
     assert_eq!(error.code, ErrorCode::Timeout);
     assert_eq!(error.disposition, DeliverySemantics::delivered_unverified());

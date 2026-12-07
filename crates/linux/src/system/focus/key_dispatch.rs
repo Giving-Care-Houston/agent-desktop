@@ -11,8 +11,8 @@ use crate::system::display::session_capabilities::{DesktopTransport, SessionCapa
 use crate::system::display::session_route::{Intent, Route};
 use crate::system::process::process_lookup::Lookup;
 use crate::system::window::window_ops::{require_complete_frames, windows_of_process};
-use crate::system::x11::stacking::stacking_source::StackingSource;
-use crate::system::x11::{DisplayReader, X11State};
+use crate::system::x11::stacking::types::StackingSource;
+use crate::system::x11::{ClientList, DisplayReader, X11Read};
 use crate::system::{
     SharedBus, listed_app_name,
     process::{proc_stat, process_facts},
@@ -49,7 +49,8 @@ impl KeyWorld for LiveKeys<'_> {
         pid: u32,
         deadline: Deadline,
     ) -> Result<Option<WindowInfo>, AdapterError> {
-        let (windows, read) = windows_of_process(self.bus, pid, deadline)?;
+        let (windows, read) =
+            windows_of_process(self.bus, &SessionCapabilities::current(), pid, deadline)?;
         let focused = windows.into_iter().find(|window| window.state.is_focused);
         if focused.is_none() {
             require_complete_frames(read)?;
@@ -58,7 +59,10 @@ impl KeyWorld for LiveKeys<'_> {
     }
 
     fn active_client_pid(&self, deadline: Deadline) -> Option<u32> {
-        let X11State::Ready { active, clients } = DisplayReader.clients_within(deadline) else {
+        let caps = SessionCapabilities::current();
+        let X11Read::Ready(ClientList { active, clients }) =
+            DisplayReader::new(&caps).clients_within(deadline)
+        else {
             return None;
         };
         let active = active?;

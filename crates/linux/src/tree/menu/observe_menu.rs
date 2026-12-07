@@ -1,9 +1,12 @@
+use std::sync::Arc;
+
 use agent_desktop_core::{
     AdapterError, Deadline, ErrorCode, ObservationRequest, ObservationRoot, ObservationSource,
     ObservedTree, SnapshotSurface, WindowInfo,
 };
 
 use crate::system::SharedBus;
+use crate::system::display::session_capabilities::SessionCapabilities;
 use crate::system::menu::menu_surface::{MenuPopup, popups_of};
 use crate::tree::element::ancestry;
 use crate::tree::placement::node_position::place_nodes;
@@ -108,6 +111,7 @@ fn outermost(popups: Vec<MenuPopup>) -> Result<MenuPopup, AdapterError> {
 /// window.
 pub(crate) fn observe_menu(
     bus: &SharedBus,
+    caps: &Arc<SessionCapabilities>,
     window: &WindowInfo,
     request: &ObservationRequest,
 ) -> Result<ObservedTree, AdapterError> {
@@ -122,11 +126,10 @@ pub(crate) fn observe_menu(
         ..WalkLimits::for_request(&request)
     };
     let started = std::time::Instant::now();
-    use crate::system::x11::{self, MonitorReader, MonitorSource};
-    let displays = x11::start(|| MonitorReader.read());
+    let displays = crate::system::x11::MonitorReader::new(caps).start_read();
     let mut walk = walk_tree(bus, &root, &limits, request.deadline)?;
     let context = popup.context.clone();
-    place_nodes(bus, &mut walk, request.deadline)?;
+    place_nodes(bus, caps, &mut walk, request.deadline)?;
     let complete = walk.complete;
     let displays = match displays.finish(request.deadline.capped(std::time::Duration::ZERO)) {
         Some(Ok(monitors)) => Some(

@@ -2,8 +2,10 @@ use agent_desktop_core::ErrorCode;
 
 use super::fakes::*;
 use super::*;
-use crate::system::capture::window_xid::XidOutcome;
-use crate::system::x11::capture::grab_error::GrabError;
+use crate::system::window::native_correlation::NativeCorrelation;
+use crate::system::x11::X11Read;
+use crate::system::x11::capture::grab::GrabError;
+use crate::tree::test_support::helpers::rect;
 
 fn reason_of(error: &AdapterError) -> Option<&str> {
     error
@@ -35,7 +37,11 @@ fn a_standard_window_is_grabbed_as_its_frame_at_its_own_origin() {
 #[test]
 fn several_clients_are_ambiguous_with_the_candidate_count() {
     let rig = Rig::standard();
-    rig.lookup.xids.set(vec![XidOutcome::Several(vec![1, 2])]);
+    rig.lookup
+        .correlations
+        .set(vec![X11Read::Ready(NativeCorrelation::Ambiguous(vec![
+            1, 2,
+        ]))]);
     let error = capture(&rig.env(), &target(), false, deadline()).expect_err("ambiguous");
     assert_eq!(error.code, ErrorCode::AmbiguousTarget);
     assert_eq!(
@@ -51,12 +57,15 @@ fn several_clients_are_ambiguous_with_the_candidate_count() {
 #[test]
 fn no_client_and_no_manager_keep_their_codes() {
     for (outcome, code) in [
-        (XidOutcome::NoClient, ErrorCode::ActionFailed),
-        (XidOutcome::NoManager, ErrorCode::PlatformNotSupported),
-        (XidOutcome::Unavailable, ErrorCode::PlatformNotSupported),
+        (
+            X11Read::Ready(NativeCorrelation::Incomplete),
+            ErrorCode::ActionFailed,
+        ),
+        (X11Read::NoManager, ErrorCode::PlatformNotSupported),
+        (X11Read::Unavailable, ErrorCode::PlatformNotSupported),
     ] {
         let rig = Rig::standard();
-        rig.lookup.xids.set(vec![outcome]);
+        rig.lookup.correlations.set(vec![outcome]);
         let error = capture(&rig.env(), &target(), false, deadline()).expect_err("refused");
         assert_eq!(error.code, code);
     }
@@ -65,9 +74,10 @@ fn no_client_and_no_manager_keep_their_codes() {
 #[test]
 fn a_different_xid_after_the_grab_is_stale_and_returns_no_image() {
     let rig = Rig::standard();
-    rig.lookup
-        .xids
-        .set(vec![XidOutcome::One(CLIENT), XidOutcome::One(99)]);
+    rig.lookup.correlations.set(vec![
+        X11Read::Ready(NativeCorrelation::UniqueBijection(CLIENT)),
+        X11Read::Ready(NativeCorrelation::UniqueBijection(99)),
+    ]);
     let error = capture(&rig.env(), &target(), false, deadline()).expect_err("stale");
     assert_eq!(error.code, ErrorCode::StaleRef);
     assert_eq!(rig.grabber.grab_count(), 1);
@@ -77,12 +87,12 @@ fn a_different_xid_after_the_grab_is_stale_and_returns_no_image() {
 fn the_same_xid_with_a_moved_frame_after_the_grab_is_stale() {
     let rig = Rig::standard();
     let before = Drawn {
-        rect: extents(100, 100, 1002, 739),
+        rect: rect(100, 100, 1002, 739),
         parent: None,
         state: 0,
     };
     let after = Drawn {
-        rect: extents(300, 100, 1002, 739),
+        rect: rect(300, 100, 1002, 739),
         ..before.clone()
     };
     rig.grabber.describe_as(FRAME, vec![before, after]);
@@ -127,7 +137,7 @@ fn an_unmapped_window_names_the_missing_compositor_and_asks_for_a_restore() {
         rig.grabber.describe_as(
             CLIENT,
             vec![Drawn {
-                rect: extents(1, 38, 1000, 700),
+                rect: rect(1, 38, 1000, 700),
                 parent: Some(FRAME),
                 state: 2,
             }],
@@ -193,7 +203,7 @@ fn a_client_side_shadow_is_cropped_from_the_captured_client_area() {
 
 #[test]
 fn an_invalid_shadow_is_ignored() {
-    let rect = extents(0, 0, 20, 20);
+    let rect = rect(0, 0, 20, 20);
     for shadow in [
         FrameExtents {
             left: 10,

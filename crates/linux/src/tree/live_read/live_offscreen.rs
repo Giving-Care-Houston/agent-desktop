@@ -1,23 +1,24 @@
 use std::collections::{HashMap, VecDeque};
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use agent_desktop_core::Deadline;
-use futures_util::future::join4;
+use futures_util::future::join3;
 use zbus::Connection;
 
 use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
 use crate::system::process::toolkit_id::ToolkitId;
+use crate::system::window::surface_share::read_surface_shared;
+use crate::system::x11::popup_owner::PopupOwner;
+use crate::system::x11::protocol::FrameWindow;
+use crate::system::x11::protocol::WindowX11State;
 use crate::system::x11::stacking::frame_window_state;
-use crate::system::x11::window::frame_window::FrameWindow;
-use crate::system::x11::window::window_x11_state::WindowX11State;
-use crate::system::x11::{self, DisplayReader, FrameFacts, MonitorReader, MonitorSource};
+use crate::system::x11::{DisplayReader, MonitorReader};
 use crate::system::{ACCESSIBLE_INTERFACE, REGISTRY_ROOT_PATH, SharedBus, shell, within};
 use crate::tree::placement::Placement;
 use crate::tree::placement::offscreen::{OffscreenInput, offscreen};
-use crate::tree::properties::liveness::Liveness;
-use crate::tree::properties::node_read::{call, get_one, string_value};
+use crate::tree::placement::transform::{Transform, Uncalibrated};
+use crate::tree::properties::node_read::call;
 use crate::tree::properties::toolkit_trust::{read_toolkit, reports_global_position};
-use crate::tree::surfaces::twin_frames::read_twins;
 use crate::tree::surfaces::window_extents::read_window_extents;
 use crate::tree::surfaces::window_tie::WindowTie;
 use crate::tree::vocabulary::state_bits::{ICONIFIED, StateBits};
@@ -111,20 +112,18 @@ pub(crate) fn global_position(bus: &SharedBus, element: &AtspiElement, deadline:
     reports_global_position(&toolkit_of(bus, element, deadline))
 }
 
-/// The frame's iconified bit, title and screen extents. A missing or unreadable
-/// state leaves iconification unknown; unreadable title
-/// and extents remain absent rather than becoming empty values.
+/// The frame's iconified bit and screen extents. A missing or unreadable
+/// state leaves iconification unknown; unreadable extents remain absent
+/// rather than becoming empty values.
 pub(crate) struct FrameRead {
     pub(crate) iconified: Option<bool>,
     role: Option<u32>,
-    pub(crate) title: Option<String>,
     pub(crate) screen: Option<Extents>,
 }
 
 async fn read_frame(connection: &Connection, frame: &AtspiElement) -> FrameRead {
-    let (state, title, extents, role) = join4(
+    let (state, extents, role) = join3(
         call(connection, frame, ACCESSIBLE_INTERFACE, "GetState", &()),
-        get_one(connection, frame, "Name", string_value, Liveness::Alive),
         shell::light::extents_of(connection, frame),
         call(connection, frame, ACCESSIBLE_INTERFACE, "GetRole", &()),
     )
@@ -138,7 +137,6 @@ async fn read_frame(connection: &Connection, frame: &AtspiElement) -> FrameRead 
             .ok()
             .and_then(|reply| reply.body().deserialize::<u32>().ok()),
         iconified: words.map(|words| StateBits::new(&words).has(ICONIFIED)),
-        title: title.ok().and_then(|field| field.present().cloned()),
         screen: extents,
     }
 }
@@ -160,12 +158,17 @@ fn wholly_outside(placement: &Placement) -> bool {
 /// is iconified, the toolkit, and what the display server says about the
 /// window, and the displays the screen rectangle is judged against. Every part
 /// that could not be read stays absent; nothing is guessed.
-pub(crate) fn placement(bus: &SharedBus, element: &AtspiElement, deadline: Deadline) -> Placement {
+pub(crate) fn placement(
+    bus: &SharedBus,
+    caps: &Arc<SessionCapabilities>,
+    element: &AtspiElement,
+    deadline: Deadline,
+) -> Placement {
     if shell::is_shell_element(element) {
         return shell::live_state::placement(bus, element, deadline);
     }
-    let pending = x11::start(|| MonitorReader.read());
-    let mut placed = place(bus, element, deadline);
+    let pending = MonitorReader::new(caps).start_read();
+    let mut placed = place(caps, bus, element, deadline);
     placed.displays = match pending.finish(deadline) {
         Some(Ok(monitors)) => Some(monitors.into_iter().map(|monitor| monitor.bounds).collect()),
         _ => None,
@@ -173,7 +176,72 @@ pub(crate) fn placement(bus: &SharedBus, element: &AtspiElement, deadline: Deadl
     placed
 }
 
-fn place(bus: &SharedBus, element: &AtspiElement, deadline: Deadline) -> Placement {
+/// [`placement`] without the display list, for aiming a pointer: nothing
+/// that aims reads the displays.
+pub(crate) fn pointer_placement(
+    bus: &SharedBus,
+    caps: &Arc<SessionCapabilities>,
+    element: &AtspiElement,
+    deadline: Deadline,
+) -> Placement {
+    if shell::is_shell_element(element) {
+        return shell::live_state::placement(bus, element, deadline);
+    }
+    place(caps, bus, element, deadline)
+}
+
+/// The managed client that owns the popup `element` belongs to: the unique X
+/// client of its menu owner's or combo box's window, when it has one.
+pub(crate) fn popup_owner(
+    bus: &SharedBus,
+    caps: &Arc<SessionCapabilities>,
+    element: &AtspiElement,
+    deadline: Deadline,
+) -> PopupOwner {
+    element
+        .menu_owner()
+        .or_else(|| element.ancestry().combo_owner())
+        .and_then(|owner| {
+            read_surface_shared(bus, caps, &owner, deadline)
+                .ok()
+                .flatten()
+        })
+        .and_then(|(_, state)| state.unique_client())
+        .map_or(PopupOwner::Unknown, PopupOwner::Client)
+}
+
+/// Only the transform of the element's frame and its toolkit: what a global
+/// toolkit's bounds need to be put in X pixels, with none of the window
+/// rectangles that the state projection reads.
+pub(crate) fn transform_placement(
+    bus: &SharedBus,
+    caps: &Arc<SessionCapabilities>,
+    element: &AtspiElement,
+    deadline: Deadline,
+) -> Placement {
+    if shell::is_shell_element(element) {
+        return shell::live_state::placement(bus, element, deadline);
+    }
+    Placement {
+        toolkit: toolkit_of(bus, element, deadline),
+        transform: element
+            .frame()
+            .and_then(|frame| {
+                read_surface_shared(bus, caps, frame, deadline)
+                    .ok()
+                    .flatten()
+            })
+            .and_then(|(_, state)| state.pointer_transform()),
+        ..Placement::default()
+    }
+}
+
+fn place(
+    caps: &Arc<SessionCapabilities>,
+    bus: &SharedBus,
+    element: &AtspiElement,
+    deadline: Deadline,
+) -> Placement {
     let toolkit = toolkit_of(bus, element, deadline);
     let mut placed = Placement {
         node: read_window_extents(bus, element, deadline),
@@ -181,10 +249,7 @@ fn place(bus: &SharedBus, element: &AtspiElement, deadline: Deadline) -> Placeme
             .scroll_container()
             .and_then(|container| read_window_extents(bus, container, deadline)),
         wayland_unplaced: !reports_global_position(&toolkit)
-            && matches!(
-                SessionCapabilities::current().desktop(),
-                DesktopTransport::Wayland(_)
-            ),
+            && matches!(caps.desktop(), DesktopTransport::Wayland(_)),
         toolkit,
         ..Placement::default()
     };
@@ -217,37 +282,20 @@ fn place(bus: &SharedBus, element: &AtspiElement, deadline: Deadline) -> Placeme
         .and_then(|read| read.screen)
         .zip(placed.node)
         .and_then(|(screen, window)| {
-            DisplayReader::popup_containing(element.pid(), screen, window, deadline)
+            DisplayReader::new(caps).popup_containing(
+                element.pid(),
+                (screen, window),
+                popup_owner(bus, caps, element, deadline),
+                deadline,
+            )
         });
         apply_popup(&mut placed, popup);
         return placed;
     }
     let global = reports_global_position(&placed.toolkit);
     let skipped = placed.frame_iconified == Some(true) || (wholly_outside(&placed) && global);
-    let facts = || {
-        read.title.clone().map(|title| FrameFacts {
-            size_identity: title.is_empty()
-                && crate::system::window::frame_identity::permits_on_bus(
-                    bus,
-                    frame,
-                    &placed.toolkit,
-                    read.screen,
-                    deadline,
-                ),
-            pid: frame.pid(),
-            title,
-            extents: read.screen,
-            global_position: global,
-        })
-    };
-    let twins = |title: &str| {
-        within(deadline, async {
-            Ok(read_twins(connection.inner(), frame, title).await)
-        })
-        .ok()
-        .flatten()
-    };
     let window = std::cell::Cell::new(FrameWindow::Unknown);
+    let transform = std::cell::Cell::new(None);
     let (popup_origin, x11) = select_frame_origin(
         crate::tree::placement::popup_frame::uses_popup_origin(
             read.role,
@@ -255,14 +303,25 @@ fn place(bus: &SharedBus, element: &AtspiElement, deadline: Deadline) -> Placeme
             element.is_menu_target(),
         ),
         placed.frame,
-        |size| DisplayReader::popup_origin(frame.pid(), size, deadline),
+        |size| {
+            DisplayReader::new(caps).popup_origin(
+                frame.pid(),
+                size,
+                popup_owner(bus, caps, element, deadline),
+                deadline,
+            )
+        },
         || {
             if skipped {
                 return None;
             }
-            let facts = facts()?;
-            let found =
-                frame_window_state(&DisplayReader, deadline, &facts, || twins(&facts.title));
+            let found = match read_surface_shared(bus, caps, frame, deadline) {
+                Ok(Some((_, state))) => {
+                    transform.set(state.pointer_transform());
+                    frame_window_state(&DisplayReader::new(caps), deadline, &state)
+                }
+                Ok(None) | Err(_) => FrameWindow::Unknown,
+            };
             window.set(found);
             match found {
                 FrameWindow::Client(state) => Some(state),
@@ -270,11 +329,29 @@ fn place(bus: &SharedBus, element: &AtspiElement, deadline: Deadline) -> Placeme
             }
         },
     );
+    if popup_origin.is_none()
+        && crate::tree::placement::popup_frame::uses_popup_origin(
+            read.role,
+            &placed.toolkit,
+            element.is_menu_target(),
+        )
+        && placed.frame.is_some_and(|logical| {
+            DisplayReader::new(caps).popup_is_scaled(
+                frame.pid(),
+                (logical.width, logical.height),
+                popup_owner(bus, caps, element, deadline),
+                deadline,
+            )
+        })
+    {
+        transform.set(Some(Transform::Uncalibrated(Uncalibrated::PopupUnmeasured)));
+    }
     placed.tie = match window.get() {
         FrameWindow::Tied { hidden } if !global => Some(WindowTie { hidden }),
         FrameWindow::Tied { .. } | FrameWindow::Client(_) | FrameWindow::Unknown => None,
     };
     placed.popup_origin = popup_origin;
+    placed.transform = transform.get();
     placed.x11 = x11;
     placed
 }
@@ -291,9 +368,8 @@ pub(crate) fn select_frame_origin(
 ) -> (Option<(i32, i32)>, Option<WindowX11State>) {
     if popup_frame {
         let origin = frame.and_then(|frame| {
-            popup((frame.width, frame.height)).and_then(|origin| {
-                crate::tree::placement::frame_geometry::popup_origin(origin, frame)
-            })
+            popup((frame.width, frame.height))
+                .and_then(|origin| crate::tree::placement::calibrate::popup_origin(origin, frame))
         });
         (origin, None)
     } else {
@@ -312,7 +388,6 @@ fn apply_popup(placed: &mut Placement, popup: Option<crate::system::x11::PopupWi
         hidden: false,
         client_origin: (popup.bounds.x, popup.bounds.y),
         shadow: (0, 0, 0, 0),
-        scale: 1,
     });
 }
 

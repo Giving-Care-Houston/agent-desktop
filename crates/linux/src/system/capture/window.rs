@@ -10,9 +10,9 @@ use super::window_unit::{Unit, choose};
 use super::window_xid::xid_or_error;
 use crate::system::capture::capture_env::CaptureEnv;
 use crate::system::x11::FrameExtents;
-use crate::system::x11::capture::grab_error::GrabError;
-use crate::system::x11::capture::grab_rect::GrabRect;
-use crate::system::x11::capture::map_state::MapState;
+use crate::system::x11::capture::grab::GrabError;
+use crate::system::x11::capture::grab::GrabRect;
+use crate::system::x11::capture::grab::MapState;
 use crate::tree::Extents;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -171,8 +171,8 @@ fn recheck(
     plain_over: Option<Extents>,
 ) -> Result<(), AdapterError> {
     ctx.deadline.ensure_remaining()?;
-    ctx.env.lookup.resolve(&ctx.window, ctx.deadline)?;
-    let xid = xid_or_error(ctx.env.lookup.xid(&ctx.window, ctx.deadline))?;
+    let (_, state) = (ctx.env.read_window)(&ctx.window, ctx.deadline)?;
+    let xid = xid_or_error(state.correlation)?;
     if xid != ctx.xid {
         return Err(changed());
     }
@@ -213,8 +213,8 @@ pub(crate) fn capture(
     if (env.stopped)(window.pid.get()) {
         return Err(stopped(window));
     }
-    let resolved = env.lookup.resolve(window, deadline)?;
-    let xid = match xid_or_error(env.lookup.xid(&resolved, deadline)) {
+    let (resolved, state) = (env.read_window)(window, deadline)?;
+    let xid = match xid_or_error(state.correlation) {
         Err(_) if (env.stopped)(window.pid.get()) => return Err(stopped(window)),
         outcome => outcome?,
     };
@@ -248,7 +248,7 @@ pub(crate) fn capture(
         Err(error) => return Err(grab_failure(error, deadline)),
     };
     recheck(&ctx, &before, plain.then_some(rect))?;
-    let displays = env.lookup.displays(deadline).unwrap_or_default();
+    let displays = (env.read_displays)(deadline).unwrap_or_default();
     let scale = scale_for(&displays, ctx.window.bounds.unwrap_or_else(|| rect.into()));
     let (width, height) = (raw.width, raw.height);
     let rgb = (env.decode)(&raw)?;

@@ -9,7 +9,7 @@ use agent_desktop_core::{
 
 use crate::actions::physical_target::tests::fake::FakeWorld;
 use crate::input::physical::target_pointer::{ClickSpec, click_steps};
-use crate::system::x11::window::window_x11_state::WindowX11State;
+use crate::system::x11::protocol::WindowX11State;
 use crate::tree::element::ancestry::Ancestry;
 use crate::tree::live_read::live_project::{live_element, pointer_rect};
 use crate::tree::observe::node_evidence::evidence_for;
@@ -68,8 +68,12 @@ impl Sidebar {
                 client_id: 7,
                 shadow: (0, 0, 0, 0),
                 hidden: false,
-                scale: 1,
             }),
+            transform: Some(crate::tree::placement::transform::Transform::at_for_test(
+                4,
+                (100, 100),
+                crate::tree::placement::transform::Space::Window,
+            )),
             ..Placement::default()
         };
         Self {

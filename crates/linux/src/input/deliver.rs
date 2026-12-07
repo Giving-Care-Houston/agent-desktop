@@ -21,14 +21,16 @@ pub(crate) fn send_plans(
     gate: Gate<'_>,
     lease: &InteractionLease,
 ) -> Result<Delivery, AdapterError> {
-    match input_route(caps, Intent::Pointer, lease.deadline())? {
+    let delivery = match input_route(caps, Intent::Pointer, lease.deadline())? {
         Route::X11(display) => session::run(&display, plans, gate, lease),
         Route::MutterRemoteDesktop
         | Route::PortalScreenshot
         | Route::WlClipboardTool
         | Route::Unknown
         | Route::Unavailable(_) => Err(keysym_send::pointer_refusal("pointer_and_chord_input")),
-    }
+    };
+    crate::system::window::surface_share::forget_shared();
+    delivery
 }
 
 pub(crate) fn send_keysyms(

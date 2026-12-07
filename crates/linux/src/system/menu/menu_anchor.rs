@@ -1,3 +1,4 @@
+use crate::system::display::session_capabilities::SessionCapabilities;
 use agent_desktop_core::{AdapterError, Deadline, ProcessIdentity, WindowInfo};
 
 use super::inventory_reader::Inventory;
@@ -49,7 +50,13 @@ fn collect_targets(
 ) -> Result<(Vec<AtspiElement>, bool), AdapterError> {
     let registry = read_registry_for(bus, Some(pid), deadline)?;
     let owned = owned_by(pid);
-    let (windows, outcomes) = read_selected(bus, &registry, &owned, deadline)?;
+    let (windows, outcomes) = read_selected(
+        bus,
+        &SessionCapabilities::current(),
+        &registry,
+        &owned,
+        deadline,
+    )?;
     let unread = outcomes
         .iter()
         .any(|outcome| outcome.read != RootRead::Read);

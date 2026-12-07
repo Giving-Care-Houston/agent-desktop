@@ -57,6 +57,7 @@ pub(crate) fn click_steps(
     if is_wayland_pointer(&world.route(Intent::Pointer, deadline)?) {
         return Err(world.pointer_refusal("click"));
     }
+    let _scope = crate::system::window::surface_share::SurfaceScope::open();
     let at = aim_point(world, element, spec.verified.as_ref(), deadline)?;
     let map = Keymap::default();
     validate_mouse_click_count(spec.count)?;
@@ -95,6 +96,7 @@ pub(crate) fn scroll_steps(
     if is_wayland_pointer(&world.route(Intent::Pointer, deadline)?) {
         return Err(world.pointer_refusal("scroll"));
     }
+    let _scope = crate::system::window::surface_share::SurfaceScope::open();
     let at = aim_point(world, element, None, deadline)?;
     let map = Keymap::default();
     let plans =
@@ -157,6 +159,9 @@ pub(crate) fn send_bursts(
                 Ok(deadline)
             }
             .and_then(|check| {
+                if next > 0 {
+                    crate::system::window::surface_share::forget_shared();
+                }
                 world
                     .validate_pointer(element, at, check)
                     .map_err(|error| clock.explain(error, check, deadline))

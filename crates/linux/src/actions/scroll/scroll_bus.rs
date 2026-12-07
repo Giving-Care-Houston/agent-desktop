@@ -1,3 +1,6 @@
+use std::sync::Arc;
+
+use crate::system::display::session_capabilities::SessionCapabilities;
 use agent_desktop_core::{AdapterError, Deadline, ErrorCode, NativeHandle, tree::state};
 use futures_util::future::join3;
 use zbus::Connection;
@@ -11,9 +14,9 @@ use crate::actions::context::Target;
 use crate::actions::write::mutation::{WriteKind, WriteReply};
 use crate::actions::write::write_call::{Call, invoke};
 use crate::system::process::toolkit_id::ToolkitId;
-use crate::system::window::window_filter::frame_state;
-use crate::system::x11::stacking::stacking_source::StackingSource;
-use crate::system::x11::{DisplayReader, X11Client, X11State};
+use crate::system::window::surface_state::frame_state;
+use crate::system::x11::stacking::types::StackingSource;
+use crate::system::x11::{ClientList, DisplayReader, X11Client, X11Read};
 use crate::system::{PROPERTIES_INTERFACE, SharedBus, within};
 use crate::tree::live_read::live_offscreen::toolkit_of;
 use crate::tree::surfaces::window_extents::read_window_extents;
@@ -30,6 +33,7 @@ const TOP_LEFT: u32 = 0;
 /// `ScrollTo`, finds the scroll bar and writes its `Value`.
 pub(crate) struct BusPort<'a> {
     bus: &'a SharedBus,
+    caps: &'a Arc<SessionCapabilities>,
     handle: &'a NativeHandle,
     element: &'a AtspiElement,
     deadline: Deadline,
@@ -40,12 +44,14 @@ pub(crate) struct BusPort<'a> {
 impl<'a> BusPort<'a> {
     pub(crate) fn new(
         bus: &'a SharedBus,
+        caps: &'a Arc<SessionCapabilities>,
         handle: &'a NativeHandle,
         element: &'a AtspiElement,
         deadline: Deadline,
     ) -> Self {
         Self {
             bus,
+            caps,
             handle,
             element,
             deadline,
@@ -83,8 +89,10 @@ impl<'a> BusPort<'a> {
     }
 
     fn every_window_hidden(&self) -> bool {
-        match DisplayReader.clients_within(self.deadline) {
-            X11State::Ready { clients, .. } => every_window_hidden(&clients, self.element.pid()),
+        match DisplayReader::new(self.caps).clients_within(self.deadline) {
+            X11Read::Ready(ClientList { clients, .. }) => {
+                every_window_hidden(&clients, self.element.pid())
+            }
             _ => false,
         }
     }
@@ -219,7 +227,7 @@ impl ScrollPort for BusPort<'_> {
     }
 
     fn view(&mut self) -> Result<View, AdapterError> {
-        let Some(read) = get_live_state(self.bus, self.handle, self.deadline)? else {
+        let Some(read) = get_live_state(self.bus, self.caps, self.handle, self.deadline)? else {
             return Ok(View {
                 offscreen: None,
                 hidden: false,
@@ -231,6 +239,7 @@ impl ScrollPort for BusPort<'_> {
             && super::scroll_plan::viewport_clipped(
                 &crate::tree::live_read::live_offscreen::placement(
                     self.bus,
+                    self.caps,
                     self.element,
                     self.deadline,
                 ),
@@ -243,7 +252,7 @@ impl ScrollPort for BusPort<'_> {
             .with_disposition(agent_desktop_core::DeliverySemantics::not_delivered()));
         }
         let bounds_provable = read.offscreen == Some(true)
-            || get_element_bounds(self.bus, self.handle, self.deadline)?.is_some();
+            || get_element_bounds(self.bus, self.caps, self.handle, self.deadline)?.is_some();
         Ok(View {
             offscreen: read.offscreen,
             hidden: read.states.iter().any(|token| token == state::HIDDEN),
@@ -253,7 +262,7 @@ impl ScrollPort for BusPort<'_> {
     }
 
     fn observe(&mut self) -> Result<Option<bool>, AdapterError> {
-        match get_live_state(self.bus, self.handle, self.deadline) {
+        match get_live_state(self.bus, self.caps, self.handle, self.deadline) {
             Ok(read) => Ok(read.and_then(|read| read.offscreen)),
             Err(error) if error.code == ErrorCode::Timeout => Ok(None),
             Err(error) => Err(error),
@@ -263,6 +272,7 @@ impl ScrollPort for BusPort<'_> {
     fn scroll_to(&mut self) -> Result<bool, AdapterError> {
         let target = Target {
             bus: self.bus,
+            caps: self.caps,
             handle: self.handle,
             element: self.element,
             deadline: self.deadline,
@@ -359,6 +369,7 @@ impl ScrollPort for BusPort<'_> {
         let handle = bar.clone().into_native_handle();
         let target = Target {
             bus: self.bus,
+            caps: self.caps,
             handle: &handle,
             element: bar,
             deadline: self.deadline,

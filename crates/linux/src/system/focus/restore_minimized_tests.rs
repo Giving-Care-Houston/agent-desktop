@@ -2,6 +2,7 @@ use std::cell::{Cell, RefCell};
 use std::time::Duration;
 
 use super::*;
+use crate::system::x11::X11Read;
 use crate::tree::Extents;
 
 struct World {
@@ -37,13 +38,13 @@ impl LiftWorld for World {
         self.activation
     }
 
-    fn facts(&self, _client: u32, _deadline: Deadline) -> ControlRead<WindowFacts> {
+    fn facts(&self, _client: u32, _deadline: Deadline) -> X11Read<WindowFacts> {
         if self.unreadable {
-            return ControlRead::Unavailable;
+            return X11Read::Unavailable;
         }
         let seen = self.hidden_reads.get();
         self.hidden_reads.set(seen + 1);
-        ControlRead::Ready(WindowFacts {
+        X11Read::Ready(WindowFacts {
             client: Extents {
                 x: 0,
                 y: 0,

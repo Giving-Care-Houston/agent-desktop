@@ -17,10 +17,10 @@ use super::*;
 
 pub(super) const CHILD: &str = "AD_BUS_RECOVERY_CHILD";
 
-struct Daemon(Child, String);
+pub(crate) struct Daemon(Child, String);
 
 impl Daemon {
-    fn start(argument: &str) -> Self {
+    pub(crate) fn start(argument: &str) -> Self {
         let mut child = Command::new("dbus-daemon")
             .args(["--nofork", "--print-address=1", argument])
             .stdout(Stdio::piped())
@@ -33,7 +33,7 @@ impl Daemon {
         Self(child, address.trim().to_owned())
     }
 
-    fn address(&self) -> &str {
+    pub(crate) fn address(&self) -> &str {
         &self.1
     }
 }
@@ -43,6 +43,15 @@ impl Drop for Daemon {
         let _ = self.0.kill();
         let _ = self.0.wait();
     }
+}
+
+pub(crate) fn bus_config(directory: &Path) -> String {
+    std::fs::create_dir_all(directory.join("services")).expect("the services directory");
+    let config = directory.join("bus.conf");
+    std::fs::write(&config, format!(
+        "<!DOCTYPE busconfig PUBLIC \"-//freedesktop//DTD D-BUS Bus Configuration 1.0//EN\" \"http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd\"><busconfig><type>session</type><listen>unix:tmpdir={}</listen><servicedir>{}/services</servicedir><policy context=\"default\"><allow send_destination=\"*\"/><allow receive_sender=\"*\"/><allow own=\"*\"/><allow user=\"*\"/></policy></busconfig>", directory.display(), directory.display()
+    )).expect("the bus configuration");
+    format!("--config-file={}", config.display())
 }
 
 struct Scratch(PathBuf);
@@ -132,11 +141,7 @@ impl Fixture {
             ),
         )
         .expect("the activation service file");
-        let config = directory.0.join("bus.conf");
-        std::fs::write(&config, format!(
-            "<!DOCTYPE busconfig PUBLIC \"-//freedesktop//DTD D-BUS Bus Configuration 1.0//EN\" \"http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd\"><busconfig><type>session</type><listen>unix:tmpdir={}</listen><servicedir>{}/services</servicedir><policy context=\"default\"><allow send_destination=\"*\"/><allow receive_sender=\"*\"/><allow own=\"*\"/><allow user=\"*\"/></policy></busconfig>", directory.0.display(), directory.0.display()
-        )).expect("the bus configuration");
-        let daemon_config = format!("--config-file={}", config.display());
+        let daemon_config = bus_config(&directory.0);
         let session = Daemon::start(&daemon_config);
         let accessibility = Daemon::start(&daemon_config);
         let server = registry(accessibility.address());

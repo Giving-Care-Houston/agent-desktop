@@ -151,7 +151,14 @@ pub(crate) fn list_wayland_displays(deadline: Deadline) -> Result<Vec<DisplayInf
 /// answers; on Wayland Mutter is the only measured source and a session
 /// without it is `PLATFORM_NOT_SUPPORTED`.
 pub(crate) fn list_displays(deadline: Deadline) -> Result<Vec<DisplayInfo>, AdapterError> {
-    let caps = SessionCapabilities::current();
+    list_displays_in(&SessionCapabilities::current(), deadline)
+}
+
+/// `list_displays` for the session `caps` describes.
+pub(crate) fn list_displays_in(
+    caps: &SessionCapabilities,
+    deadline: Deadline,
+) -> Result<Vec<DisplayInfo>, AdapterError> {
     match backend::displays(caps.desktop(), deadline)? {
         Some(displays) => Ok(displays),
         None => decide(caps.desktop(), None, None),
@@ -165,6 +172,7 @@ mod tests;
 pub(crate) mod backend;
 pub(crate) mod display_error;
 pub(crate) mod session_capabilities;
+mod session_generation;
 pub(crate) mod session_route;
 pub(crate) mod session_services;
 pub(crate) mod session_status;

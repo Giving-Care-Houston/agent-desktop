@@ -143,6 +143,7 @@ pub(in crate::actions) fn act(
     let handle = element.clone().into_native_handle();
     let target = Target {
         bus: session.adapter.bus(),
+        caps: crate::actions::context::test_caps(),
         handle: &handle,
         element: atspi_element(&handle)?,
         deadline: Deadline::standard()?,

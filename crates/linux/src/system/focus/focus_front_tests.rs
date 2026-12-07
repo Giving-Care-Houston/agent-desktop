@@ -1,14 +1,11 @@
 use super::*;
+use crate::tree::test_support::helpers::x11_client;
 
 fn client(id: u32, pid: u32, hidden: bool) -> X11Client {
     X11Client {
-        shadow: (0, 0, 0, 0),
-        id,
-        hidden,
         pid: Some(pid),
-        title: Default::default(),
-        extents: None,
-        bounds: None,
+        hidden,
+        ..x11_client(id)
     }
 }
 

@@ -5,7 +5,7 @@ use agent_desktop_core::{
 use super::fullscreen_route::paint;
 use super::window_context::grab_failure;
 use crate::system::capture::capture_env::CaptureEnv;
-use crate::system::x11::capture::grab_rect::GrabRect;
+use crate::system::x11::capture::grab::GrabRect;
 use crate::tree::Extents;
 
 fn invalid(message: String, count: usize) -> AdapterError {
@@ -132,7 +132,7 @@ pub(crate) fn capture(
     deadline: Deadline,
 ) -> Result<ImageBuffer, AdapterError> {
     deadline.ensure_remaining()?;
-    let displays = env.lookup.displays(deadline)?;
+    let displays = (env.read_displays)(deadline)?;
     let (index, display) = select(&displays, target)?;
     let area = area_of(display.bounds)?;
     deadline.ensure_remaining()?;
@@ -145,7 +145,7 @@ pub(crate) fn capture(
     let rgb = (env.decode)(&raw)?;
     drop(raw);
     deadline.ensure_remaining()?;
-    let after = env.lookup.displays(deadline)?;
+    let after = (env.read_displays)(deadline)?;
     if after.get(index) != Some(&display) {
         return Err(invalid(
             "The display changed while it was being captured".to_owned(),

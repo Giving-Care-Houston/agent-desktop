@@ -24,7 +24,7 @@ IDENTITY = [
 
 
 def split_cells(row):
-    cells, current, in_code, escaped = [], [], False, False
+    cells, current, escaped = [], [], False
     for char in row.strip():
         if escaped:
             current.append(char)
@@ -32,10 +32,7 @@ def split_cells(row):
         elif char == "\\":
             current.append(char)
             escaped = True
-        elif char == "`":
-            in_code = not in_code
-            current.append(char)
-        elif char == "|" and not in_code:
+        elif char == "|":
             cells.append("".join(current).strip())
             current = []
         else:

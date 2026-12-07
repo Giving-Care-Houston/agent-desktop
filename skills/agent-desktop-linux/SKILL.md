@@ -37,9 +37,7 @@ use a private session and runtime directory for isolated work.
   accessibility bus does not establish pointer, window-control, capture, shell,
   notification, or tray capability.
 - GTK refs can retain native element addresses and ancestry.
-  Chromium, Qt, and unknown-toolkit refs must be unique in the window or inside
-  their nearest unique ancestor. Take fresh refs after list changes; a narrower
-  drill does not disambiguate identical twins.
+  Chromium, Qt, and unknown-toolkit refs must be unique in the window or inside their nearest unique ancestor. Take fresh refs after list changes; a narrower drill does not disambiguate identical twins.
 - Element tokens exist for GTK3 and GTK4 refs; other toolkits resolve by the capture proof. A GTK ref whose element was destroyed lands on the one live element that matches its proof, and the result reports `details.ref_resolution` with `landed_on: replacement`: check it is the element you meant. A ref whose menu closed is `STALE_REF` with `details.kind` `surface_closed` or `menu_closed` and `retryable: false`: reopen the menu, snapshot it, and use the new ref.
 - A table reports `row_count` and `column_count`, and a large sheet is read by its cells
   in view. While a window shows a sheet read this way, a ref that carries no native element
@@ -52,18 +50,18 @@ use a private session and runtime directory for isolated work.
   `snapshot --root` to read their contents, not a menu-surface wait.
   Menu-role popups use the menu surface instead.
 - Popup and dialog openers can take the foreground and refuse headless.
-  Qt combo selection may need pointer input to commit rather than highlight a row.
+  Qt combo selection may need pointer input to commit rather than highlight a row: headless `select` of a combo option is refused `POLICY_DENIED` with `details.kind: pointer_required` and sends nothing. On X11 `--headed` on a closed combo returned `ACTION_FAILED` `hit_test_unproven`, not delivered, value unchanged; the option already shown returns `ok` with nothing sent.
   Stop on a headed-only refusal instead of changing mode. Headless `restore` of a minimized window and headless `minimize` of the focused window refuse with `POLICY_DENIED`; the system raises or moves focus.
 - Headless `focus-window` always returns `POLICY_DENIED` and sends nothing. A headless `focus` on a ref that takes key focus also returns `POLICY_DENIED`. Use `--headed focus-window` only when the user asks for a visible focus change.
 - A headless graceful `close-app` of a native Wayland client returns `ACTION_NOT_SUPPORTED` (`details.cause: wayland_session`). `--force` discards unsaved work.
   When it cannot read the focused window it fails with `POLICY_DENIED` (`details.kind: focus_unreadable`) before any close request is sent.
-- `press --app` works headless only when the target's window is active. Otherwise it sends nothing and returns `ACTION_FAILED`
-  (`details.check: window_active`), or `STALE_REF` when the window has no process identity.
+- `press --app` works headless only when the target's window is active. Otherwise it sends nothing and returns `ACTION_FAILED` (`details.check: window_active`), or `STALE_REF` when the window has no process identity.
+- `snapshot --surface menubar` returns `INVALID_ARGS` on Linux. Open the menu with its menu button ref (`--headed`), then use `snapshot --surface menu`.
 - A Qt toggle button that offers only the `Toggle` action (no `Press`) flips its checked state on a headless `check` or `toggle`, but the app may not react as it does to a click (for example, a panel does not open). Verify the app's own result; when only a click opens it, the user must ask for `--headed`.
 - `permissions` and the other read-only probes connect to the accessibility bus without announcing a listener, so they never look like an assistive client to Chromium or Electron. A command that reads a tree announces one.
 - On X11 a command that sent keys ends up to 200 ms after its last key, before the accessibility connection closes. The last client leaving mid-key can crash GTK 3, Chromium and Electron apps.
 - A node whose `GetActions` does not answer within 300 ms is read by index from `NActions` and `GetName`, so WebKitGTK and Chromium content stays in the tree. When that also fails, the node keeps its place and its actions field is failed.
-- On X11 a toolkit that draws at a device scale (GTK with `GDK_SCALE`, a scaled GNOME session) reports window coordinates in logical pixels while the window sits at physical pixels. Bounds, headed clicks and the cursor overlay use physical pixels: the factor is the whole number from 2 to 4 that the window's X client size shows over the size the frame reports, and any other ratio leaves coordinates as read. Fractional scales and popups are not scaled. A per-display renderer process draws the cursor overlay and the typing caret and outlives the command that started it: `cursor-overlay disable` removes it, and it also exits 30 s after the last cursor or when the session ends.
+- On X11 a toolkit that draws at a device scale (GTK with `GDK_SCALE`, a scaled GNOME session) reports window coordinates in logical pixels while the window sits at physical pixels. Bounds, headed clicks and the cursor overlay use physical pixels: the factor is the quarter-step scale from 1.0 to 4.0 (fractional scales included) that the window's X client size shows over the size the frame reports. A surface whose scale is not measured refuses pointer aim; see the `ACTION_NOT_SUPPORTED` row. A per-display renderer process draws the cursor overlay and the typing caret and outlives the command that started it: `cursor-overlay disable` removes it, and it also exits 30 s after the last cursor or when the session ends.
 - A GTK4 list or grid view has no row nodes, so `select` and `click` cannot pick a row.
 - A headless `select` on a GTK4 list box is refused with `selection_index_unproven`: the toolkit gives no promise that its selection indices name the rows it presents, so only `--headed` on X11 clicks the row.
 - A window can precede its content. Wait for the application's observable result; an accepted AT-SPI call or a changed selected value does not prove that handlers ran. Wait for each effect before another click.
@@ -90,10 +88,12 @@ Read the disposition before applying a fix. Match both the code and message.
 | Code and message pattern | Cause and fix |
 | --- | --- |
 | `PLATFORM_NOT_SUPPORTED`: session bus or accessibility bus unavailable | Run in the target's desktop session. Install `at-spi2-core` if missing and share the accessibility bus with sandboxed targets; do not restart a shared live bus. |
+| `WINDOW_NOT_FOUND` for a window id whose app still runs | Repeat the command with `--app <app>`. An app that does not answer then returns `TIMEOUT` with `details.kind: frames_unanswered`. |
 | `APP_NOT_FOUND`: running but not on the accessibility bus | The process has not registered or its toolkit is inaccessible. Preserve work before restarting; Chromium may need `--force-renderer-accessibility`, and Qt needs `QT_ACCESSIBILITY=1` at launch. |
 | `STALE_REF`: `Stored ref does not match any live element` (`resolve_no_candidate`) | The adapter could not land the ref. Take a fresh snapshot in the same session; do not infer delivery from the missing target. |
 | `POLICY_DENIED`: foreground, popup, dialog, or pointer required | The operation cannot run headless. Stop and tell the user which operation needs headed mode; do not add `--headed`. |
 | `ACTION_NOT_SUPPORTED`: Wayland pointer input, window operation, or native popup requires input | The display server or toolkit cannot provide the route. Use an exposed semantic operation when available, or report the capability limit. |
+| `ACTION_NOT_SUPPORTED`: `details.reason: display_mapping`, `not_delivered` | The window's scale or place on the display is unproven, so no pointer position is. `details.cause` is `ratio_unmatched`, `no_window_origin`, `no_unique_client`, `no_native_evidence`, `origin_disagrees` or `popup_unmeasured`. Use a semantic operation, or report the limit. |
 | `PERM_DENIED` or `TIMEOUT`: screenshot portal consent | The portal denied capture or is waiting for the user. Ask the user to handle consent; do not loop or attempt to automate the inaccessible prompt. |
 | `PLATFORM_NOT_SUPPORTED`: missing clipboard owner helper or `wl-clipboard` | X11 needs the shipped owner helper beside the binary; Wayland needs `wl-copy` and `wl-paste`. Repair the installation instead of treating the clipboard as empty. |
 | `PERM_DENIED`: `private file parent is accessible by group or other users` | The state root is not private. Run `chmod 700 "${AGENT_DESKTOP_HOME:-$HOME/.agent-desktop}"`, or use a new state root and let the tool create it. |

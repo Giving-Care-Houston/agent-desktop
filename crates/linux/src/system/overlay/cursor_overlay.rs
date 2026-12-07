@@ -43,7 +43,7 @@ pub(super) fn replied<R: TryParse>(
 }
 
 pub(super) fn connect(display: &str) -> Result<(RustConnection, usize), AdapterError> {
-    let (connection, root) = crate::system::x11::control_display::open(display)
+    let (connection, root) = crate::system::x11::protocol::open(display)
         .ok_or_else(|| error("The display did not answer the cursor connection"))?;
     let index = connection
         .setup()

@@ -1,7 +1,7 @@
 use agent_desktop_core::{AdapterError, Deadline, DeliverySemantics, ErrorCode};
 
-use super::hit_guard::{admits, has_no_geometry};
 use super::hit_verdict::Landing;
+use crate::tree::placement::extents::{admits, has_no_geometry};
 use crate::tree::{AtspiElement, Extents};
 
 mod bus_nodes;

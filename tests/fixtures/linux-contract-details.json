@@ -109,6 +109,20 @@
     "message": "No display server is configured in this session",
     "suggestion": "Run inside a desktop session with DISPLAY or WAYLAND_DISPLAY set"
   },
+  "pointer_display_mapping": {
+    "code": "ACTION_NOT_SUPPORTED",
+    "details": {
+      "cause": "ratio_unmatched",
+      "physical_delivery_started": false,
+      "reason": "display_mapping"
+    },
+    "disposition": {
+      "delivery": "not_delivered",
+      "retry": "safe"
+    },
+    "message": "The window's scale and place on the display could not be proven, so no pointer position can be proven for it",
+    "suggestion": "Use the semantic action on the element instead of physical input"
+  },
   "popup_not_observed": {
     "code": "ACTION_FAILED",
     "details": {

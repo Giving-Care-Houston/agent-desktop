@@ -10,6 +10,27 @@ use crate::tree::{
     AtspiElement, Extents, Field, NodeProperties, NodeTraits, ObservedRead, RawNode,
 };
 
+pub(crate) fn rect(x: i32, y: i32, width: i32, height: i32) -> Extents {
+    Extents {
+        x,
+        y,
+        width,
+        height,
+    }
+}
+
+pub(crate) fn x11_client(id: u32) -> crate::system::x11::X11Client {
+    crate::system::x11::X11Client {
+        id,
+        pid: None,
+        title: Default::default(),
+        extents: None,
+        bounds: None,
+        hidden: false,
+        shadow: (0, 0, 0, 0),
+    }
+}
+
 /// Unlike multicall coreutils, a standalone shell keeps working under a fixture's name.
 /// Run with `-c "while :; do sleep 1; done"`: the copy stays alive under that name until
 /// killed, in the foreground or in the background, and needs no input.

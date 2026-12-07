@@ -5,7 +5,7 @@ use zbus::zvariant::{OwnedObjectPath, OwnedValue};
 use super::{Described, Hit, NodeSource};
 use crate::system::{ACCESSIBLE_INTERFACE, PROPERTIES_INTERFACE, within};
 use crate::tree::element::child_view::{is_child_at_own_index, presented_children};
-use crate::tree::hit_test::hit_guard::has_no_geometry;
+use crate::tree::placement::extents::has_no_geometry;
 use crate::tree::properties::node_read::call;
 use crate::tree::surfaces::window_extents::{WINDOW_COORDINATES, read_component_extents_async};
 use crate::tree::vocabulary::state_bits::{SHOWING, StateBits};
@@ -200,7 +200,7 @@ impl NodeSource for BusNodes<'_> {
             };
             let window_extents = component_extents.and_then(|rect| match self.screen_origin {
                 Some(origin) => {
-                    crate::tree::placement::frame_geometry::window_point(origin, (rect.x, rect.y))
+                    crate::tree::placement::calibrate::window_point(origin, (rect.x, rect.y))
                         .map(|(x, y)| Extents { x, y, ..rect })
                 }
                 None => Some(rect),

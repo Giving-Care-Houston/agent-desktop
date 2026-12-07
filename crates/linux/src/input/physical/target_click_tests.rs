@@ -231,15 +231,17 @@ fn a_clipped_sidebar_row_never_receives_a_click_outside_its_viewport() {
         for point in [None, Some(Point { x: 120.0, y: 210.0 })] {
             let mut world = FakeWorld::x11();
             world.clip = Some(Placement {
-                x11: Some(
-                    crate::system::x11::window::window_x11_state::WindowX11State {
-                        client_origin: (100, 100),
-                        client_id: 7,
-                        shadow: (0, 0, 0, 0),
-                        hidden: false,
-                        scale: 1,
-                    },
-                ),
+                x11: Some(crate::system::x11::protocol::WindowX11State {
+                    client_origin: (100, 100),
+                    client_id: 7,
+                    shadow: (0, 0, 0, 0),
+                    hidden: false,
+                }),
+                transform: Some(crate::tree::placement::transform::Transform::at_for_test(
+                    4,
+                    (100, 100),
+                    crate::tree::placement::transform::Space::Window,
+                )),
                 node: Some(Extents {
                     x: 0,
                     y: 100,

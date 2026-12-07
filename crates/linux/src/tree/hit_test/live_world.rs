@@ -3,19 +3,21 @@ use futures_util::future::join4;
 use zbus::Connection;
 
 use super::{Facts, HitWorld, Windowing};
+use crate::system::SharedBus;
+use crate::system::display::session_capabilities::SessionCapabilities;
 use crate::system::shell::container::MENU;
-use crate::system::x11::map::ClientMatch;
-use crate::system::x11::stacking::stacking_read::StackingRead;
-use crate::system::x11::stacking::stacking_source::StackingSource;
-use crate::system::x11::twin_tie::client_among_twins;
-use crate::system::x11::{DisplayReader, FrameFacts, X11State};
+use crate::system::window::surface_share::read_surface_shared;
+use crate::system::x11::popup_owner::PopupOwner;
+use crate::system::x11::stacking::types::StackingSource;
+use crate::system::x11::{ClientList, DisplayReader, FrameFacts, X11Client, X11Read};
 use crate::system::{REGISTRY_ROOT_PATH, within};
 use crate::tree::hit_test::hit_descent::{BusNodes, NodeSource};
+use crate::tree::live_read::live_offscreen::popup_owner;
+use crate::tree::placement::transform::{Quarter, SurfaceEpoch, fitted_scale};
 use crate::tree::properties::node_read::read_node_for;
 use crate::tree::properties::read_purpose::ReadPurpose;
 use crate::tree::properties::toolkit_trust::{ToolkitKind, kind, read_toolkit};
 use crate::tree::resolve::resolve_errors::{stopped_app, stopped_aware};
-use crate::tree::surfaces::twin_frames::read_twins;
 use crate::tree::surfaces::window_extents::read_window_extents_async;
 use crate::tree::vocabulary::state_bits::{ICONIFIED, StateBits};
 use crate::tree::{AtspiElement, Extents};
@@ -37,10 +39,19 @@ pub(super) struct LiveWorld<'a> {
     native_popup: Option<crate::system::x11::PopupWindow>,
     frame: Option<AtspiElement>,
     popup_root: Option<AtspiElement>,
+    bus: &'a SharedBus,
+    caps: std::sync::Arc<SessionCapabilities>,
+    expected: Option<SurfaceEpoch>,
 }
 
 impl<'a> LiveWorld<'a> {
-    pub(super) fn new(connection: &'a Connection, deadline: Deadline) -> Self {
+    pub(super) fn new(
+        connection: &'a Connection,
+        bus: &'a SharedBus,
+        caps: std::sync::Arc<SessionCapabilities>,
+        expected: Option<SurfaceEpoch>,
+        deadline: Deadline,
+    ) -> Self {
         Self {
             nodes: BusNodes {
                 connection,
@@ -52,6 +63,9 @@ impl<'a> LiveWorld<'a> {
             native_popup: None,
             frame: None,
             popup_root: None,
+            bus,
+            caps,
+            expected,
         }
     }
 }
@@ -110,13 +124,25 @@ impl HitWorld for LiveWorld<'_> {
             && frame_node.traits.role.present() == Some(&MENU)
             && kind(&toolkit) == ToolkitKind::Gtk3
         {
-            DisplayReader::popup_containing(target.pid(), screen, window, deadline)
+            DisplayReader::new(&self.caps).popup_containing(
+                target.pid(),
+                (screen, window),
+                popup_owner(self.bus, &self.caps, target, deadline),
+                deadline,
+            )
         } else if kind(&toolkit) == ToolkitKind::Qt && target.ancestry().combo_owner().is_some() {
             screen
                 .x
                 .checked_add(screen.width / 2)
                 .zip(screen.y.checked_add(screen.height / 2))
-                .and_then(|point| DisplayReader::popup_at(target.pid(), point, deadline))
+                .and_then(|point| {
+                    DisplayReader::new(&self.caps).popup_at(
+                        target.pid(),
+                        point,
+                        popup_owner(self.bus, &self.caps, target, deadline),
+                        deadline,
+                    )
+                })
         } else {
             None
         };
@@ -157,54 +183,91 @@ impl HitWorld for LiveWorld<'_> {
     }
 
     fn windowing(&mut self, frame: &FrameFacts) -> Option<Windowing> {
-        let state = DisplayReader.clients_within(self.nodes.deadline);
-        let X11State::Ready { active, clients } = state else {
-            return None;
+        let deadline = self.nodes.deadline;
+        let managed = if self.popup {
+            None
+        } else {
+            let element = self.frame.as_ref()?;
+            let (_, state) = read_surface_shared(self.bus, &self.caps, element, deadline)
+                .ok()
+                .flatten()?;
+            Some(state)
         };
-        let (client, coordinate_origin) =
+        let clients: Vec<X11Client> = match &managed {
+            Some(state) if !state.clients.is_empty() => state.clients.to_vec(),
+            _ => {
+                let X11Read::Ready(ClientList { clients, .. }) =
+                    DisplayReader::new(&self.caps).clients_within(deadline)
+                else {
+                    return None;
+                };
+                clients
+            }
+        };
+        let xwayland = managed.as_ref().is_some_and(|state| {
+            state.transport == crate::system::window::surface_state::SurfaceTransport::XWayland
+        });
+        let (client, coordinate_origin, managed_scale) =
             if let Some(popup) = self.native_popup.filter(|_| self.popup) {
-                (popup.id, Some((popup.bounds.x, popup.bounds.y)))
+                (popup.id, Some((popup.bounds.x, popup.bounds.y)), None)
             } else if self.popup {
                 let rect = self.popup_rect?;
-                let popup = DisplayReader::popup_window(
+                let popup = DisplayReader::new(&self.caps).popup_window(
                     frame.pid,
                     (rect.width, rect.height),
-                    self.nodes.deadline,
+                    PopupOwner::Unknown,
+                    deadline,
                 )?;
-                let origin = crate::tree::placement::frame_geometry::popup_origin(
+                let origin = crate::tree::placement::calibrate::popup_origin(
                     (popup.bounds.x, popup.bounds.y),
                     rect,
                 )?;
-                (popup.id, Some(origin))
+                (popup.id, Some(origin), None)
             } else {
-                let found = client_among_twins(frame, &clients, active, || {
-                    let element = self.frame.as_ref()?;
-                    within(self.nodes.deadline, async {
-                        Ok(read_twins(self.nodes.connection, element, &frame.title).await)
-                    })
-                    .ok()
-                    .flatten()
-                });
-                let ClientMatch::One(client) = found else {
-                    return None;
-                };
+                let state = managed.as_ref()?;
+                let client = state.unique_client()?;
+                let transform = state.transform();
+                let scale = transform.scale_in(self.expected.as_ref());
                 if let Some(popup) = self.native_popup {
                     let origin =
-                        crate::system::window::window_position::origin_of_client(&clients, client)?;
-                    (popup.id, Some(origin))
+                        crate::system::window::frame_match::origin_of_client(&clients, client)?;
+                    (popup.id, Some(origin), None)
                 } else {
-                    (client, None)
+                    (client, None, Some(scale))
                 }
             };
-        match DisplayReader.read_within(client, self.nodes.deadline) {
-            StackingRead::Ready(snapshot) => Some(Windowing {
-                descent_root: self.popup_root.clone(),
-                coordinate_origin,
-                client,
-                snapshot,
-                clients,
-            }),
-            StackingRead::NotX11 | StackingRead::NoManager | StackingRead::Unavailable => None,
+        match DisplayReader::new(&self.caps).read_within(client, deadline) {
+            X11Read::Ready(snapshot) => {
+                let scale = match managed_scale {
+                    Some(scale) => scale,
+                    None => popup_scale(frame, &snapshot, client),
+                };
+                Some(Windowing {
+                    descent_root: self.popup_root.clone(),
+                    coordinate_origin,
+                    client,
+                    snapshot,
+                    clients,
+                    scale,
+                    xwayland,
+                })
+            }
+            X11Read::NotX11 | X11Read::NoManager | X11Read::Unavailable => None,
         }
+    }
+}
+
+/// The scale of a popup's own X window: a global-position toolkit's popup
+/// is read at the display's scale, any other popup at the one quarter step
+/// its frame fits.
+fn popup_scale(
+    frame: &FrameFacts,
+    snapshot: &crate::system::x11::stacking::types::StackingSnapshot,
+    client: u32,
+) -> Option<Quarter> {
+    let window = snapshot.stack.iter().find(|window| window.id == client)?;
+    match frame.extents {
+        Some(extents) if !frame.global_position => fitted_scale(window.client, extents),
+        _ => Some(Quarter::UNIT),
     }
 }

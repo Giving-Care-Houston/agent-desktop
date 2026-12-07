@@ -35,7 +35,7 @@ fn wait_for_keysyms(display: &str, code: u8, wanted: &[u32]) -> bool {
 fn live_text_after_own_pending_remap_reaches_the_editor_and_bad_recovery_refuses() {
     use super::{held_journal::HeldJournal, sink::X11Sink, xtest_sink::XtestSink};
     use crate::input::{held_input::HeldInput, keyboard::text_plan::plan_text};
-    use crate::system::x11::stacking::stacking_source::StackingSource;
+    use crate::system::x11::stacking::types::StackingSource;
     let display = private_display();
     let runtime = std::env::var("AGENT_DESKTOP_PRIVATE_SESSION").unwrap();
     let log = std::path::Path::new(&runtime).join("typed.txt");
@@ -52,10 +52,12 @@ fn live_text_after_own_pending_remap_reaches_the_editor_and_bad_recovery_refuses
         .env("AD_FOCUS_LOG", &focus)
         .spawn()
         .unwrap();
+    let caps = crate::system::display::session_capabilities::SessionCapabilities::current();
     let started = Instant::now();
     let client = loop {
-        if let crate::system::x11::X11State::Ready { clients, .. } =
-            crate::system::x11::DisplayReader.clients_within(deadline(3_000))
+        if let crate::system::x11::X11Read::Ready(crate::system::x11::ClientList {
+            clients, ..
+        }) = crate::system::x11::DisplayReader::new(&caps).clients_within(deadline(3_000))
         {
             if let Some(client) = clients.into_iter().find(|client| {
                 client.pid == Some(app.id()) && !client.hidden && client.bounds.is_some()
@@ -72,6 +74,7 @@ fn live_text_after_own_pending_remap_reaches_the_editor_and_bad_recovery_refuses
     let facts = crate::system::process::process_facts::read(app.id()).unwrap();
     let owner = agent_desktop_core::ProcessIdentity::new(app.id(), facts.instance);
     crate::system::x11::control::control_send::activate_window(
+        &caps,
         client.id,
         &owner,
         deadline(8_000),
