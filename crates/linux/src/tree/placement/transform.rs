@@ -231,7 +231,7 @@ pub(crate) struct MeasureInput<'a> {
     pub(crate) space: Space,
 }
 
-pub(crate) fn visible_of(client: &X11Client) -> Option<Extents> {
+fn visible_of(client: &X11Client) -> Option<Extents> {
     let bounds = client.bounds?;
     let (left, top, right, bottom) = client.shadow;
     Some(Extents {
