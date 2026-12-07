@@ -134,7 +134,7 @@ class GateTests(unittest.TestCase):
         self.assertEqual({row.outcome for row in outcomes}, {report.TIER_UNAVAILABLE})
         self.assertTrue(all("sway" in row.detail for row in outcomes))
         self.assertEqual(report.count_failures(outcomes), len(outcomes))
-        self.assertEqual([leg.id for leg in wlr_legs], ["wayland_wlr.list_displays_match_outputs", "wayland_wlr.clipboard_owner_lifetime"])
+        self.assertEqual([leg.id for leg in wlr_legs], ["sandbox.wayland_isolated_type", "sandbox.wayland_nested_window", "wayland_wlr.list_displays_match_outputs", "wayland_wlr.clipboard_owner_lifetime"])
 
     def test_all_tools_found_passes(self):
         with tempfile.TemporaryDirectory() as root:

@@ -6,19 +6,24 @@
 # environment names the sandbox runtime directory AND its start time matches the one recorded or just read. The pid
 # alone is never trusted, because a pid can be reused (probe P12-18).
 #
-# Files under $SBX:  settings  runtime_dir  leader  guest.env  a11y.addr  display_number  launched  failure
-#                    unhealthy_since  logs/  agent-desktop-home/
-# Files under $RT:   Xauthority (the display's cookie; a client without it is refused)
+# With display=wayland the Xvfb display and the window manager are replaced by one headless wlroots compositor. It is
+# healthy only after a bounded registry and sync answer (probes P12-26 to P12-28); its socket file proves nothing.
+#
+# Files under $SBX:  settings  runtime_dir  leader  guest.env  a11y.addr  display_number  wayland_display  launched
+#                    failure  unhealthy_since  logs/  agent-desktop-home/
+# Files under $RT:   Xauthority (the X11 display's cookie; a client without it is refused)
 
 WINDOW_MANAGER=${WINDOW_MANAGER:-openbox}
+WAYLAND_COMPOSITOR=${WAYLAND_COMPOSITOR:-sway}
 # shellcheck disable=SC2034
 RUNTIME_PATH_LIMIT=80
 BUILD_BOUND_SECONDS=60
 UNHEALTHY_BOUND_SECONDS=20
 X_HEALTH_SECONDS=2
+WAYLAND_HEALTH_SECONDS=2
 REGISTRY_HEALTH_SECONDS=3
 REGISTRY_FIRST_CALL_SECONDS=10
-A11Y_LAUNCHER_CANDIDATES="at-spi-bus-launcher /usr/libexec/at-spi-bus-launcher /usr/lib/at-spi2-core/at-spi-bus-launcher /usr/lib/at-spi2/at-spi-bus-launcher"
+A11Y_LAUNCHER_CANDIDATES="at-spi-bus-launcher /usr/libexec/at-spi-bus-launcher /usr/lib/at-spi2-core/at-spi-bus-launcher /usr/lib/at-spi2/at-spi-bus-launcher /usr/lib/at-spi-bus-launcher"
 
 byte_length() {
   printf '%s' "$1" | wc -c | tr -d ' '
@@ -167,12 +172,17 @@ remove_display_leftovers() {
 }
 
 forget_session_files() {
-  rm -f "$SBX/leader" "$SBX/guest.env" "$SBX/a11y.addr" "$SBX/display_number" "$SBX/launched" \
+  rm -f "$SBX/leader" "$SBX/guest.env" "$SBX/a11y.addr" "$SBX/display_number" "$SBX/wayland_display" "$SBX/launched" \
     "$SBX/failure" "$SBX/unhealthy_since"
 }
 
 xdpyinfo_answers() {
   XAUTHORITY="$RT/Xauthority" DISPLAY=":$1" timeout -k 1 "$X_HEALTH_SECONDS" xdpyinfo >/dev/null 2>&1
+}
+
+wayland_answers() {
+  WAYLAND_DISPLAY=$1 XDG_RUNTIME_DIR=$RT timeout -k 1 "$WAYLAND_HEALTH_SECONDS" wayland-info 2>/dev/null |
+    grep -q "interface: 'wl_output'"
 }
 
 registry_answers() {
@@ -191,13 +201,22 @@ a11y_address_is_private() {
 # nothing (probes P12-2, P12-3).
 health_check() {
   HEALTH_REASON=
-  health_display=$(cat "$SBX/display_number" 2>/dev/null || true)
   health_address=$(cat "$SBX/a11y.addr" 2>/dev/null || true)
+  if [ "$(read_setting display)" = wayland ]; then
+    health_display=$(cat "$SBX/wayland_display" 2>/dev/null || true)
+  else
+    health_display=$(cat "$SBX/display_number" 2>/dev/null || true)
+  fi
   if [ -z "$health_display" ] || [ -z "$health_address" ]; then
     HEALTH_REASON="the session record is incomplete"
     return 1
   fi
-  if ! xdpyinfo_answers "$health_display"; then
+  if [ "$(read_setting display)" = wayland ]; then
+    if ! wayland_answers "$health_display"; then
+      HEALTH_REASON="the compositor on $health_display did not answer a registry round trip within $WAYLAND_HEALTH_SECONDS seconds"
+      return 1
+    fi
+  elif ! xdpyinfo_answers "$health_display"; then
     HEALTH_REASON="the X server on display :$health_display did not answer a handshake within $X_HEALTH_SECONDS seconds"
     return 1
   fi
@@ -374,6 +393,43 @@ start_display() {
   xdpyinfo_answers "$DISPLAY_NUMBER" || leader_fail "the X server on display :$DISPLAY_NUMBER did not answer a handshake"
 }
 
+launch_compositor() {
+  env WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman LIBGL_ALWAYS_SOFTWARE=1 "$@" \
+    "$WAYLAND_COMPOSITOR" -c "$RT/compositor.conf" >> "$SBX/logs/compositor.log" 2>&1 &
+}
+
+start_compositor() {
+  case $NESTED_KIND in
+    wayland) output_name='*' ;;
+    x11) output_name='*' ;;
+    *) output_name=HEADLESS-1 ;;
+  esac
+  printf 'output %s resolution %s\nxwayland disable\n' "$output_name" "$1" > "$RT/compositor.conf" ||
+    leader_fail "the compositor configuration could not be written"
+  case $NESTED_KIND in
+    wayland) launch_compositor WLR_BACKENDS=wayland "WAYLAND_DISPLAY=$NESTED_TARGET" ;;
+    x11) launch_compositor WLR_BACKENDS=x11 "DISPLAY=$NESTED_TARGET" "XAUTHORITY=$NESTED_XAUTHORITY" ;;
+    *) launch_compositor WLR_BACKENDS=headless ;;
+  esac
+  compositor_pid=$!
+  compositor_ticks=100
+  WAYLAND_SOCKET_NAME=
+  while [ "$compositor_ticks" -gt 0 ]; do
+    kill -0 "$compositor_pid" 2>/dev/null || leader_fail "$WAYLAND_COMPOSITOR stopped while starting; see $SBX/logs/compositor.log"
+    for socket_path in "$RT"/wayland-[0-9]*; do
+      [ -S "$socket_path" ] || continue
+      WAYLAND_SOCKET_NAME=${socket_path##*/}
+      break
+    done
+    [ -z "$WAYLAND_SOCKET_NAME" ] || break
+    sleep 0.1
+    compositor_ticks=$((compositor_ticks - 1))
+  done
+  [ -n "$WAYLAND_SOCKET_NAME" ] || leader_fail "$WAYLAND_COMPOSITOR did not create a socket"
+  wayland_answers "$WAYLAND_SOCKET_NAME" ||
+    leader_fail "$WAYLAND_COMPOSITOR holds $WAYLAND_SOCKET_NAME but did not answer a registry round trip within $WAYLAND_HEALTH_SECONDS seconds"
+}
+
 start_window_manager() {
   "$WINDOW_MANAGER" >> "$SBX/logs/wm.log" 2>&1 &
   wm_pid=$!
@@ -390,8 +446,12 @@ start_window_manager() {
 write_guest_env() {
   guest_tmp=$SBX/.guest.env.tmp
   {
-    printf 'DISPLAY=:%s\n' "$DISPLAY_NUMBER"
-    printf 'XAUTHORITY=%s\n' "$RT/Xauthority"
+    if [ "$1" = wayland ]; then
+      printf 'WAYLAND_DISPLAY=%s\nXDG_SESSION_TYPE=wayland\n' "$WAYLAND_SOCKET_NAME"
+    else
+      printf 'DISPLAY=:%s\n' "$DISPLAY_NUMBER"
+      printf 'XAUTHORITY=%s\n' "$RT/Xauthority"
+    fi
     printf 'XDG_RUNTIME_DIR=%s\n' "$RT"
     printf 'XDG_CONFIG_HOME=%s\n' "$RT/cfg"
     printf 'XDG_DATA_HOME=%s\n' "$RT/data"
@@ -407,6 +467,20 @@ write_guest_env() {
   } > "$guest_tmp" && mv "$guest_tmp" "$SBX/guest.env"
 }
 
+# choose_nested_backend: with `start --window` the compositor nests in the host display the runner forwarded as AD_HOST_*.
+# The host endpoint reaches the compositor process alone: it is never exported, never written to guest.env.
+choose_nested_backend() {
+  NESTED_KIND=
+  NESTED_TARGET=
+  [ "${AD_SET_WINDOW-off}" = on ] || return 0
+  case ${AD_HOST_WAYLAND_DISPLAY:-} in
+    '') ;;
+    /*) NESTED_KIND=wayland NESTED_TARGET=$AD_HOST_WAYLAND_DISPLAY; return 0 ;;
+    *) NESTED_KIND=wayland NESTED_TARGET=${AD_HOST_XDG_RUNTIME_DIR:-}/$AD_HOST_WAYLAND_DISPLAY; return 0 ;;
+  esac
+  if [ -n "${AD_HOST_DISPLAY:-}" ]; then NESTED_KIND=x11 NESTED_TARGET=$AD_HOST_DISPLAY; fi
+}
+
 # The session leader. It is started by `provider.sh __leader` in its own session, with XDG_RUNTIME_DIR already in
 # its environment so that it and everything it starts are members.
 run_leader() {
@@ -415,6 +489,10 @@ run_leader() {
   write_leader_record || exit 1
   trap leader_exit TERM INT HUP
   size=$(read_setting size)
+  display_kind=$(read_setting display)
+  choose_nested_backend
+  NESTED_XAUTHORITY=${AD_HOST_XAUTHORITY:-}
+  unset AD_HOST_WAYLAND_DISPLAY AD_HOST_XDG_RUNTIME_DIR AD_HOST_DISPLAY AD_HOST_XAUTHORITY
   unset DISPLAY WAYLAND_DISPLAY XAUTHORITY DBUS_SESSION_BUS_ADDRESS AT_SPI_BUS_ADDRESS NO_AT_BRIDGE GTK_A11Y
   export XDG_RUNTIME_DIR="$RT" XDG_CONFIG_HOME="$RT/cfg" XDG_DATA_HOME="$RT/data" XDG_CACHE_HOME="$RT/cache" TMPDIR="$RT/tmp"
   export GSETTINGS_BACKEND=keyfile XDG_CURRENT_DESKTOP=GNOME AGENT_DESKTOP_PRIVATE_SESSION="$RT"
@@ -428,18 +506,30 @@ run_leader() {
   wait_for_socket "$RT/bus" || leader_fail "the session bus did not start; see $SBX/logs/dbus.log"
   export DBUS_SESSION_BUS_ADDRESS="unix:path=$RT/bus"
   start_a11y_bus
-  export XAUTHORITY="$RT/Xauthority"
-  start_display "$size"
-  export DISPLAY=":$DISPLAY_NUMBER"
-  dbus-update-activation-environment DISPLAY XAUTHORITY XDG_RUNTIME_DIR XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME TMPDIR \
+  if [ "$display_kind" = wayland ]; then
+    start_compositor "$size"
+    export WAYLAND_DISPLAY="$WAYLAND_SOCKET_NAME" XDG_SESSION_TYPE=wayland
+    session_display_variables=WAYLAND_DISPLAY
+  else
+    export XAUTHORITY="$RT/Xauthority"
+    start_display "$size"
+    export DISPLAY=":$DISPLAY_NUMBER"
+    session_display_variables="DISPLAY XAUTHORITY"
+  fi
+  # shellcheck disable=SC2086
+  dbus-update-activation-environment $session_display_variables XDG_RUNTIME_DIR XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME TMPDIR \
     GSETTINGS_BACKEND XDG_CURRENT_DESKTOP AGENT_DESKTOP_PRIVATE_SESSION >> "$SBX/logs/dbus.log" 2>&1 ||
     leader_fail "the session bus refused the activation environment"
-  start_window_manager
+  [ "$display_kind" = wayland ] || start_window_manager
   registry_answers "$A11Y_ADDRESS" "$REGISTRY_FIRST_CALL_SECONDS" ||
     leader_fail "the accessibility registry did not answer its first call within $REGISTRY_FIRST_CALL_SECONDS seconds"
-  printf '%s\n' "$DISPLAY_NUMBER" > "$SBX/display_number" || leader_fail "the display number could not be recorded"
+  if [ "$display_kind" = wayland ]; then
+    printf '%s\n' "$WAYLAND_SOCKET_NAME" > "$SBX/wayland_display" || leader_fail "the Wayland socket name could not be recorded"
+  else
+    printf '%s\n' "$DISPLAY_NUMBER" > "$SBX/display_number" || leader_fail "the display number could not be recorded"
+  fi
   printf '%s\n' "$A11Y_ADDRESS" > "$SBX/a11y.addr" || leader_fail "the accessibility address could not be recorded"
-  write_guest_env || leader_fail "the guest environment could not be recorded"
+  write_guest_env "$display_kind" || leader_fail "the guest environment could not be recorded"
   while :; do
     sleep 2 &
     wait "$!" || true

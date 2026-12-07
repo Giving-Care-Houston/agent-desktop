@@ -1,14 +1,14 @@
 ---
 title: Linux private session
 navTitle: Linux session
-description: Create a private X11 desktop session on a Linux host, run agent-desktop in it, and stop it without leaving processes behind.
+description: Create a private X11 or headless Wayland desktop session on a Linux host, run agent-desktop in it, and stop it without leaving processes behind.
 ---
 
-The `linux` provider starts a private desktop session on a Linux host: its own session bus, accessibility bus, Xvfb display, and window manager. Apps you start in it appear only on that display, not on your desktop. This is a separate session, not a VM or a container.
+The `linux` provider starts a private desktop session on a Linux host: its own session bus, accessibility bus, and either an Xvfb display with a window manager or one headless wlroots compositor. Apps you start in it appear only on that display, not on your desktop. This is a separate session, not a VM or a container.
 
 ## Requirements
 
-- A Linux host with `Xvfb`, `xauth`, `od`, `openbox`, `dbus-daemon`, `dbus-update-activation-environment`, `at-spi-bus-launcher`, `timeout`, `xdpyinfo`, `xprop`, `gdbus`, `setsid`, `grep`, `find`, and `flock`.
+- A Linux host with `Xvfb`, `xauth`, `od`, `openbox`, `xdpyinfo` and `xprop` for X11, `sway` and `wayland-info` for `display=wayland`, and `dbus-daemon`, `dbus-update-activation-environment`, `at-spi-bus-launcher`, `timeout`, `gdbus`, `setsid`, `grep`, `find`, and `flock`.
 - No root access. The provider installs nothing. `sandbox install linux` answers `missing` and names each absent program.
 
 ## Run a session
@@ -24,7 +24,7 @@ agent-desktop sandbox stop demo
 agent-desktop sandbox rm demo
 ```
 
-`status` answers `running` only after the X server completes a handshake and the accessibility registry answers a call, each within a short limit. A frozen display or registry reads `working` and then `broken`, never `running`.
+`status` answers `running` only after the display answers and the accessibility registry answers a call, each within a short limit. For `display=x11` the display answers an X handshake. For `display=wayland` the compositor answers a registry round trip. A frozen display or registry reads `working` and then `broken`, never `running`.
 
 ## Settings
 
@@ -33,12 +33,17 @@ agent-desktop sandbox rm demo
     <tr><th>Option</th><th>Value</th></tr>
   </thead>
   <tbody>
-    <tr><td><code>--set display=x11</code></td><td>The only display. <code>wayland</code> is refused as not available yet. Set at <code>create</code>.</td></tr>
+    <tr><td><code>--set display=x11</code></td><td>The default. An Xvfb display with a window manager. Set at <code>create</code>.</td></tr>
+    <tr><td><code>--set display=wayland</code></td><td>One headless <code>sway</code> compositor with one output, no input devices and no Xwayland. Set at <code>create</code>.</td></tr>
     <tr><td><code>--set size=WIDTHxHEIGHT</code></td><td>Screen size, 200 to 8192 on each side. The default is <code>1280x800</code>. Set at <code>create</code>.</td></tr>
   </tbody>
 </table>
 
-`sandbox start --window` is refused, because a window needs a Wayland session. An unknown option fails with `INVALID_ARGS` before anything is created.
+An unknown option fails with `INVALID_ARGS` before anything is created.
+
+### Show the session in a window
+
+`sandbox start NAME --window` is for `display=wayland`. The guest compositor starts nested: it opens as one window on your desktop, in your Wayland session or, when you have only an X display, in that X session. The guest apps stay on the guest compositor. The provider receives your display only for this one `start` call. It never writes it to the guest environment, so `sandbox exec` runs with no host display. `--window` on an `x11` sandbox, or from a shell with no desktop session, fails with `INVALID_ARGS`. A sandbox started without `--window` has no window on the host.
 
 ## What `exec` runs
 

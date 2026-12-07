@@ -5,6 +5,12 @@ use agent_desktop_core::{
 use super::bounded_command::{self, BoundedCommand, OUTPUT_LIMIT_KIND};
 
 const INHERITED_ENV: [&str; 3] = ["PATH", "HOME", "TMPDIR"];
+const HOST_DISPLAY_ENV: [(&str, &str); 4] = [
+    ("WAYLAND_DISPLAY", "AD_HOST_WAYLAND_DISPLAY"),
+    ("XDG_RUNTIME_DIR", "AD_HOST_XDG_RUNTIME_DIR"),
+    ("DISPLAY", "AD_HOST_DISPLAY"),
+    ("XAUTHORITY", "AD_HOST_XAUTHORITY"),
+];
 const TIMEOUT_MESSAGE: &str = "The provider script did not finish in time.";
 const TIMEOUT_SUGGESTION: &str = "Run `agent-desktop sandbox status` to check the sandbox.";
 
@@ -18,6 +24,11 @@ pub(crate) fn run_provider_script(
         .filter_map(|key| Some(((*key).into(), std::env::var_os(key)?)))
         .collect();
     env.extend(request.env.iter().map(|(k, v)| (k.into(), v.into())));
+    env.extend(
+        host_display_for(request, |key| std::env::var(key).ok())
+            .into_iter()
+            .map(|(k, v)| (k.into(), v.into())),
+    );
     let mut args = vec![request.script.to_string_lossy().into_owned()];
     args.extend(request.args.iter().cloned());
     let policy = if forwards_stdin(&request.args) {
@@ -46,6 +57,27 @@ pub(crate) fn run_provider_script(
 fn forwards_stdin(args: &[String]) -> bool {
     args.first().map(String::as_str) == Some("exec")
         && unsafe { libc::isatty(libc::STDIN_FILENO) } == 0
+}
+
+/// The caller's display endpoint under `AD_HOST_*` names, for `start` with the
+/// window setting on and for no other verb. A nested compositor needs it to
+/// draw its window; the provider keeps it out of the guest environment.
+fn host_display_for(
+    request: &ProviderScriptRequest,
+    read: impl Fn(&str) -> Option<String>,
+) -> Vec<(String, String)> {
+    let starts_window = request.args.first().is_some_and(|verb| verb == "start")
+        && request
+            .env
+            .iter()
+            .any(|(key, value)| key == "AD_SET_WINDOW" && value == "on");
+    if !starts_window {
+        return Vec::new();
+    }
+    HOST_DISPLAY_ENV
+        .iter()
+        .filter_map(|(host, forwarded)| Some(((*forwarded).to_owned(), read(host)?)))
+        .collect()
 }
 
 fn map_runner_error(mut error: AdapterError, request: &ProviderScriptRequest) -> AdapterError {

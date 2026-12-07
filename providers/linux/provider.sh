@@ -48,8 +48,10 @@ SCRIPT_PATH=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
 SCRIPT_DIR=$(dirname "$SCRIPT_PATH")
 # shellcheck source=session.sh
 . "$SCRIPT_DIR/session.sh"
-REQUIRED_PROGRAMS="Xvfb xauth od $WINDOW_MANAGER dbus-daemon dbus-update-activation-environment at-spi-bus-launcher timeout xdpyinfo xprop gdbus setsid grep find flock"
-EXEC_PROGRAMS="timeout xdpyinfo gdbus setsid grep flock"
+COMMON_PROGRAMS="dbus-daemon dbus-update-activation-environment at-spi-bus-launcher timeout gdbus setsid grep find flock"
+X11_PROGRAMS="Xvfb xauth od $WINDOW_MANAGER xdpyinfo xprop"
+WAYLAND_PROGRAMS="$WAYLAND_COMPOSITOR wayland-info"
+EXEC_PROGRAMS="timeout gdbus setsid grep flock"
 SANDBOX_SETTINGS_KEYS="display size"
 DEFAULT_SIZE=1280x800
 SBX=$AD_SANDBOX_DIR
@@ -99,21 +101,26 @@ program_missing() {
   esac
 }
 
+# missing_programs <program list>
 missing_programs() {
   missing=
-  for program in ${1:-$REQUIRED_PROGRAMS}; do
+  for program in $1; do
     if program_missing "$program"; then missing="$missing${missing:+ }$program"; fi
   done
   printf '%s\n' "$missing"
 }
 
-# Answers unavailable or missing and returns 1, or returns 0 when this host can run the provider.
+# host_ready <x11|wayland>: answers unavailable or missing and returns 1, or returns 0 when this host can run that display.
 host_ready() {
   if [ "$(uname -s 2>/dev/null || true)" != Linux ]; then
     emit_ok unavailable "The Linux sandbox provider needs a Linux host."
     return 1
   fi
-  absent=$(missing_programs | sed 's/\bgrep\b/grep (GNU grep with -z)/')
+  case $1 in
+    wayland) required="$COMMON_PROGRAMS $WAYLAND_PROGRAMS" ;;
+    *) required="$COMMON_PROGRAMS $X11_PROGRAMS" ;;
+  esac
+  absent=$(missing_programs "$required" | sed 's/\bgrep\b/grep (GNU grep with -z)/')
   if [ -n "$absent" ]; then
     emit_ok missing "The Linux sandbox provider needs these programs, which are not installed: $absent." "Install them with your system package manager, then run agent-desktop sandbox install linux."
     return 1
@@ -121,7 +128,17 @@ host_ready() {
 }
 
 do_check() {
-  if host_ready; then emit_ok ready "The Linux sandbox provider is ready."; fi
+  if [ -n "${AD_SET_DISPLAY:-}" ]; then
+    if host_ready "$AD_SET_DISPLAY"; then emit_ok ready "The Linux sandbox provider is ready for display $AD_SET_DISPLAY."; fi
+    return 0
+  fi
+  host_ready x11 || return 0
+  absent_wayland=$(missing_programs "$COMMON_PROGRAMS $WAYLAND_PROGRAMS")
+  if [ -z "$absent_wayland" ]; then
+    emit_ok ready "The Linux sandbox provider is ready for display x11 and display wayland."
+  else
+    emit_ok ready "The Linux sandbox provider is ready for display x11. Display wayland needs: $absent_wayland."
+  fi
 }
 
 # Starts the window manager once on a throwaway display, as a sandbox start does, and stops both again. Prints
@@ -227,13 +244,9 @@ do_create() {
   display=${AD_SET_DISPLAY-x11}
   size=${AD_SET_SIZE-$DEFAULT_SIZE}
   case $display in
-    x11) ;;
-    wayland)
-      emit_fail INVALID_ARGS "display=wayland is not available yet in the Linux sandbox provider." "Run agent-desktop sandbox create $name --provider linux with display=x11, which is the default." unchanged
-      return 1
-      ;;
+    x11|wayland) ;;
     *)
-      emit_fail INVALID_ARGS "The display setting is x11; \"$display\" is not a display this provider knows." "Run agent-desktop sandbox create $name --provider linux --set display=x11." unchanged
+      emit_fail INVALID_ARGS "The display setting is x11 or wayland; \"$display\" is not a display this provider knows." "Run agent-desktop sandbox create $name --provider linux --set display=x11." unchanged
       return 1
       ;;
   esac
@@ -245,7 +258,7 @@ do_create() {
     emit_fail ACTION_FAILED "Sandbox $name already has provider data." "Run agent-desktop sandbox status $name." unchanged
     return 1
   fi
-  host_ready || return 0
+  host_ready "$display" || return 0
   if ! runtime=$(choose_runtime_dir); then
     emit_fail ACTION_FAILED "A private runtime directory for sandbox $name could not be made." "Make /tmp writable for this user and make $(fallback_runtime_base) a directory that this user owns, or remove it, then run agent-desktop sandbox create $name again." unchanged
     return 1
@@ -292,11 +305,7 @@ do_start() {
   name=$1
   reject_unknown_settings "window" || return 1
   case ${AD_SET_WINDOW-off} in
-    off) ;;
-    on)
-      emit_fail INVALID_ARGS "A window for sandbox $name needs display=wayland, which is not available yet." "Run agent-desktop sandbox start $name without --window." unchanged
-      return 1
-      ;;
+    off|on) ;;
     *)
       emit_fail INVALID_ARGS "The window setting is on or off." "Run agent-desktop sandbox start $name." unchanged
       return 1
@@ -306,7 +315,17 @@ do_start() {
     emit_fail ACTION_FAILED "Sandbox $name has no Linux session settings." "Run agent-desktop sandbox rm $name, then create it again." unchanged
     return 1
   fi
-  host_ready || return 0
+  host_ready "$(read_setting display)" || return 0
+  if [ "${AD_SET_WINDOW-off}" = on ]; then
+    if [ "$(read_setting display)" != wayland ]; then
+      emit_fail INVALID_ARGS "A window for sandbox $name needs a nested compositor, and the sandbox has display $(read_setting display)." "Create the sandbox with --set display=wayland, or start it without --window." unchanged
+      return 1
+    fi
+    if [ -z "${AD_HOST_WAYLAND_DISPLAY:-}${AD_HOST_DISPLAY:-}" ]; then
+      emit_fail INVALID_ARGS "A window for sandbox $name needs a host display to nest in, and the caller has neither WAYLAND_DISPLAY nor DISPLAY." "Run agent-desktop sandbox start $name from a desktop session, or without --window." unchanged
+      return 1
+    fi
+  fi
   compute_phase
   case $PHASE in
     running|working) report_phase "$name"; return 0 ;;
@@ -335,7 +354,7 @@ do_status() {
     emit_fail ACTION_FAILED "Sandbox $name has no Linux session settings." "Run agent-desktop sandbox rm $name, then create it again."
     return 1
   fi
-  if [ -f "$SBX/leader" ] && ! host_ready; then return 0; fi
+  if [ -f "$SBX/leader" ] && ! host_ready "$(read_setting display)"; then return 0; fi
   compute_phase
   report_phase "$name"
 }
@@ -404,7 +423,9 @@ do_exec() {
   if [ ! -f "$AD_BINARY" ] || [ ! -x "$AD_BINARY" ]; then
     exec_failure "The host agent-desktop binary is missing." "Rebuild agent-desktop, then run sandbox exec $name again."
   fi
-  absent=$(missing_programs "$EXEC_PROGRAMS")
+  exec_needs=$EXEC_PROGRAMS
+  [ "$(read_setting display)" = wayland ] || exec_needs="$exec_needs xdpyinfo"
+  absent=$(missing_programs "$exec_needs")
   if [ -n "$absent" ]; then
     exec_failure "The exec verb needs these programs, which are not on PATH: $absent." "Put them on PATH, then run sandbox exec $name again."
   fi

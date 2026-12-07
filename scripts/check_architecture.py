@@ -105,6 +105,8 @@ SESSION_ENV_LITERALS = ("WAYLAND_DISPLAY", "DISPLAY", "XDG_SESSION_TYPE", "XDG_C
 SESSION_ENV_ALLOWLIST = {
     "crates/linux/src/system/app/app_alias.rs",
     "crates/linux/src/system/display/session_capabilities.rs",
+    # inherit host display for `start --window` only
+    "crates/linux/src/system/process/provider_script.rs",
 }
 # G14: a type or function that branches on the session kind. The list only shrinks and every entry must still match.
 SESSION_BRANCH_ALLOWLIST = {
@@ -203,8 +205,10 @@ HOST_MARKER_ALLOWLIST = {"crates/macos/src/system/process/legacy_host.rs"}
 # PR9 407/65777, +9/+1975 over PR8 (398/63802), the same capability raise rebuilt on the final PR8: the sweep, route and delivery APIs of the restack replace the ones the U22 hookup was written against.
 # PR10 407/67279, +8/+2016 over PR9, a capability raise: the compositor's toplevel list and the activated-toplevel check (U23), Wayland output capture over the screen-copy protocols (U24), the native data-control clipboard owner (U25).
 # PR10 415/67795, +8/+2018 over PR9 (407/65777), the same capability raise rebuilt on the final PR8: the capture route reads the restacked placeholders, the data-control owner uses the shared child command.
+# PR11 407/67307, +0/+28 over PR10, a capability raise: the sandbox provider starts a headless Wayland compositor, nested in a host window for start --window; the runtime change is the provider-script check of the nesting.
+# PR11 415/67827, +0/+32 over PR10 (415/67795), the same capability raise rebuilt on the final PR8: the host display reaches the provider script through the restacked environment type.
 LINUX_RUNTIME_FILE_BUDGET = 416
-LINUX_RUNTIME_LINE_BUDGET = 68141
+LINUX_RUNTIME_LINE_BUDGET = 68173
 TEST_FILE = re.compile(r"(^|/)tests/|_tests\.rs$|test_support")
 TEST_MODULE = re.compile(r"#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]\s*(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+\w+\s*\{")
 

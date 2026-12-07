@@ -1,4 +1,4 @@
-use super::run_provider_script;
+use super::{host_display_for, run_provider_script};
 use agent_desktop_core::{ErrorCode, ProviderScriptRequest};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -174,4 +174,51 @@ fn a_verb_other_than_exec_reads_an_empty_stdin() {
     });
 
     assert!(output.stdout.is_empty());
+}
+
+fn request_for(verb: &str, window: Option<&str>) -> ProviderScriptRequest {
+    ProviderScriptRequest {
+        script: PathBuf::from("provider.sh"),
+        args: vec![verb.to_owned()],
+        env: window
+            .map(|value| vec![("AD_SET_WINDOW".to_owned(), value.to_owned())])
+            .unwrap_or_default(),
+        working_dir: PathBuf::from("."),
+        timeout: Duration::from_secs(1),
+    }
+}
+
+fn host_session(key: &str) -> Option<String> {
+    match key {
+        "WAYLAND_DISPLAY" => Some("wayland-9".to_owned()),
+        "XDG_RUNTIME_DIR" => Some("/run/user/1000".to_owned()),
+        _ => None,
+    }
+}
+
+#[test]
+fn only_a_start_with_the_window_on_gets_the_host_display_under_host_names() {
+    let forwarded = host_display_for(&request_for("start", Some("on")), host_session);
+    assert_eq!(
+        forwarded,
+        vec![
+            ("AD_HOST_WAYLAND_DISPLAY".to_owned(), "wayland-9".to_owned()),
+            (
+                "AD_HOST_XDG_RUNTIME_DIR".to_owned(),
+                "/run/user/1000".to_owned()
+            ),
+        ]
+    );
+    for (verb, window) in [
+        ("start", None),
+        ("start", Some("off")),
+        ("create", Some("on")),
+        ("exec", Some("on")),
+        ("status", Some("on")),
+    ] {
+        assert!(
+            host_display_for(&request_for(verb, window), host_session).is_empty(),
+            "{verb} with window {window:?} got the host display"
+        );
+    }
 }
