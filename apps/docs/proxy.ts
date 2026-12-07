@@ -5,7 +5,10 @@ import { source } from "@/lib/geistdocs/source";
 
 const proxy = createProxy({
   config: geistdocsConfig,
-  markdownRoutes: [{ from: "/desktop/*path", to: "/[lang]/desktop/llms.mdx/*path" }],
+  markdownRoutes: [
+    { from: "/desktop", to: "/[lang]/desktop/llms.mdx" },
+    { from: "/desktop/*path", to: "/[lang]/desktop/llms.mdx/*path" },
+  ],
   before: ({ request }) => {
     const pathname = request.nextUrl.pathname;
     if (pathname === "/desktop/sitemap.xml" || pathname === "/desktop/robots.txt") {
