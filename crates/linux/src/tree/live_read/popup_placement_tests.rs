@@ -28,6 +28,7 @@ fn menu_regression_gtk3_popup_visibility_uses_the_native_popup() {
             transient_for: None,
         }),
     );
+    assert_eq!(placement.popup_origin, Some((479, 185)));
     let evidence = evidence_for(&read, &read.node.element, "");
     assert_eq!(
         live_state(&read, &evidence, &placement)
@@ -36,6 +37,7 @@ fn menu_regression_gtk3_popup_visibility_uses_the_native_popup() {
         Some(false)
     );
     apply_popup(&mut placement, None);
+    assert_eq!(placement.popup_origin, None);
     assert_eq!(
         live_state(&read, &evidence, &placement)
             .expect("state")
