@@ -1,6 +1,8 @@
+#[cfg(test)]
 pub(super) mod bounded_command;
 pub(super) mod executable_identity;
 pub(crate) mod identity;
+#[cfg(test)]
 pub(super) mod interrupt_forwarding;
 pub(crate) mod liveness;
 pub(super) mod proc_scan;
@@ -11,7 +13,6 @@ pub(crate) mod process_lookup;
 pub(super) mod process_state;
 pub(super) mod process_state_classify;
 pub(super) mod protected;
-pub(super) mod provider_script;
 pub(crate) mod running_app;
 pub(super) mod session_origin;
 pub(crate) mod tcp_listener;

@@ -73,7 +73,7 @@ fn a_remote_display_is_assumed_reachable_because_it_is_not_probed() {
 #[cfg(target_os = "linux")]
 #[test]
 fn the_kernel_table_sees_a_real_listener_and_then_its_stale_file() {
-    let dir = std::env::temp_dir().join(format!("ad-probe-{}", std::process::id()));
+    let dir = crate::system::test_support::scratch_dir::ScratchDir::new("ad-probe").into_path();
     std::fs::create_dir_all(&dir).expect("scratch dir");
     let live = dir.join("live");
     let listener = UnixListener::bind(&live).expect("bind");
@@ -86,7 +86,8 @@ fn the_kernel_table_sees_a_real_listener_and_then_its_stale_file() {
 
 #[test]
 fn a_non_utf8_socket_name_does_not_hide_a_listening_x11_socket() {
-    let dir = std::env::temp_dir().join(format!("ad-probe-table-{}", std::process::id()));
+    let dir =
+        crate::system::test_support::scratch_dir::ScratchDir::new("ad-probe-table").into_path();
     std::fs::create_dir_all(&dir).expect("scratch dir");
     let unix_table = dir.join("unix");
     let mut bytes = HEADER.as_bytes().to_vec();

@@ -27,7 +27,8 @@ fn restore() -> KeymapEdit {
 
 #[test]
 fn failed_restores_remain_recoverable_until_acknowledged() {
-    let dir = std::env::temp_dir().join(format!("ad-restore-retry-{}", std::process::id()));
+    let dir =
+        crate::system::test_support::scratch_dir::ScratchDir::new("ad-restore-retry").into_path();
     let _ = std::fs::remove_dir_all(&dir);
     let fake = FakeSink::new();
     let mut sink = fake.clone();
@@ -101,7 +102,8 @@ fn a_restoring_edit_inside_the_plan_is_not_applied_twice() {
 
 #[test]
 fn a_press_is_journaled_before_it_is_sent_and_cleared_when_released() {
-    let dir = std::env::temp_dir().join(format!("ad-guard-journal-{}", std::process::id()));
+    let dir =
+        crate::system::test_support::scratch_dir::ScratchDir::new("ad-guard-journal").into_path();
     let _ = std::fs::remove_dir_all(&dir);
     let fake = FakeSink::new();
     let mut sink = fake.clone();
@@ -117,7 +119,8 @@ fn a_press_is_journaled_before_it_is_sent_and_cleared_when_released() {
 
 #[test]
 fn a_press_whose_journal_cannot_be_written_is_not_sent() {
-    let dir = std::env::temp_dir().join(format!("ad-guard-blocked-{}", std::process::id()));
+    let dir =
+        crate::system::test_support::scratch_dir::ScratchDir::new("ad-guard-blocked").into_path();
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::write(&dir, "a file where the directory belongs").expect("file");
     let fake = FakeSink::new();
@@ -134,7 +137,8 @@ fn a_press_whose_journal_cannot_be_written_is_not_sent() {
 
 #[test]
 fn a_remap_is_journaled_with_the_original_keysyms_before_it_is_sent() {
-    let dir = std::env::temp_dir().join(format!("ad-guard-remap-{}", std::process::id()));
+    let dir =
+        crate::system::test_support::scratch_dir::ScratchDir::new("ad-guard-remap").into_path();
     let _ = std::fs::remove_dir_all(&dir);
     let fake = FakeSink::new();
     let mut sink = fake.clone();
