@@ -335,7 +335,7 @@ jobs:
       - name: Install AT-SPI bus and virtual display
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends at-spi2-core dbus-x11 xvfb xauth openbox x11-utils libglib2.0-bin dash shellcheck
+          sudo apt-get install -y --no-install-recommends at-spi2-core dbus-x11 xvfb xauth openbox x11-utils libglib2.0-bin dash shellcheck sway wayland-utils
 
       - name: Check the Linux sandbox provider
         run: |

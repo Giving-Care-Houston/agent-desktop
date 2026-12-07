@@ -9,8 +9,8 @@ import subprocess
 import time
 from pathlib import Path
 
-from oracle import x11
-from oracle.atspi_raw import poll
+from oracle import wlroots, x11
+from oracle.atspi_raw import RawNode, connect, poll
 from oracle.proc import members
 from runner.helper import nodes, require
 from runner.legs import implementation
@@ -241,3 +241,141 @@ def stalled_display_never_running(ctx: LegContext) -> None:
         survivors = teardown(ctx, rt)
     require(not survivors, f"processes of the stopped sandbox survived stop and rm: {survivors}")
     ctx.restored("proc.sandbox_members", [])
+
+
+ENTRY = "zoo-entry"
+TYPED = "typed in the guest"
+ATSPI_ROOT = "/org/a11y/atspi/accessible/root"
+ATSPI_REGISTRY = "org.a11y.atspi.Registry"
+
+
+def guest_entry_text(ctx: LegContext) -> str:
+    """Reads the entry through the guest accessibility bus itself, never through the product."""
+    records = [path for path in ctx.tier.state_root.rglob("a11y.addr") if path.parent.name == SANDBOX]
+    if len(records) != 1:
+        return ""
+    try:
+        root = RawNode(connect(records[0].read_text().strip()), ATSPI_REGISTRY, ATSPI_ROOT)
+        found = root.find(name=ENTRY)
+    except Exception:
+        return ""
+    return found[0].text() or "" if len(found) == 1 else ""
+
+
+def guest_entry_ref(ctx: LegContext, window: str) -> str:
+    def find():
+        reply = guest(ctx, "snapshot", "--window-id", window, "-i", ok=False)
+        if not reply.ok:
+            return None
+        refs = {item["ref_id"] for item in nodes(reply.data) if item.get("name") == ENTRY
+                and isinstance(item.get("ref_id"), str)}
+        return refs.pop() if len(refs) == 1 else None
+
+    found = poll(find, 30.0)
+    require(found, f"the guest snapshot never showed one {ENTRY} ref")
+    return found
+
+
+@implementation("sandbox.wayland_isolated_type")
+def wayland_isolated_type(ctx: LegContext) -> None:
+    log = ctx.tier.runtime_dir / "sandbox-wayland-zoo.log"
+    log.unlink(missing_ok=True)
+    events = ctx.tier.runtime_dir / "host-wayland-events.log"
+    events.unlink(missing_ok=True)
+    ctx.before("proc.sandbox_members", [])
+    ctx.before("wlroots.host_events", 0)
+    ctx.before("wlroots.host_focus", wlroots.focus(ctx.tier))
+    ctx.before("atspi.guest_entry_text", "")
+    rt = None
+    logger = None
+    survivors: list[tuple[int, str, str]] = []
+    try:
+        sandbox(ctx, "install")
+        sandbox(ctx, "create", SANDBOX, "--provider", "linux", "--set", "display=wayland")
+        sandbox(ctx, "start", SANDBOX)
+        rt = runtime_dir(ctx)
+        wait_running(ctx)
+        require(members(rt), "a running sandbox has no member process under its runtime directory")
+        launched = guest(ctx, "launch", "python3", "--arg", str(ZOO), "--arg", str(log))
+        window = ((launched.data or {}).get("window") or {}).get("id")
+        require(window, f"the guest launch reported no window id: {launched.raw}")
+        ref = guest_entry_ref(ctx, window)
+        focus = wlroots.focus(ctx.tier)
+        logger = wlroots.watch(ctx.tier, events)
+        time.sleep(0.5)
+        wlroots.command(ctx.tier, "workspace number 98")
+        require(poll(lambda: wlroots.events(events) > 0, 5.0), "the host event logger saw no event from a control workspace change")
+        wlroots.command(ctx.tier, f"workspace {focus['workspace']}")
+        time.sleep(0.5)
+        mark = wlroots.events(events)
+        restored_focus = wlroots.focus(ctx.tier)
+        require(restored_focus == focus, f"the control workspace change did not restore the host focus: {focus} then {restored_focus}")
+        typed = guest(ctx, "type", ref, TYPED)
+        require(typed.ok, typed.raw)
+        read = poll(lambda: guest_entry_text(ctx) == TYPED, 10.0)
+        time.sleep(0.5)
+        host_events = wlroots.events(events) - mark
+        ctx.after("atspi.guest_entry_text", guest_entry_text(ctx))
+        ctx.after("wlroots.host_events", host_events)
+        ctx.after("wlroots.host_focus", wlroots.focus(ctx.tier))
+        require(read, f"the guest accessibility bus reads {guest_entry_text(ctx)!r}, expected {TYPED!r}")
+        require(host_events == 0, f"the host compositor logged {host_events} events during the guest input")
+        require(wlroots.focus(ctx.tier) == focus, "the host focus changed")
+    finally:
+        if logger is not None:
+            stop_logger(logger)
+        survivors = teardown(ctx, rt)
+        log.unlink(missing_ok=True)
+        events.unlink(missing_ok=True)
+    require(not survivors, f"processes of the stopped sandbox survived stop and rm: {survivors}")
+    require(rt is None or not rt.exists(), f"rm left the runtime directory {rt}")
+    ctx.after("proc.sandbox_members", [item[0] for item in survivors])
+    ctx.restored("proc.sandbox_members", [])
+    ctx.restored("wlroots.host_events", 0)
+    ctx.restored("wlroots.host_focus", wlroots.focus(ctx.tier))
+    ctx.restored("atspi.guest_entry_text", guest_entry_text(ctx))
+    require(sandbox(ctx, "status", SANDBOX, ok=False).ok is False, "the removed sandbox still answers status")
+
+
+@implementation("sandbox.wayland_nested_window")
+def wayland_nested_window(ctx: LegContext) -> None:
+    log = ctx.tier.runtime_dir / "sandbox-nested-zoo.log"
+    log.unlink(missing_ok=True)
+    ctx.before("proc.sandbox_members", [])
+    ctx.before("wlroots.host_windows", wlroots.windows(ctx.tier))
+    ctx.before("atspi.guest_entry_text", "")
+    rt = None
+    survivors: list[tuple[int, str, str]] = []
+    try:
+        sandbox(ctx, "install")
+        sandbox(ctx, "create", SANDBOX, "--provider", "linux", "--set", "display=wayland")
+        sandbox(ctx, "start", SANDBOX, "--window")
+        rt = runtime_dir(ctx)
+        wait_running(ctx)
+        require(poll(lambda: wlroots.windows(ctx.tier) == 1, 10.0), "the nested compositor never appeared as a window on the host compositor")
+        guest_env = next(path for path in ctx.tier.state_root.rglob("guest.env") if path.parent.name == SANDBOX).read_text()
+        host_socket = f"{ctx.tier.runtime_dir}/{ctx.tier.wayland_display}"
+        require(host_socket not in guest_env and not re.search(r"^(?:DISPLAY|AD_HOST\w*)=|^WAYLAND_DISPLAY=/", guest_env, re.M),
+                f"the guest environment holds a host display endpoint: {guest_env}")
+        launched = guest(ctx, "launch", "python3", "--arg", str(ZOO), "--arg", str(log))
+        window = ((launched.data or {}).get("window") or {}).get("id")
+        require(window, f"the guest launch reported no window id: {launched.raw}")
+        guest_entry_ref(ctx, window)
+        require(poll(lambda: _entry_exists(ctx), 10.0), "the guest accessibility bus does not show the guest app")
+        ctx.after("wlroots.host_windows", wlroots.windows(ctx.tier))
+        ctx.after("atspi.guest_entry_text", guest_entry_text(ctx))
+    finally:
+        survivors = teardown(ctx, rt)
+        log.unlink(missing_ok=True)
+    require(not survivors, f"processes of the stopped sandbox survived stop and rm: {survivors}")
+    require(poll(lambda: wlroots.windows(ctx.tier) == 0, 10.0), "the nested window stayed on the host after stop")
+    ctx.after("proc.sandbox_members", [item[0] for item in survivors])
+    ctx.restored("proc.sandbox_members", [])
+    ctx.restored("wlroots.host_windows", wlroots.windows(ctx.tier))
+    ctx.restored("atspi.guest_entry_text", guest_entry_text(ctx))
+
+
+def _entry_exists(ctx: LegContext) -> bool:
+    records = [path for path in ctx.tier.state_root.rglob("a11y.addr") if path.parent.name == SANDBOX]
+    root = RawNode(connect(records[0].read_text().strip()), ATSPI_REGISTRY, ATSPI_ROOT)
+    return len(root.find(name=ENTRY)) == 1
