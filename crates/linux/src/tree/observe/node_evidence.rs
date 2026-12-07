@@ -1,12 +1,9 @@
 use agent_desktop_core::{AdapterError, ErrorCode, LocatorEvidence};
 use zbus::Connection;
 
-use crate::system::SharedBus;
 use crate::tree::properties::liveness::Liveness;
-use agent_desktop_core::Deadline;
 
-use super::projection::project_node;
-use crate::tree::placement::node_position::place_single;
+use super::projection::{project_identity_node, project_node};
 use crate::tree::properties::read_purpose::ReadPurpose;
 use crate::tree::walk::walker_expand::read_observed;
 use crate::tree::{AtspiElement, ObservedRead, WalkLimits};
@@ -51,21 +48,6 @@ pub(crate) fn evidence_for(
     )
 }
 
-/// Reads one node for resolution and places its evidence exactly as the
-/// snapshot walk places it, so a window-relative rectangle compares with the
-/// one a Wayland ref stored.
-pub(crate) async fn read_evidence_placed(
-    bus: &SharedBus,
-    connection: &Connection,
-    element: &AtspiElement,
-    deadline: Deadline,
-) -> Result<NodeEvidence, AdapterError> {
-    let mut node = read_evidence(connection, element, ReadPurpose::Identity).await?;
-    place_single(bus, &mut node.read, deadline)?;
-    node.evidence = evidence_for(&node.read, element, connection.server_guid().as_str());
-    Ok(node)
-}
-
 /// Reads the requested fresh fields through the snapshot projection. Fields
 /// outside the request remain unknown.
 pub(crate) async fn read_evidence(
@@ -82,7 +64,17 @@ pub(crate) async fn read_evidence(
         WalkLimits::default().max_children,
     )
     .await?;
-    let evidence = evidence_for(&read, element, connection.server_guid().as_str());
+    let guid = connection.server_guid().as_str();
+    let evidence = if purpose == ReadPurpose::Identity {
+        project_identity_node(
+            &read,
+            element.in_web_document(),
+            &WalkLimits::default(),
+            guid,
+        )
+    } else {
+        evidence_for(&read, element, guid)
+    };
     Ok(NodeEvidence {
         read,
         evidence,

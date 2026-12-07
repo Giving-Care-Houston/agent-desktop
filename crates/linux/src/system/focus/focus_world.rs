@@ -24,7 +24,7 @@ use crate::system::x11::stacking::stacking_read::StackingRead;
 use crate::system::x11::stacking::stacking_source::StackingSource;
 use crate::system::x11::twin_tie::Twins;
 use crate::system::x11::{DisplayReader, X11State};
-use crate::system::{SharedBus, window::window_id};
+use crate::system::{SharedBus, bus::window_id};
 use crate::tree::properties::toolkit_trust::reports_global_position;
 use crate::tree::surfaces::top_level::is_dialog_role;
 use crate::tree::surfaces::twin_frames::read_twins;

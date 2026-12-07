@@ -288,37 +288,3 @@ fn geometry_or_unknown<T: Default>(read: Result<T, AdapterError>) -> Result<T, A
 #[cfg(test)]
 #[path = "node_position_tests.rs"]
 mod tests;
-
-/// Places one node read without walking its window: the same rule the walk
-/// applies, used where only one node's evidence is wanted. A toolkit with
-/// global positions is left as read.
-pub(crate) fn place_single(
-    bus: &SharedBus,
-    read: &mut ObservedRead,
-    deadline: Deadline,
-) -> Result<(), AdapterError> {
-    let element = read.node.element.clone();
-    let connection = match bus.get(deadline) {
-        Ok(connection) => connection,
-        Err(error) if error.code == ErrorCode::Timeout => {
-            invalidate_position(read);
-            return Ok(());
-        }
-        Err(error) => return Err(error),
-    };
-    let app_root = AtspiElement::new(element.bus_name(), REGISTRY_ROOT_PATH, element.pid());
-    let toolkit = geometry_or_unknown(within(
-        deadline,
-        read_toolkit(connection.inner(), &app_root),
-    ))?;
-    if reports_global_position(&toolkit) {
-        return Ok(());
-    }
-    let place = place_of(bus, connection.inner(), &element, &toolkit, deadline)?;
-    let window = geometry_or_unknown(within(
-        deadline,
-        read_window_extents_async(connection.inner(), &element),
-    ))?;
-    place_read_bounds(read, &toolkit, place, window);
-    Ok(())
-}

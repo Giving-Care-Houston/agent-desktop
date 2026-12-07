@@ -227,6 +227,10 @@ REGISTRY += tuple(
     for suffix in ("", "_windows")
 )
 
+REGISTRY += (
+    Leg('ref_replacement.gtk4_recreated_button_and_twin', 'A unique GTK4 button destroyed and made again is reached by its old ref through the capture proof and reported as a replacement; a ref that had a twin stays refused after one twin is deleted', 'Replace GTK4', ('x11-openbox',), ('headless',), ('atspi', 'applog'), 'pass', ''),
+)
+
 _BY_ID = {leg.id: leg for leg in REGISTRY}
 if len(_BY_ID) != len(REGISTRY):
     raise ValueError("duplicate leg id in the registry")

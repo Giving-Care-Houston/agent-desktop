@@ -81,3 +81,4 @@ __all__ = [
     "wayland_input",
     "zero_bounds",
 ]
+from scenarios import ref_replacement

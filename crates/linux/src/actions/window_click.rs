@@ -20,7 +20,7 @@ use zbus::Connection;
 use crate::actions::click::{can_click_view, click};
 use crate::actions::context::Target;
 use crate::actions::foreground::foreground_effect;
-use crate::system::window::window_id;
+use crate::system::bus::window_id;
 use crate::system::window::window_ops::{require_complete_frames, windows_of_process};
 use crate::system::{REGISTRY_ROOT_PATH, SharedBus, owner_process_id, within};
 use crate::tree::capabilities::action_read::read_node_view;

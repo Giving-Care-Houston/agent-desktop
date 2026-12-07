@@ -8,6 +8,9 @@ pub(crate) struct ObservedRead {
     pub(crate) node: RawNode,
     pub(crate) label: LabelOutcome,
     pub(crate) value: ValueRead,
+    /// The text a nameless node shows through its first descendant. Identity
+    /// only: it is never the node's name.
+    pub(crate) content: Option<String>,
     /// The rectangle a ref can store as evidence and the frame it is measured
     /// in, when the node's own screen rectangle is not provable. `None` means
     /// the node's own extents are screen evidence.
@@ -21,6 +24,7 @@ impl ObservedRead {
             node: RawNode::unreadable(element, detail),
             label: LabelOutcome::Unlabelled,
             value: ValueRead::absent(),
+            content: None,
             evidence_bounds: None,
         }
     }
@@ -32,6 +36,7 @@ impl ObservedRead {
             node,
             label: LabelOutcome::Unlabelled,
             value: ValueRead::absent(),
+            content: None,
             evidence_bounds: None,
         }
     }

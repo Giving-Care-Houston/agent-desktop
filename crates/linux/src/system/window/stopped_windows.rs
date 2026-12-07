@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use agent_desktop_core::{Rect, WindowInfo, WindowState};
 
-use super::window_id;
+use crate::system::bus::window_id;
 use crate::system::registry::Registry;
 use crate::system::registry::listed_window::ListedWindow;
 use crate::system::registry::registry_app::RegistryApp;

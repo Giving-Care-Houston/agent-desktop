@@ -4,34 +4,34 @@ use crate::tree::Field;
 use crate::tree::properties::attributes::{AttributeRead, non_blank};
 use crate::tree::properties::cell_place::CellPlace;
 
-fn looks_like_a_qt_class(segment: &str) -> bool {
-    let mut characters = segment.chars();
-    characters.next() == Some('Q')
-        && characters
-            .next()
-            .is_some_and(|character| character.is_ascii_uppercase())
-}
-
-fn is_identifying(accessible_id: &str) -> bool {
-    let last = accessible_id
-        .rsplit_once('.')
-        .map_or(accessible_id, |(_, last)| last);
-    !looks_like_a_qt_class(last)
-}
-
 fn native_identifier(accessible_id: &Field<String>) -> (Option<ElementIdentifier>, bool) {
     match accessible_id {
         Field::Present(value) => {
             let value = value.trim();
-            let identifier =
-                (!value.is_empty() && is_identifying(value)).then(|| ElementIdentifier {
-                    kind: IdentifierKind::AxIdentifier,
-                    value: value.to_owned(),
-                });
+            let identifier = (!value.is_empty()).then(|| ElementIdentifier {
+                kind: IdentifierKind::AxIdentifier,
+                value: value.to_owned(),
+            });
             (identifier, true)
         }
         Field::Absent => (None, true),
         Field::Failed(_) => (None, false),
+    }
+}
+
+/// The accessible id of a table cell, without the id of its own table. A cell
+/// that repeats its table's id names the table, not itself.
+pub(crate) fn own_accessible_id(
+    accessible_id: &Field<String>,
+    place: Option<&CellPlace>,
+) -> Field<String> {
+    match (accessible_id, place) {
+        (Field::Present(value), Some(place))
+            if !place.table_id.is_empty() && value.trim() == place.table_id =>
+        {
+            Field::Absent
+        }
+        _ => accessible_id.clone(),
     }
 }
 
@@ -54,9 +54,9 @@ fn dom_identifier(
     }
 }
 
-/// The developer identifiers of a node. Qt's `AccessibleId` is kept whole
-/// unless its last segment is a Qt class name, which names the widget's type
-/// and identifies nothing. The DOM `id` counts only inside a web document,
+/// The developer identifiers of a node. Qt's `AccessibleId` is kept whole,
+/// including a chain that ends in a class name: the chain of ancestor object
+/// names still tells twins apart, and the strict count decides uniqueness. The DOM `id` counts only inside a web document,
 /// because browser chrome carries view ids under the same key, and is the
 /// preferred identifier when both exist. A node with none is answered-absent;
 /// a failed read leaves the evidence incomplete.

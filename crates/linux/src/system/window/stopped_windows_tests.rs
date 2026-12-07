@@ -1,9 +1,9 @@
 use super::of_stopped_apps;
+use crate::system::bus::window_id;
 use crate::system::process::process_facts::ProcessFacts;
 use crate::system::process::toolkit_id::ToolkitId;
 use crate::system::registry::Registry;
 use crate::system::registry::registry_app::{RegistryApp, assemble};
-use crate::system::window::window_id;
 use crate::system::x11::{X11Client, X11State};
 use crate::tree::{AtspiElement, Extents};
 

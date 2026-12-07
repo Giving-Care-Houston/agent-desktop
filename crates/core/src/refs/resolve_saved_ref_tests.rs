@@ -315,6 +315,29 @@ fn a_dead_token_re_identifies_a_unique_ref_by_its_capture_proof() {
 }
 
 #[test]
+fn only_a_dead_token_fallback_reports_a_replacement_landing() {
+    use crate::refs::ref_landing::RefLanding;
+    use crate::refs::resolve_saved_ref::resolve_saved_ref_landing;
+    let _guard = HomeGuard::new();
+    for (dead, expected) in [
+        (true, RefLanding::Replacement),
+        (false, RefLanding::Original),
+    ] {
+        let mut adapter = RuleAdapter::new(tree_with(vec![
+            node("button", "Cancel"),
+            node("button", "Run"),
+        ]));
+        adapter.dead_token = dead;
+        let mut entry = capture(adapter.observed.clone(), "Run");
+        tokened(&mut entry);
+        let (_, landing) =
+            resolve_saved_ref_landing(&adapter, &entry, crate::Deadline::standard().unwrap(), None)
+                .expect("lands");
+        assert_eq!(landing, expected);
+    }
+}
+
+#[test]
 fn a_dead_token_with_no_live_match_is_stale_and_with_two_is_ambiguous() {
     let _guard = HomeGuard::new();
     let mut gone = RuleAdapter::new(tree_with(vec![node("button", "Cancel")]));

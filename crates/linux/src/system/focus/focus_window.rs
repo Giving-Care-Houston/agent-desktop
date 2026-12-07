@@ -12,7 +12,7 @@ use crate::system::x11::control::activate::ACTIVATION_GRACE;
 use crate::system::x11::control::activate_error::ActivateError;
 use crate::system::x11::control::control_error::ControlError;
 use crate::system::x11::stacking::stacking_read::StackingRead;
-use crate::system::{SharedBus, shell, window::window_id};
+use crate::system::{SharedBus, bus::window_id, shell};
 
 use super::focus_cause::{Cause, lift_refusal, modal_refusal, refusal};
 use super::focus_world;

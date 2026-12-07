@@ -1,7 +1,7 @@
 use agent_desktop_core::{AdapterError, Deadline, ErrorCode, WindowInfo};
 
-use super::window_id;
 use super::window_ops::{require_complete_frames, windows_of_process};
+use crate::system::bus::window_id;
 use crate::system::process::liveness::{Liveness, liveness};
 use crate::system::registry::registry_frames::RootRead;
 use crate::system::{SharedBus, shell};

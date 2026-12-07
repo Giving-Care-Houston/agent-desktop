@@ -96,6 +96,7 @@ fn menu_absent() -> AdapterError {
         "The window does not present an open menu",
     )
     .with_suggestion("Open the menu first, then snapshot the menu surface")
+    .with_details(serde_json::json!({ "kind": "surface_absent" }))
 }
 
 fn outermost(popups: Vec<MenuPopup>) -> Result<MenuPopup, AdapterError> {
@@ -114,7 +115,7 @@ pub(crate) fn observe_menu(
     let popups = popups_of(bus, window, request.deadline)?;
     let popup = outermost(popups)?;
     let mut root = rooted(&popup.root);
-    let (owner_bus, owner_path) = crate::system::window::window_id::decode(&window.id)?;
+    let (owner_bus, owner_path) = crate::system::bus::window_id::decode(&window.id)?;
     root.set_menu_owner(&AtspiElement::new(owner_bus, owner_path, window.pid.get()));
     let limits = WalkLimits {
         root_in_web: false,

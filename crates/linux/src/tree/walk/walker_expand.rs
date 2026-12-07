@@ -215,11 +215,18 @@ pub(in crate::tree) async fn read_observed(
         },
     )
     .await;
+    let label = label?;
+    let content = if purpose.identity() {
+        crate::tree::vocabulary::label_read::read_content_text(connection, &node, &label).await?
+    } else {
+        None
+    };
     Ok((
         ObservedRead {
             node,
-            label: label?,
+            label,
             value: value?,
+            content,
             evidence_bounds: None,
         },
         liveness,

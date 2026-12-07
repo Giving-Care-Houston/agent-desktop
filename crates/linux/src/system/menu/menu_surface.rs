@@ -5,7 +5,7 @@ use agent_desktop_core::{
 use super::inventory_reader::Inventory;
 pub(crate) use super::menu_popup::MenuFamily;
 use super::menu_popup::{self, Node};
-use crate::system::{SharedBus, window::window_id};
+use crate::system::{SharedBus, bus::window_id};
 use crate::tree::AtspiElement;
 use crate::tree::menu::menu_context::MenuContext;
 

@@ -2,8 +2,8 @@ use crate::system::menu::nested_surface::Nested;
 use agent_desktop_core::AdapterError;
 
 use super::{menu_popup, surface_scan::NestedScan};
+use crate::system::bus::window_id;
 use crate::system::registry::listed_window::ListedWindow;
-use crate::system::window::window_id;
 use crate::tree::AtspiElement;
 use crate::tree::surfaces::nested_dialog::{Node, find, is_incomplete};
 

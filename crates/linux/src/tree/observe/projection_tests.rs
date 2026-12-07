@@ -6,7 +6,7 @@ use agent_desktop_core::{
     ObservedTree, Rect, WindowInfo, WindowState,
 };
 
-use super::{Projector, project, project_node};
+use super::{Projector, project, project_identity_node, project_node};
 use crate::tree::capabilities::value_read::ValueRead;
 use crate::tree::test_support::helpers::read_of;
 use crate::tree::vocabulary::role_numbers::{PANEL, PUSH_BUTTON, SLIDER};
@@ -219,6 +219,7 @@ fn a_name_over_the_field_budget_is_cut_and_counted() {
         guid: "",
         stats: LocatorStats::default(),
         session: crate::system::display::session_capabilities::SessionCapabilities::current(),
+        with_capabilities: true,
     };
     let read = read_of(PUSH_BUTTON, "a very long name", &["click"]);
     let evidence = projector.evidence_of(&read, false);
@@ -366,4 +367,24 @@ fn a_transient_object_keeps_no_element_token() {
     assert!(!super::is_transient(&read.node));
     read.node.traits.states = Field::Present(words(&[SHOWING, TRANSIENT]));
     assert!(super::is_transient(&read.node));
+}
+
+#[test]
+fn an_identity_projection_matches_the_full_one_and_leaves_capabilities_unknown() {
+    let read = read_of(PUSH_BUTTON, "Save", &["click"]);
+    let limits = WalkLimits::default();
+    let full = project_node(&read, false, &limits, "g");
+    let identity = project_identity_node(&read, false, &limits, "g");
+    assert!(matches!(
+        full.ref_evidence.available_actions,
+        LocatorField::Known(_)
+    ));
+    assert_eq!(
+        identity.ref_evidence.available_actions,
+        LocatorField::Unknown
+    );
+    assert_eq!(identity.role, full.role);
+    assert_eq!(identity.name, full.name);
+    assert_eq!(identity.description, full.description);
+    assert_eq!(identity.identifiers, full.identifiers);
 }

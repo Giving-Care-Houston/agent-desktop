@@ -6,7 +6,7 @@ use agent_desktop_core::{
     ObservationRequest, ObservationRoot, ObservedTree, SnapshotSurface, SurfaceOpening, WindowInfo,
 };
 
-use crate::system::{SharedBus, window::window_id};
+use crate::system::{SharedBus, bus::window_id};
 use crate::tree::AtspiElement;
 
 pub(crate) mod container;

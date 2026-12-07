@@ -10,7 +10,8 @@ use zbus::zvariant::{OwnedObjectPath, OwnedValue, Structure, Value};
 
 use super::liveness::Liveness;
 use super::node_read::{
-    CHILD_COUNT, NAME, NULL_PATH, call, count_value, deserialize, field, get_one, string_value,
+    ACCESSIBLE_ID, CHILD_COUNT, NAME, NULL_PATH, call, count_value, deserialize, field, get_one,
+    string_value,
 };
 use crate::system::PROPERTIES_INTERFACE;
 use crate::tree::{AtspiElement, Field};
@@ -19,12 +20,14 @@ const TABLE_CELL_INTERFACE: &str = "org.a11y.atspi.TableCell";
 const TABLE_INTERFACE: &str = "org.a11y.atspi.Table";
 
 /// The zero-based row and column of a cell that spans one row and one column,
-/// and the first text found in the other cells of its row.
+/// the first text found in the other cells of its row, and the accessible id
+/// of its table.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CellPlace {
     pub(crate) row: u32,
     pub(crate) column: u32,
     pub(crate) row_text: String,
+    pub(crate) table_id: String,
 }
 
 pub(in crate::tree) fn is_table_cell(interfaces: &Field<Vec<String>>) -> bool {
@@ -228,6 +231,11 @@ pub(in crate::tree) async fn read_cell_place(
     let Some(table) = read_table(connection, cell, liveness).await? else {
         return Ok(None);
     };
+    let table_id = get_one(connection, &table, ACCESSIBLE_ID, string_value, liveness)
+        .await?
+        .non_blank()
+        .map(|id| id.trim().to_owned())
+        .unwrap_or_default();
     let Ok(table_row) = i32::try_from(row) else {
         return Ok(None);
     };
@@ -236,6 +244,7 @@ pub(in crate::tree) async fn read_cell_place(
             row,
             column,
             row_text,
+            table_id,
         }));
     }
     let columns = read_column_count(connection, &table, liveness).await?;
@@ -267,6 +276,7 @@ pub(in crate::tree) async fn read_cell_place(
             row,
             column,
             row_text,
+            table_id,
         }),
     )
 }

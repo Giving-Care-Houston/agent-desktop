@@ -7,6 +7,7 @@ use zbus::zvariant::{OwnedValue, Value};
 use super::{TrayTarget, call, introspect};
 
 const ITEM_INTERFACE: &str = "org.kde.StatusNotifierItem";
+const READ_PROPERTIES: &[&str] = &["Title", "Status", "Menu"];
 const NO_MENU: &str = "/NO_DBUSMENU";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,11 +41,14 @@ pub(super) fn read(
     target: &TrayTarget,
     deadline: Deadline,
 ) -> Result<ItemEvidence, AdapterError> {
-    let props = call::all_properties(
+    let props = call::properties(
         connection,
-        &target.owner,
-        &target.object_path,
-        ITEM_INTERFACE,
+        call::Endpoint {
+            destination: &target.owner,
+            path: &target.object_path,
+            interface: ITEM_INTERFACE,
+        },
+        READ_PROPERTIES,
         deadline,
     )
     .map_err(|error| error.with_disposition(DeliverySemantics::not_delivered()))?;

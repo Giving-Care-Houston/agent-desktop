@@ -96,3 +96,94 @@ fn parent_listing_proves_absence_only_when_a_successful_list_omits_the_address()
     assert!(!listing_verdict(Some(Some(listed)), ":1.2", "/node"));
     assert!(!listing_verdict(Some(None), ":1.2", "/node"));
 }
+
+#[test]
+fn only_the_gone_family_of_errors_corroborates_a_death() {
+    for name in [UNKNOWN_OBJECT, UNKNOWN_METHOD, UNKNOWN_INTERFACE] {
+        assert!(error_shows_gone(&method_error(name)), "{name}");
+    }
+    for name in [SERVICE_UNKNOWN, NAME_HAS_NO_OWNER, FAILED, INVALID_ARGS] {
+        assert!(!error_shows_gone(&method_error(name)), "{name}");
+    }
+    assert!(!error_shows_gone(&client_timeout()));
+}
+
+const LIVE_BUTTON_STATES: [u32; 2] = [1_124_075_776, 0];
+const LIVE_CONTAINER_STATES: [u32; 2] = [1_660_944_640, 0];
+const NO_STATE: [u32; 2] = [0, 0];
+
+#[test]
+fn a_destroyed_gtk3_object_reads_an_empty_name_and_no_state() {
+    assert!(answers_as_destroyed(Some(""), Some(&NO_STATE)));
+}
+
+#[test]
+fn a_live_nameless_container_keeps_its_states() {
+    assert!(!answers_as_destroyed(
+        Some(""),
+        Some(&LIVE_CONTAINER_STATES)
+    ));
+}
+
+#[test]
+fn a_live_button_keeps_its_name_even_when_hidden_disabled_and_unfocusable() {
+    assert!(!answers_as_destroyed(
+        Some("stale-beta"),
+        Some(&LIVE_BUTTON_STATES)
+    ));
+    assert!(!answers_as_destroyed(Some("hid"), Some(&NO_STATE)));
+}
+
+#[test]
+fn a_failed_name_or_state_read_proves_nothing() {
+    assert!(!answers_as_destroyed(None, Some(&NO_STATE)));
+    assert!(!answers_as_destroyed(Some(""), None));
+}
+
+fn read_over_the_bus(name: &'static str, states: Option<[u32; 2]>) -> bool {
+    use zbus::connection::Builder;
+
+    struct Accessible {
+        name: &'static str,
+        states: Option<[u32; 2]>,
+    }
+    #[zbus::interface(name = "org.a11y.atspi.Accessible")]
+    impl Accessible {
+        fn get_role(&self) -> u32 {
+            43
+        }
+        fn get_state(&self) -> zbus::fdo::Result<Vec<u32>> {
+            self.states
+                .map(Vec::from)
+                .ok_or_else(|| zbus::fdo::Error::Failed("no state".into()))
+        }
+        #[zbus(property)]
+        fn name(&self) -> &str {
+            self.name
+        }
+    }
+    let (near, far) = std::os::unix::net::UnixStream::pair().expect("a socket pair");
+    let (client, server) = zbus::block_on(futures_lite::future::zip(
+        Builder::async_io_unix_stream(near).p2p().build(),
+        Builder::async_io_unix_stream(far)
+            .server(zbus::Guid::generate())
+            .expect("a server guid")
+            .p2p()
+            .serve_at("/node", Accessible { name, states })
+            .expect("the node is served")
+            .build(),
+    ));
+    let _server = server.expect("the peer starts");
+    zbus::block_on(reads_as_destroyed(
+        &client.expect("the client connects"),
+        &crate::tree::AtspiElement::new(":1.1", "/node", 1),
+    ))
+}
+
+#[test]
+fn the_bus_read_judges_the_name_and_state_set_the_node_answers() {
+    assert!(read_over_the_bus("", Some(NO_STATE)));
+    assert!(!read_over_the_bus("", Some(LIVE_CONTAINER_STATES)));
+    assert!(!read_over_the_bus("stale-beta", Some(NO_STATE)));
+    assert!(!read_over_the_bus("", None));
+}

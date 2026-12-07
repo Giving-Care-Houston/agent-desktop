@@ -13,7 +13,7 @@ use crate::input::deliver::ensure_headed_click_policy;
 use crate::input::physical::target_pointer::click_shell;
 use crate::system::shell::anchor::Anchor;
 use crate::system::shell::located::Located;
-use crate::system::{SharedBus, process::process_facts, window::window_id};
+use crate::system::{SharedBus, bus::window_id, process::process_facts};
 
 const POLL: Duration = Duration::from_millis(40);
 

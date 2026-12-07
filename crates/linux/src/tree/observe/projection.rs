@@ -55,6 +55,7 @@ struct Projector<'a> {
     guid: &'a str,
     stats: LocatorStats,
     session: std::sync::Arc<SessionCapabilities>,
+    with_capabilities: bool,
 }
 
 impl Projector<'_> {
@@ -100,12 +101,21 @@ impl Projector<'_> {
             ref_evidence: LocatorRefEvidence {
                 window_bounds,
                 bounds,
-                available_actions: capabilities_in(&read.node, &self.session),
+                available_actions: if self.with_capabilities {
+                    capabilities_in(&read.node, &self.session)
+                } else {
+                    LocatorField::Unknown
+                },
                 descriptors: vocabulary.descriptor,
             },
         };
         if !is_transient(&read.node)
-            && let Some(token) = encode(self.guid, &read.node.element, &evidence)
+            && let Some(token) = encode(
+                self.guid,
+                &read.node.element,
+                &evidence,
+                read.content.as_deref(),
+            )
         {
             evidence.identifiers = evidence.identifiers.clone().with_element_token(&token);
         }
@@ -169,6 +179,25 @@ pub(crate) fn project_node(
         guid,
         stats: LocatorStats::default(),
         session: SessionCapabilities::current(),
+        with_capabilities: true,
+    }
+    .evidence_of(read, in_web_document)
+}
+
+/// `project_node` for a read that decides identity alone: the capability
+/// tokens, and the session they may depend on, are left unknown.
+pub(crate) fn project_identity_node(
+    read: &ObservedRead,
+    in_web_document: bool,
+    limits: &WalkLimits,
+    guid: &str,
+) -> LocatorEvidence {
+    Projector {
+        limits,
+        guid,
+        stats: LocatorStats::default(),
+        session: SessionCapabilities::current(),
+        with_capabilities: false,
     }
     .evidence_of(read, in_web_document)
 }
@@ -198,6 +227,7 @@ pub(crate) fn project_with(
         guid,
         stats: LocatorStats::default(),
         session: SessionCapabilities::current(),
+        with_capabilities: true,
     };
     let counts = walk.counts;
     projector.stats.traversal.nodes_visited = walk.node_count as u64;
