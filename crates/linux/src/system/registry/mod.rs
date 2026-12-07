@@ -1,8 +1,7 @@
 use super::{
-    ACCESSIBLE_INTERFACE, PROPERTIES_INTERFACE, REGISTRY_ROOT_PATH, REGISTRY_SERVICE, SharedBus,
-    owner_process_id, within,
+    ACCESSIBLE_INTERFACE, REGISTRY_ROOT_PATH, REGISTRY_SERVICE, SharedBus, owner_process_id, within,
 };
-use crate::system::app::app_names::AppNames;
+use crate::system::app::app_names::{NAMES_DIR, RuntimeTextStore, named_stem};
 use crate::system::bus::bus_slice::within_slice;
 use crate::system::context::cached_connection::ReadView;
 use crate::system::process::proc_stat;
@@ -11,6 +10,7 @@ use crate::system::process::process_instance::contradicts_run;
 use crate::system::process::process_lookup::Lookup;
 use crate::system::registry::registry_app::{AppQuery, RegistryApp, assemble, skipped};
 use crate::tree::AtspiElement;
+use crate::tree::properties::node_read::read_name;
 use crate::tree::properties::toolkit_id::ToolkitId;
 use crate::tree::properties::toolkit_trust::read_toolkit;
 use agent_desktop_core::{AdapterError, Deadline};
@@ -19,7 +19,6 @@ use futures_util::stream::{self, StreamExt, TryStreamExt};
 use serde_json::Value;
 use std::time::Duration;
 use zbus::Connection;
-use zbus::zvariant::OwnedValue;
 
 pub(crate) const ROOT_SLICE: Duration = Duration::from_millis(300);
 const APPS_IN_FLIGHT: usize = 32;
@@ -28,21 +27,6 @@ const APPS_IN_FLIGHT: usize = 32;
 pub(crate) struct Registry {
     pub(crate) apps: Vec<RegistryApp>,
     pub(crate) skipped: Vec<Value>,
-}
-
-async fn root_name(connection: &Connection, root: &AtspiElement) -> Option<Option<String>> {
-    let reply = connection
-        .call_method(
-            Some(root.bus_name()),
-            root.path(),
-            Some(PROPERTIES_INTERFACE),
-            "Get",
-            &(ACCESSIBLE_INTERFACE, "Name"),
-        )
-        .await
-        .ok()?;
-    let value = reply.body().deserialize::<OwnedValue>().ok()?;
-    Some(value.downcast_ref::<&str>().ok().map(str::to_owned))
 }
 
 pub(crate) async fn toolkit(connection: &Connection, root: &AtspiElement) -> ToolkitId {
@@ -122,11 +106,7 @@ fn conclude(
 ) -> (AppRead, Option<String>) {
     match learned {
         Learned::Nothing => {}
-        Learned::Read { name, toolkit } => {
-            candidate.answered = name.is_some();
-            candidate.registry_name = name.flatten().filter(|text| !text.trim().is_empty());
-            candidate.toolkit = toolkit;
-        }
+        Learned::Read { name, toolkit } => candidate.apply_root_answer(name, toolkit),
         Learned::Recalled(name) => candidate.registry_name = name,
     }
     if !matches!(&current, Lookup::Found(current) if !contradicts_run(&current.instance, &candidate.facts.instance))
@@ -156,7 +136,7 @@ async fn learn(
         Enrichment::Skip => Learned::Nothing,
         Enrichment::Read => {
             let (name, toolkit) = join(
-                within_slice(ROOT_SLICE, root_name(connection, root)),
+                within_slice(ROOT_SLICE, read_name(connection, root)),
                 within_slice(ROOT_SLICE, self::toolkit(connection, root)),
             )
             .await;
@@ -166,7 +146,8 @@ async fn learn(
             }
         }
         Enrichment::Recall => Learned::Recalled(
-            AppNames::in_runtime_dir().and_then(|names| names.recall(root.bus_name(), instance)),
+            RuntimeTextStore::in_runtime_dir(NAMES_DIR)
+                .and_then(|names| names.recall(&named_stem(root.bus_name(), instance))),
         ),
     }
 }
@@ -188,8 +169,8 @@ async fn read_known(connection: &Connection, root: AtspiElement, query: &AppQuer
     let instance = candidate.facts.instance.clone();
     let learned = learn(connection, &root, how, &instance).await;
     let (read, remember) = conclude(candidate, learned, process_facts::lookup(pid), &root);
-    if let (Some(name), Some(names)) = (remember, AppNames::in_runtime_dir()) {
-        names.remember(root.bus_name(), &instance, &name);
+    if let (Some(name), Some(names)) = (remember, RuntimeTextStore::in_runtime_dir(NAMES_DIR)) {
+        names.remember(&named_stem(root.bus_name(), &instance), &name);
     }
     read
 }

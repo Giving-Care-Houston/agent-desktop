@@ -7,7 +7,7 @@ use agent_desktop_core::{
 };
 use serde_json::json;
 
-use crate::input::delivery::{Delivery, Gate};
+use crate::input::deliver::{Delivery, Gate};
 use crate::input::keyboard::keymap::Keymap;
 use crate::input::keyboard::keysym_step::KeysymStep;
 use crate::input::plan::Plan;
@@ -15,64 +15,6 @@ use crate::system::SharedBus;
 use crate::system::display::session_capabilities::SessionCapabilities;
 use crate::system::display::session_route::{Intent, Route, input_route};
 use crate::tree::AtspiElement;
-
-/// The desktop observations and input used by each physical leg.
-pub(crate) trait PhysicalWorld {
-    fn route(&self, intent: Intent, deadline: Deadline) -> Result<Route, AdapterError>;
-    fn focus_target(&self, element: &AtspiElement, deadline: Deadline) -> Result<(), AdapterError>;
-    fn target_focused(
-        &self,
-        element: &AtspiElement,
-        deadline: Deadline,
-    ) -> Result<bool, AdapterError>;
-    fn pointer_can_focus(
-        &self,
-        _element: &AtspiElement,
-        _deadline: Deadline,
-    ) -> Result<bool, AdapterError> {
-        Ok(false)
-    }
-    fn keymap(&self, deadline: Deadline) -> Result<Keymap, AdapterError>;
-    fn frame_active(
-        &self,
-        element: &AtspiElement,
-        deadline: Deadline,
-    ) -> Result<Option<bool>, AdapterError>;
-    fn bounds(
-        &self,
-        element: &AtspiElement,
-        deadline: Deadline,
-    ) -> Result<Option<Rect>, AdapterError>;
-    fn validate_pointer(
-        &self,
-        element: &AtspiElement,
-        point: &Point,
-        deadline: Deadline,
-    ) -> Result<(), AdapterError>;
-    fn plan_click(
-        &self,
-        map: &Keymap,
-        at: Point,
-        button: &MouseButton,
-        count: u32,
-    ) -> Result<Plan, AdapterError> {
-        crate::input::mouse::pointer_plan::plan_click(map, at, button, count, &[])
-    }
-    fn send_plans(
-        &self,
-        plans: Vec<Plan>,
-        gate: Gate<'_>,
-        deadline: Deadline,
-    ) -> Result<Delivery, AdapterError>;
-    fn send_keysyms(
-        &self,
-        chunks: &[Vec<KeysymStep>],
-        gate: Gate<'_>,
-        deadline: Deadline,
-    ) -> Result<Delivery, AdapterError>;
-    fn pointer_refusal(&self, what: &'static str) -> AdapterError;
-    fn pause(&self, duration: Duration);
-}
 
 pub(crate) fn validate_pointer_receiver(
     caps: &Arc<SessionCapabilities>,
@@ -142,10 +84,19 @@ pub(crate) fn validate_pointer_receiver(
     }
 }
 
+#[cfg(test)]
+type CheckHook<'a> = (&'a dyn Fn(u32), std::cell::Cell<u32>);
+
 pub(crate) struct LiveWorld<'a> {
     bus: &'a SharedBus,
     lease: &'a InteractionLease,
     caps: Arc<SessionCapabilities>,
+    #[cfg(test)]
+    before_check: Option<CheckHook<'a>>,
+    #[cfg(test)]
+    receiver_proven: bool,
+    #[cfg(test)]
+    unrecordable: bool,
 }
 
 impl<'a> LiveWorld<'a> {
@@ -158,20 +109,69 @@ impl<'a> LiveWorld<'a> {
         lease: &'a InteractionLease,
         caps: Arc<SessionCapabilities>,
     ) -> Self {
-        Self { bus, lease, caps }
+        Self {
+            bus,
+            lease,
+            caps,
+            #[cfg(test)]
+            before_check: None,
+            #[cfg(test)]
+            receiver_proven: false,
+            #[cfg(test)]
+            unrecordable: false,
+        }
+    }
+
+    /// A world whose pointer receiver is taken as proven, for a leg on an X
+    /// server with no accessibility bus to read it from.
+    #[cfg(test)]
+    pub(crate) fn receiver_proven(mut self) -> Self {
+        self.receiver_proven = true;
+        self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn unrecordable(mut self) -> Self {
+        self.unrecordable = true;
+        self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn before_each_check(mut self, hook: &'a dyn Fn(u32)) -> Self {
+        self.before_check = Some((hook, std::cell::Cell::new(0)));
+        self
     }
 }
 
-impl PhysicalWorld for LiveWorld<'_> {
-    fn route(&self, intent: Intent, deadline: Deadline) -> Result<Route, AdapterError> {
+impl LiveWorld<'_> {
+    pub(crate) fn route(&self, intent: Intent, deadline: Deadline) -> Result<Route, AdapterError> {
         input_route(&self.caps, intent, deadline)
     }
 
-    fn focus_target(&self, element: &AtspiElement, deadline: Deadline) -> Result<(), AdapterError> {
+    pub(crate) fn held_input_recordable(&self, route: &Route) -> Result<(), AdapterError> {
+        #[cfg(test)]
+        if self.unrecordable {
+            return Err(crate::input::held_scope::unrecorded(
+                "a test session with no runtime directory",
+            ));
+        }
+        let display = match route {
+            Route::X11(display) => Some(display.as_str()),
+            _ => None,
+        };
+        crate::input::held_scope::require_recordable(display)
+    }
+
+    /// `Ok(false)` when the toolkit rejected the focus request.
+    pub(crate) fn focus_target(
+        &self,
+        element: &AtspiElement,
+        deadline: Deadline,
+    ) -> Result<bool, AdapterError> {
         crate::input::physical::keyboard_focus::grab(self.bus, element, deadline)
     }
 
-    fn target_focused(
+    pub(crate) fn target_focused(
         &self,
         element: &AtspiElement,
         deadline: Deadline,
@@ -179,7 +179,7 @@ impl PhysicalWorld for LiveWorld<'_> {
         crate::input::physical::keyboard_focus::read(self.bus, element, deadline)
     }
 
-    fn pointer_can_focus(
+    pub(crate) fn pointer_can_focus(
         &self,
         element: &AtspiElement,
         deadline: Deadline,
@@ -187,14 +187,14 @@ impl PhysicalWorld for LiveWorld<'_> {
         crate::input::physical::keyboard_focus::is_editable(self.bus, element, deadline)
     }
 
-    fn keymap(&self, deadline: Deadline) -> Result<Keymap, AdapterError> {
+    pub(crate) fn keymap(&self, deadline: Deadline) -> Result<Keymap, AdapterError> {
         match self.route(Intent::Keyboard, deadline)? {
             Route::X11(display) => crate::input::x11::session::live_keymap(&display, self.lease),
-            _ => Err(self.pointer_refusal("keymap")),
+            _ => Err(crate::input::wayland::edge_send::pointer_refusal("keymap")),
         }
     }
 
-    fn frame_active(
+    pub(crate) fn frame_active(
         &self,
         element: &AtspiElement,
         deadline: Deadline,
@@ -205,7 +205,7 @@ impl PhysicalWorld for LiveWorld<'_> {
         crate::input::physical::frame_active::frame_active(self.bus, frame, deadline)
     }
 
-    fn bounds(
+    pub(crate) fn bounds(
         &self,
         element: &AtspiElement,
         deadline: Deadline,
@@ -214,16 +214,26 @@ impl PhysicalWorld for LiveWorld<'_> {
         crate::tree::get_element_bounds(self.bus, &self.caps, &handle, deadline)
     }
 
-    fn validate_pointer(
+    pub(crate) fn validate_pointer(
         &self,
         element: &AtspiElement,
         point: &Point,
         deadline: Deadline,
     ) -> Result<(), AdapterError> {
+        #[cfg(test)]
+        if let Some((hook, checks)) = &self.before_check {
+            let seen = checks.get();
+            checks.set(seen + 1);
+            hook(seen);
+        }
+        #[cfg(test)]
+        if self.receiver_proven {
+            return Ok(());
+        }
         validate_pointer_receiver(&self.caps, self.bus, element, point, deadline)
     }
 
-    fn send_plans(
+    pub(crate) fn send_plans(
         &self,
         plans: Vec<Plan>,
         gate: Gate<'_>,
@@ -232,7 +242,7 @@ impl PhysicalWorld for LiveWorld<'_> {
         crate::input::deliver::send_plans(&self.caps, plans, gate, self.lease)
     }
 
-    fn send_keysyms(
+    pub(crate) fn send_keysyms(
         &self,
         chunks: &[Vec<KeysymStep>],
         gate: Gate<'_>,
@@ -241,11 +251,17 @@ impl PhysicalWorld for LiveWorld<'_> {
         crate::input::deliver::send_keysyms(&self.caps, chunks, gate, deadline)
     }
 
-    fn pointer_refusal(&self, what: &'static str) -> AdapterError {
-        crate::input::wayland::keysym_send::pointer_refusal(what)
+    pub(crate) fn plan_click(
+        &self,
+        map: &Keymap,
+        at: Point,
+        button: &MouseButton,
+        count: u32,
+    ) -> Result<Plan, AdapterError> {
+        crate::input::mouse::pointer_plan::plan_click(map, at, button, count, &[])
     }
 
-    fn pause(&self, duration: Duration) {
+    pub(crate) fn pause(&self, duration: Duration) {
         std::thread::sleep(duration);
     }
 }

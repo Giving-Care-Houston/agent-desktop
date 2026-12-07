@@ -9,7 +9,7 @@ use crate::tree::test_support::helpers::{read_of, words};
 use crate::tree::vocabulary::role_numbers::{
     CHECK_BOX, CHECK_MENU_ITEM, COMBO_BOX, DIAL, DOCUMENT_FRAME, DOCUMENT_WEB, ENTRY, LEVEL_BAR,
     LIST, MENU_ITEM, PANEL, PASSWORD_TEXT, PROGRESS_BAR, PUSH_BUTTON, RADIO_MENU_ITEM, SCROLL_BAR,
-    SCROLL_PANE, SLIDER, SPIN_BUTTON, TEXT, TOGGLE_BUTTON, VIEWPORT,
+    SCROLL_PANE, SLIDER, SPIN_BUTTON, SWITCH, TEXT, TOGGLE_BUTTON, VIEWPORT,
 };
 use crate::tree::vocabulary::states::{
     EDITABLE, EXPANDABLE, EXPANDED, FOCUSABLE, HAS_POPUP, READ_ONLY, SENSITIVE,
@@ -187,6 +187,7 @@ fn policy_rows_preserve_rule_tokens() {
         (TOGGLE_BUTTON, &enabled, &[], &["toggle"], 0, &["Click"]),
         (TOGGLE_BUTTON, &enabled, &[], &["switch"], 0, &["Click"]),
         (TOGGLE_BUTTON, &enabled, &[], &["uncheck"], 0, &["Click"]),
+        (SWITCH, &enabled, &[], &["Toggle"], 0, &["Click"]),
     ];
     for &(role, states, interfaces, names, children, expected) in cases {
         assert_eq!(

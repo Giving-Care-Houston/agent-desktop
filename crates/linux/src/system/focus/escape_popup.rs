@@ -33,7 +33,7 @@ use crate::tree::properties::toolkit_trust::ToolkitKind;
 use crate::tree::vocabulary::role_numbers::{
     COMBO_BOX, MENU, POPUP_MENU, PUSH_BUTTON, PUSH_BUTTON_MENU, TOGGLE_BUTTON, is_web_document,
 };
-use crate::tree::vocabulary::states::{HAS_POPUP, SHOWING, StateBits};
+use crate::tree::vocabulary::states::{HAS_POPUP, SHOWING};
 use crate::tree::{AtspiElement, ObservedRead, WalkedNode};
 
 #[path = "escape_popup_txn.rs"]
@@ -56,15 +56,6 @@ fn escape_action() -> Action {
     })
 }
 
-fn bits(node: &WalkedNode<ObservedRead>) -> Option<StateBits<'_>> {
-    node.payload
-        .node
-        .traits
-        .states
-        .present()
-        .map(|words| StateBits::new(words))
-}
-
 fn role(node: &WalkedNode<ObservedRead>) -> Option<u32> {
     node.payload.node.traits.role.present().copied()
 }
@@ -73,7 +64,13 @@ fn showing_popup(node: &WalkedNode<ObservedRead>) -> bool {
     !node.in_web_document
         && !is_web_document(role(node))
         && matches!(role(node), Some(MENU | POPUP_MENU))
-        && bits(node).is_some_and(|bits| bits.has(SHOWING))
+        && node
+            .payload
+            .node
+            .traits
+            .states
+            .state_bits()
+            .is_some_and(|bits| bits.has(SHOWING))
 }
 
 /// Whether a native node owns a popup that is visibly open now: a combo box,
@@ -85,7 +82,7 @@ pub(super) fn is_open_owner(node: &WalkedNode<ObservedRead>) -> bool {
     if node.in_web_document || is_web_document(role(node)) {
         return false;
     }
-    let Some(bits) = bits(node) else {
+    let Some(bits) = node.payload.node.traits.states.state_bits() else {
         return false;
     };
     let owner = match role(node) {
@@ -216,10 +213,10 @@ pub(super) fn popup_open(owner: &WalkedNode<ObservedRead>) -> Option<bool> {
     if owner.children.iter().any(showing_popup) {
         return Some(true);
     }
-    let unread = bits(owner).is_none()
+    let unread = owner.payload.node.traits.states.state_bits().is_none()
         || owner.truncated
         || owner.children.iter().any(|child| match role(child) {
-            Some(MENU | POPUP_MENU) => bits(child).is_none(),
+            Some(MENU | POPUP_MENU) => child.payload.node.traits.states.state_bits().is_none(),
             Some(_) => false,
             None => true,
         });

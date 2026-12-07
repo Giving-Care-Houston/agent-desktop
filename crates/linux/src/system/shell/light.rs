@@ -2,12 +2,13 @@ use crate::tree::placement::extents::aimable;
 use agent_desktop_core::{AdapterError, Deadline, ErrorCode};
 use futures_util::future::{join_all, join5};
 use zbus::Connection;
-use zbus::zvariant::OwnedValue;
 
-use crate::system::{ACCESSIBLE_INTERFACE, PROPERTIES_INTERFACE, SharedBus, within};
+use crate::system::{ACCESSIBLE_INTERFACE, SharedBus, within};
 use crate::tree::properties::absence::UNKNOWN_OBJECT;
-use crate::tree::vocabulary::states::{SHOWING, StateBits, VISIBLE};
-use crate::tree::{AtspiElement, COMPONENT_INTERFACE, Extents, list_children};
+use crate::tree::properties::node_read::read_name;
+use crate::tree::surfaces::window_extents::read_extents_async;
+use crate::tree::vocabulary::states::{SHOWING, StateBits};
+use crate::tree::{AtspiElement, Extents, list_children};
 
 const SCREEN_COORDINATES: u32 = 0;
 const LEVEL_IN_FLIGHT: usize = 48;
@@ -20,7 +21,6 @@ pub(crate) struct Light {
     pub(crate) name: String,
     pub(crate) extents: Option<Extents>,
     pub(crate) showing: bool,
-    pub(crate) visible: bool,
     pub(crate) children: Vec<AtspiElement>,
 }
 
@@ -33,7 +33,7 @@ impl Light {
 /// Whether two addresses name the same accessibility object, whatever else
 /// each was built with.
 pub(crate) fn same_object(left: &AtspiElement, right: &AtspiElement) -> bool {
-    left.bus_name() == right.bus_name() && left.path() == right.path()
+    left.same_object(right)
 }
 
 /// Reads shell nodes. The bus implements it; a test substitutes a tree.
@@ -46,19 +46,9 @@ pub(crate) trait Nodes {
 }
 
 async fn name_of(connection: &Connection, element: &AtspiElement) -> String {
-    let reply = connection
-        .call_method(
-            Some(element.bus_name()),
-            element.path(),
-            Some(PROPERTIES_INTERFACE),
-            "Get",
-            &(ACCESSIBLE_INTERFACE, "Name"),
-        )
-        .await;
-    reply
-        .ok()
-        .and_then(|reply| reply.body().deserialize::<OwnedValue>().ok())
-        .and_then(|value| value.downcast_ref::<&str>().ok().map(str::to_owned))
+    read_name(connection, element)
+        .await
+        .flatten()
         .unwrap_or_default()
 }
 
@@ -100,29 +90,10 @@ async fn states_of(connection: &Connection, element: &AtspiElement) -> Option<Ve
 }
 
 pub(crate) async fn extents_of(connection: &Connection, element: &AtspiElement) -> Option<Extents> {
-    if !crate::tree::properties::interface_reads::supports(connection, element, COMPONENT_INTERFACE)
+    read_extents_async(connection, element, SCREEN_COORDINATES)
         .await
-        .ok()?
-    {
-        return None;
-    }
-    let reply = connection
-        .call_method(
-            Some(element.bus_name()),
-            element.path(),
-            Some(COMPONENT_INTERFACE),
-            "GetExtents",
-            &(SCREEN_COORDINATES,),
-        )
-        .await
-        .ok()?;
-    let (x, y, width, height) = reply.body().deserialize::<(i32, i32, i32, i32)>().ok()?;
-    Some(Extents {
-        x,
-        y,
-        width,
-        height,
-    })
+        .ok()
+        .flatten()
 }
 
 pub(crate) fn live_extents(
@@ -173,7 +144,6 @@ async fn read_one(connection: &Connection, element: &AtspiElement) -> Result<Lig
         name,
         extents,
         showing: bits.is_some_and(|bits| bits.has(SHOWING)),
-        visible: bits.is_some_and(|bits| bits.has(VISIBLE)),
         children: children
             .into_iter()
             .map(|(bus, path)| AtspiElement::new(bus, path, element.pid()))

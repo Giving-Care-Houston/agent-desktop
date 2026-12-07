@@ -122,9 +122,8 @@ pub(crate) fn bystanders<'a>(
         .collect()
 }
 
-/// Re-reads the list until `done` holds or the settle window closes, and
-/// returns the last listing either way. An expired window is an answer, not
-/// an error: the caller decides what survival means.
+/// Re-reads the list until `done` holds or the settle window closes. The window
+/// bounds the wait for a change, not the first read: a slow daemon still answers.
 pub(crate) fn settle_read(
     shell: &Shell<'_>,
     deadline: Deadline,
@@ -132,7 +131,7 @@ pub(crate) fn settle_read(
     done: impl Fn(&[Entry]) -> bool,
 ) -> Result<Vec<Entry>, AdapterError> {
     let settle = deadline.capped(window);
-    let mut current = read_listing(shell, settle).map_err(unconfirmed_read)?;
+    let mut current = read_listing(shell, deadline).map_err(unconfirmed_read)?;
     loop {
         if done(&current) || settle.is_expired() {
             return Ok(current);

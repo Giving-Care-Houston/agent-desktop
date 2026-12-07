@@ -2,8 +2,10 @@ use std::cell::Cell;
 
 use agent_desktop_core::{Action, ActionStep, DeliverySemantics, ErrorCode, StepMechanism};
 
-use super::click_until_flag;
+use super::{click_until_flag, headless_refusal};
+use crate::actions::click::{no_semantic_verb, refusal};
 use crate::actions::toggle_state::Flag;
+use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
 
 fn steps() -> Vec<ActionStep> {
     vec![ActionStep::succeeded("XTEST.click").with_mechanism(StepMechanism::PhysicalSynthetic)]
@@ -67,4 +69,34 @@ fn an_unread_state_refuses_before_the_click() {
     .expect_err("refused");
     assert_eq!(error.code, ErrorCode::ActionFailed);
     assert_eq!(error.disposition, DeliverySemantics::not_delivered());
+}
+
+fn session(desktop: DesktopTransport) -> SessionCapabilities {
+    SessionCapabilities::for_test(desktop, None)
+}
+
+#[test]
+fn a_headless_toggle_with_no_verb_is_a_policy_refusal_where_a_pointer_click_carries_it() {
+    let x11 = session(DesktopTransport::X11Native(":0".to_owned()));
+    let error = headless_refusal(no_semantic_verb(&Action::Check), &x11);
+    assert_eq!(error.code, ErrorCode::PolicyDenied);
+    assert_eq!(error.disposition, DeliverySemantics::not_delivered());
+    assert!(error.suggestion.expect("suggestion").contains("--headed"));
+    let details = error.details.expect("details");
+    assert_eq!(details["kind"], "pointer_required");
+    assert_eq!(details["physical_delivery_started"], false);
+}
+
+#[test]
+fn without_a_pointer_route_or_for_another_cause_the_headless_refusal_is_kept() {
+    let wayland = session(DesktopTransport::Wayland("/run/w".into()));
+    let kept = headless_refusal(no_semantic_verb(&Action::Check), &wayland);
+    assert_eq!(kept.code, ErrorCode::ActionNotSupported);
+    let x11 = session(DesktopTransport::X11Native(":0".to_owned()));
+    let unread = refusal(
+        ErrorCode::ActionFailed,
+        "The state of the element could not be read before the action",
+        serde_json::json!({ "state": "unread" }),
+    );
+    assert_eq!(headless_refusal(unread, &x11).code, ErrorCode::ActionFailed);
 }

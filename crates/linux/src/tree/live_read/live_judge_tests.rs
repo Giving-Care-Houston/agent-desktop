@@ -168,7 +168,7 @@ fn a_pointer_aimed_into_a_tied_window_is_an_ambiguous_target_not_missing_bounds(
 
 #[test]
 fn a_tied_window_leaves_the_bounds_read_unanswered_rather_than_refused() {
-    assert_eq!(bounds_projection(&alive(), &tied(), false), None);
+    assert_eq!(bounds_projection(&alive().read, &tied(), false), None);
 }
 
 #[test]
@@ -197,6 +197,36 @@ fn an_uncalibrated_x11_window_with_no_pointer_rectangle_is_refused_as_display_ma
 }
 
 #[test]
+fn a_measured_window_whose_x11_client_was_not_read_is_refused_at_once_as_display_mapping() {
+    let unread = Placement {
+        node: Some(crate::tree::test_support::helpers::rect(0, 0, 600, 34)),
+        frame: Some(crate::tree::test_support::helpers::rect(0, 0, 600, 900)),
+        transform: Some(crate::tree::placement::transform::Transform::at_for_test(
+            4,
+            (45, 59),
+            crate::tree::placement::transform::Space::Window,
+        )),
+        ..Placement::default()
+    };
+    let refusal = refusal_of(&alive(), &unread).expect("no client origin is proof");
+    assert_eq!(refusal.code, ErrorCode::ActionNotSupported);
+    let details = refusal.details.expect("details");
+    assert_eq!(details["reason"], "display_mapping");
+    assert_eq!(details["cause"], "no_native_evidence");
+    assert_eq!(refusal.disposition, DeliverySemantics::not_delivered());
+    let read = Placement {
+        x11: Some(crate::system::x11::protocol::WindowX11State {
+            client_id: 7,
+            hidden: false,
+            client_origin: (45, 59),
+            shadow: (0, 0, 0, 0),
+        }),
+        ..unread
+    };
+    assert!(refusal_of(&alive(), &read).is_none());
+}
+
+#[test]
 fn a_global_toolkit_keeps_its_own_extents_and_a_window_relative_one_needs_its_placement() {
     let mut node = alive();
     node.read.node.extents = Field::Present(crate::tree::Extents {
@@ -205,10 +235,14 @@ fn a_global_toolkit_keeps_its_own_extents_and_a_window_relative_one_needs_its_pl
         width: 30,
         height: 40,
     });
-    let global = bounds_projection(&node, &Placement::default(), true).expect("global extents");
+    let global =
+        bounds_projection(&node.read, &Placement::default(), true).expect("global extents");
     assert_eq!(
         (global.x, global.y, global.width, global.height),
         (10.0, 20.0, 30.0, 40.0)
     );
-    assert_eq!(bounds_projection(&node, &Placement::default(), false), None);
+    assert_eq!(
+        bounds_projection(&node.read, &Placement::default(), false),
+        None
+    );
 }

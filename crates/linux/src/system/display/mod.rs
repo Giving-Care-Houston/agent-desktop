@@ -21,6 +21,17 @@ fn unreadable() -> AdapterError {
         .with_suggestion("Retry once the X session answers")
 }
 
+pub(crate) fn finished<T>(
+    display: &str,
+    outcome: Option<Result<T, MonitorFault>>,
+) -> Result<T, AdapterError> {
+    match outcome {
+        Some(Ok(value)) => Ok(value),
+        Some(Err(fault)) => Err(fault_error(display, Some(fault))),
+        None => Err(fault_error(display, None)),
+    }
+}
+
 /// The answer for a monitor read that failed or never finished: a refusal and
 /// an address nobody answers at are permanent and say so, a read that ran out
 /// of time is a timeout, and only a reply that could not be used is the
@@ -106,22 +117,10 @@ pub(crate) fn wayland_displays(logical: Vec<LogicalMonitor>) -> Vec<DisplayInfo>
     displays
 }
 
-/// Decides the display answer from the measured inputs, pure over plain
-/// records so every rule is testable without a session.
-pub(crate) fn decide(
-    desktop: &DesktopTransport,
-    monitors: Option<Vec<X11Monitor>>,
-    mutter: Option<Vec<LogicalMonitor>>,
-) -> Result<Vec<DisplayInfo>, AdapterError> {
+fn unavailable(desktop: &DesktopTransport) -> Result<Vec<DisplayInfo>, AdapterError> {
     match desktop {
-        DesktopTransport::Wayland(_) => match mutter {
-            Some(logical) => Ok(wayland_displays(logical)),
-            None => Err(wayland_missing()),
-        },
-        DesktopTransport::X11Native(_) => match monitors {
-            Some(list) => Ok(assemble(list, mutter.as_deref().unwrap_or_default())),
-            None => Err(unreadable()),
-        },
+        DesktopTransport::Wayland(_) => Err(wayland_missing()),
+        DesktopTransport::X11Native(_) => Err(unreadable()),
         DesktopTransport::BusOnly(cause) => Err(display_cause_error(cause)),
     }
 }
@@ -141,7 +140,7 @@ pub(crate) fn decide_x11(
 pub(crate) fn list_wayland_displays(deadline: Deadline) -> Result<Vec<DisplayInfo>, AdapterError> {
     let caps = SessionCapabilities::current();
     let DesktopTransport::Wayland(socket) = caps.desktop() else {
-        return decide(caps.desktop(), None, None);
+        return unavailable(caps.desktop());
     };
     backend::wayland_displays(socket, deadline)?.map_or_else(|| Err(wayland_missing()), Ok)
 }
@@ -161,7 +160,7 @@ pub(crate) fn list_displays_in(
 ) -> Result<Vec<DisplayInfo>, AdapterError> {
     match backend::displays(caps.desktop(), deadline)? {
         Some(displays) => Ok(displays),
-        None => decide(caps.desktop(), None, None),
+        None => unavailable(caps.desktop()),
     }
 }
 

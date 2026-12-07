@@ -19,8 +19,8 @@ fn token(pid: u32) -> Option<String> {
 fn an_action_just_recorded_is_recent_for_its_process_only() {
     let dir = scratch("recent");
     record_in(&dir, 7, 10_000, &token);
-    assert!(recent_in(&dir, 7, 10_500, WINDOW, &token));
-    assert!(!recent_in(&dir, 8, 10_500, WINDOW, &token));
+    assert!(recent_in(&dir, 7, 10_500, &token));
+    assert!(!recent_in(&dir, 8, 10_500, &token));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -28,7 +28,7 @@ fn an_action_just_recorded_is_recent_for_its_process_only() {
 fn an_entry_older_than_the_window_is_not_recent() {
     let dir = scratch("expired");
     record_in(&dir, 7, 10_000, &token);
-    assert!(!recent_in(&dir, 7, 10_000 + WINDOW, WINDOW, &token));
+    assert!(!recent_in(&dir, 7, 10_000 + WINDOW, &token));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -37,7 +37,7 @@ fn a_reused_process_id_does_not_match_the_entry_of_the_process_before_it() {
     let dir = scratch("reuse");
     record_in(&dir, 7, 10_000, &token);
     let reused = |_: u32| Some("boot:other".to_owned());
-    assert!(!recent_in(&dir, 7, 10_500, WINDOW, &reused));
+    assert!(!recent_in(&dir, 7, 10_500, &reused));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -46,8 +46,8 @@ fn an_unreadable_or_garbled_entry_is_no_recent_action() {
     let dir = scratch("garbled");
     std::fs::create_dir_all(&dir).expect("dir");
     std::fs::write(dir.join("7"), "not a record").expect("write");
-    assert!(!recent_in(&dir, 7, 10_000, WINDOW, &token));
-    assert!(!recent_in(&dir.join("missing"), 7, 10_000, WINDOW, &token));
+    assert!(!recent_in(&dir, 7, 10_000, &token));
+    assert!(!recent_in(&dir.join("missing"), 7, 10_000, &token));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

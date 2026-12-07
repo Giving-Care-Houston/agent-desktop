@@ -1,7 +1,14 @@
-from oracle import gsettings
+from oracle import atspi_raw, gsettings
 from runner.helper import changed, command, managed, one, ref, require, root
 from runner.legs import implementation
 from runner.verdict import LegContext
+
+HOLD_S = 0.3
+
+
+def held(read, initial):
+    moved = atspi_raw.poll(lambda: read() != initial, HOLD_S)
+    require(not moved, f"the refused select changed the setting to {read()!r}")
 
 
 def select_contract(ctx, *, absent=False):
@@ -21,12 +28,12 @@ def select_contract(ctx, *, absent=False):
                 response = command(ctx, ["select", target, wanted], app, code="POLICY_DENIED")
                 require(response.error["details"]["kind"] == "pointer_required", response.raw)
                 require(response.error["disposition"]["delivery"] == "not_delivered", response.raw)
-                require(gsettings.get(ctx.tier, schema, key) == initial)
+                held(lambda: gsettings.get(ctx.tier, schema, key), initial)
                 ctx.after("gsettings", gsettings.get(ctx.tier, schema, key))
             elif absent:
                 response = command(ctx, ["select", target, wanted], app, code="ELEMENT_NOT_FOUND")
                 require(response.error["disposition"]["delivery"] == "not_delivered", response.raw)
-                require(gsettings.get(ctx.tier, schema, key) == initial)
+                held(lambda: gsettings.get(ctx.tier, schema, key), initial)
                 ctx.after("gsettings", gsettings.get(ctx.tier, schema, key))
             else:
                 response = command(ctx, ["select", target, wanted], app)

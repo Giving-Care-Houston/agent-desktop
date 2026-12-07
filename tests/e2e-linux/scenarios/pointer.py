@@ -164,7 +164,7 @@ def _delivery_leg(ctx: LegContext, verb: str) -> None:
             ctx.after("atspi.effect", effect_after)
             ctx.before("atspi.refused_effect", effect_after)
             refused = ctx.product(_refused_argv(verb))
-            assert_error(refused, {"INVALID_ARGS"})
+            assert_error(refused, {"ACTION_FAILED"})
             if error_delivery(refused)["delivery"] != "not_delivered":
                 raise AssertionError("an out-of-screen point was not reported as not delivered")
             ctx.after("atspi.refused_effect", read())

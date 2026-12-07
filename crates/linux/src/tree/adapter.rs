@@ -102,7 +102,8 @@ impl ObservationOps for LinuxAdapter {
         deadline: Deadline,
     ) -> Result<Option<ElementState>, AdapterError> {
         match Target::of(handle) {
-            Target::Tray(target) => crate::system::tray::live_state(target, deadline),
+            Target::Tray(target) => crate::system::tray::live_element(target, deadline)
+                .map(|element| Some(element.state)),
             _ => get_live_state(self.bus(), &caps(), handle, deadline),
         }
     }
@@ -113,7 +114,8 @@ impl ObservationOps for LinuxAdapter {
         deadline: Deadline,
     ) -> Result<Option<Vec<String>>, AdapterError> {
         match Target::of(handle) {
-            Target::Tray(target) => crate::system::tray::live_actions(target, deadline),
+            Target::Tray(target) => crate::system::tray::live_element(target, deadline)
+                .map(|element| Some(element.available_actions)),
             _ => get_live_actions(self.bus(), &caps(), handle, deadline),
         }
     }
@@ -135,7 +137,9 @@ impl ObservationOps for LinuxAdapter {
         deadline: Deadline,
     ) -> Result<Option<Rect>, AdapterError> {
         match Target::of(handle) {
-            Target::Tray(target) => crate::system::tray::bounds(target, deadline),
+            Target::Tray(target) => {
+                crate::system::tray::live_element(target, deadline).map(|element| element.bounds)
+            }
             _ => get_element_bounds(self.bus(), &caps(), handle, deadline),
         }
     }

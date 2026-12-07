@@ -2,13 +2,14 @@ use std::sync::Arc;
 
 use agent_desktop_core::ProcessIdentity;
 
-use super::frame_match::{client_origin, visible_size};
 use super::native_correlation::{NativeCorrelation, classify};
 use super::surface_mapping::{active_of, agreed, clients_of, mapping_of, stacking_of};
 use crate::system::registry::listed_window::ListedWindow;
 use crate::system::x11::protocol::Desktops;
 use crate::system::x11::{ClientList, X11Client, X11Read};
-use crate::tree::placement::transform::{MeasureInput, Space, Transform, Uncalibrated, measure};
+use crate::tree::placement::transform::{
+    MeasureInput, Space, Transform, Uncalibrated, measure, visible_of,
+};
 use crate::tree::vocabulary::states::{ACTIVE, ICONIFIED, MODAL, SHOWING, StateBits};
 use crate::tree::{Extents, Field};
 
@@ -81,13 +82,7 @@ impl SurfaceState {
     pub(crate) fn gone() -> Self {
         Self {
             owner: Owner::Gone,
-            correlation: X11Read::Unavailable,
-            transport: SurfaceTransport::Unknown,
-            mapping: Mapping::Unknown,
-            active: Active::Unknown,
-            placement: Placement::Unknown(Uncalibrated::NoNativeEvidence),
-            stacking: Stacking::Unknown,
-            clients: Arc::from([]),
+            ..Self::unread(X11Read::Unavailable)
         }
     }
 
@@ -245,15 +240,8 @@ fn placement_of(
         Transform::Calibrated(_) => Uncalibrated::NoNativeEvidence,
     };
     let drawn_by_client = client.and_then(|client| {
-        let (x, y) = client_origin(client)?;
-        let drawn = visible_size(client)?;
         Some(Placement::Known {
-            visible: Extents {
-                x,
-                y,
-                width: drawn.width,
-                height: drawn.height,
-            },
+            visible: visible_of(client)?,
             shadow: client.shadow,
             transform,
         })

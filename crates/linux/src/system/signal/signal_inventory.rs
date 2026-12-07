@@ -12,7 +12,7 @@ use crate::system::registry::registry_app::RegistryApp;
 use crate::system::registry::registry_frames::FrameRead;
 use crate::system::window::frame_match::match_client;
 use crate::system::window::native_correlation::evidence;
-use crate::system::window::surface_read::{SurfaceRead, read_frames_of, read_surfaces};
+use crate::system::window::surface_read::{SurfaceRead, read_surfaces};
 use crate::system::window::surface_state::SurfaceState;
 use crate::system::window::window_listing::collect;
 use crate::system::x11::{ClientList, FrameFacts, X11Evidence, X11Read};
@@ -81,19 +81,6 @@ pub(in crate::system) fn gather(
         .collect();
     let nodes: Vec<_> = frames.into_iter().map(|frame| frame.nodes).collect();
     Ok((collect(chosen, &nodes), outcomes))
-}
-
-/// The windows and per-application outcomes of the applications `select`
-/// accepts, in registry order, without the windows of stopped applications.
-pub(in crate::system) fn read_selected(
-    bus: &SharedBus,
-    caps: &Arc<SessionCapabilities>,
-    registry: &Registry,
-    select: impl Fn(&RegistryApp) -> bool,
-    deadline: Deadline,
-) -> Result<(Vec<ListedWindow>, Vec<AppOutcome>), AdapterError> {
-    let read = read_frames_of(bus, caps, registry, select, deadline)?;
-    Ok((read.windows, read.outcomes))
 }
 
 /// Whether a selected, listable application has no outcome in the pass and no
@@ -249,16 +236,6 @@ pub(in crate::system) fn run_pass_with(
         |client| focus_send::input_focus_in(caps, client, deadline),
     );
     Ok((pass, states, native))
-}
-
-pub(crate) fn run_pass(
-    bus: &SharedBus,
-    caps: &Arc<SessionCapabilities>,
-    registry: &Registry,
-    select: impl Fn(&RegistryApp) -> bool,
-    deadline: Deadline,
-) -> Result<Pass, AdapterError> {
-    run_pass_with(bus, caps, registry, select, deadline).map(|(pass, _, _)| pass)
 }
 
 #[cfg(test)]

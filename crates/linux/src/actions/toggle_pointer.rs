@@ -1,15 +1,12 @@
-use agent_desktop_core::{
-    Action, ActionResult, ActionStep, AdapterError, ErrorCode, StepMechanism,
-};
-use serde_json::json;
+use agent_desktop_core::{Action, ActionResult, ActionStep, AdapterError};
 
 use super::call::Target;
-use super::click::{POLL_STEP, refusal};
-use super::select::select_route::Pointer;
-use super::toggle_state::{Flag, guard_role, read_flag};
-
-const POINTER_ROUTE: &str = "XTEST.click";
-const TOGGLE_SETTLE: std::time::Duration = std::time::Duration::from_millis(1000);
+use super::dispatch::has_no_verb;
+use super::select::select_route::{Pointer, already_satisfied, pointer_required_for};
+use super::toggle_state::{
+    Flag, action_for, guard_role, read_flag, settle_flag, unread_state_refusal,
+};
+use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
 
 pub(super) fn click_until_flag(
     action: &Action,
@@ -19,17 +16,10 @@ pub(super) fn click_until_flag(
     settle: impl FnOnce() -> Flag,
 ) -> Result<ActionResult, AdapterError> {
     if current == Flag::Unknown {
-        return Err(refusal(
-            ErrorCode::ActionFailed,
-            "The state of the element could not be read before the action",
-            json!({ "state": "unread" }),
-        ));
+        return Err(unread_state_refusal());
     }
     if current.is_wanted(wanted) {
-        let step = ActionStep::skipped(POINTER_ROUTE)
-            .with_mechanism(StepMechanism::PhysicalSynthetic)
-            .with_verified(true);
-        return Ok(ActionResult::satisfied_without_delivery(action.name()).with_steps(vec![step]));
+        return Ok(already_satisfied(action.name()));
     }
     let mut steps = click()?;
     let after = settle();
@@ -50,34 +40,30 @@ pub(super) fn toggle_by_pointer(
     desired: Option<bool>,
     pointer: &dyn Pointer,
 ) -> Result<ActionResult, AdapterError> {
-    let action = match desired {
-        None => Action::Toggle,
-        Some(true) => Action::Check,
-        Some(false) => Action::Uncheck,
-    };
+    let action = action_for(desired);
     let view = target.view()?;
     guard_role(view.role(), &action)?;
     let current = read_flag(&view)?;
     let wanted = desired.unwrap_or(current == Flag::Off);
-    let read = || {
-        target
-            .view()
-            .ok()
-            .and_then(|after| read_flag(&after).ok())
-            .unwrap_or(Flag::Unknown)
-    };
     click_until_flag(
         &action,
         wanted,
         current,
         || pointer.click(target.element),
-        || {
-            target
-                .deadline
-                .poll_until(TOGGLE_SETTLE, POLL_STEP, read, |flag| {
-                    flag.is_wanted(wanted)
-                })
-        },
+        || settle_flag(target, wanted),
+    )
+}
+
+/// The refusal of a headless toggle the element offers no verb for. Where a
+/// headed click can carry it the policy refuses it; elsewhere the refusal is
+/// kept.
+pub(super) fn headless_refusal(error: AdapterError, session: &SessionCapabilities) -> AdapterError {
+    if !(has_no_verb(&error) && matches!(session.desktop(), DesktopTransport::X11Native(_))) {
+        return error;
+    }
+    pointer_required_for(
+        "Only a pointer click changes this element, which the interaction policy does not allow",
+        agent_desktop_core::headed_mode_suggestion("moves the pointer to click the element on X11"),
     )
 }
 

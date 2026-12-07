@@ -13,7 +13,7 @@ const COLUMNS: usize = 2;
 fn a_table_carries_its_row_and_column_counts() {
     let mut read = read_of(TABLE, "", &[]);
     read.node.properties.grid.size = Some((1_048_576, 16_384));
-    let vocabulary = resolve_vocabulary(&read.node, &LabelOutcome::Failed, false);
+    let vocabulary = resolve_vocabulary(&read.node, &LabelOutcome::Failed, false, false);
     assert_eq!(vocabulary.descriptor.row_count, Some(1_048_576));
     assert_eq!(vocabulary.descriptor.column_count, Some(16_384));
 }
@@ -21,7 +21,7 @@ fn a_table_carries_its_row_and_column_counts() {
 #[test]
 fn a_node_without_table_size_is_unchanged() {
     let read = read_of(PANEL, "", &[]);
-    let vocabulary = resolve_vocabulary(&read.node, &LabelOutcome::Failed, false);
+    let vocabulary = resolve_vocabulary(&read.node, &LabelOutcome::Failed, false, false);
     assert!(vocabulary.identifiers.identifiers().is_empty());
     assert_eq!(vocabulary.descriptor.row_count, None);
     assert_eq!(vocabulary.descriptor.column_count, None);
@@ -30,7 +30,7 @@ fn a_node_without_table_size_is_unchanged() {
 fn cell_vocabulary(place: Option<CellPlace>) -> super::ResolvedVocabulary {
     let mut read = read_of(TABLE_CELL, "", &[]);
     read.node.properties.grid.cell = place;
-    resolve_vocabulary(&read.node, &LabelOutcome::Unlabelled, false)
+    resolve_vocabulary(&read.node, &LabelOutcome::Unlabelled, false, false)
 }
 
 fn place(row: usize, column: usize, text: &str) -> Option<CellPlace> {
@@ -130,7 +130,7 @@ fn cell_with_ids(cell_id: &str, table_id: &str) -> super::ResolvedVocabulary {
         row_text: "Welcome".to_owned(),
         table_id: table_id.to_owned(),
     });
-    resolve_vocabulary(&read.node, &LabelOutcome::Unlabelled, false)
+    resolve_vocabulary(&read.node, &LabelOutcome::Unlabelled, false, false)
 }
 
 #[test]

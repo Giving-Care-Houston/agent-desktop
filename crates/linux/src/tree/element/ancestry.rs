@@ -52,14 +52,18 @@ impl Ancestry {
         }
     }
 
-    pub(crate) fn button_parent(&self) -> Option<AtspiElement> {
-        let mut parent = self.button_parent.as_deref()?.clone();
-        parent.set_ancestry(Self::of(
+    fn rooted(&self, element: Option<&AtspiElement>) -> Option<AtspiElement> {
+        let mut element = element?.clone();
+        element.set_ancestry(Self::of(
             self.frame.as_deref().cloned(),
             None,
             self.in_web_document,
         ));
-        Some(parent)
+        Some(element)
+    }
+
+    pub(crate) fn button_parent(&self) -> Option<AtspiElement> {
+        self.rooted(self.button_parent.as_deref())
     }
 
     pub(crate) fn frame(&self) -> Option<&AtspiElement> {
@@ -95,13 +99,7 @@ impl Ancestry {
     }
 
     pub(crate) fn combo_owner(&self) -> Option<AtspiElement> {
-        let mut owner = self.combo_owner.as_deref()?.clone();
-        owner.set_ancestry(Self::of(
-            self.frame.as_deref().cloned(),
-            None,
-            self.in_web_document,
-        ));
-        Some(owner)
+        self.rooted(self.combo_owner.as_deref())
     }
 }
 
@@ -173,6 +171,10 @@ impl ElementToken {
         self.paths.first().map(String::as_str).unwrap_or_default()
     }
 
+    pub(crate) fn is_window(&self, frame: &AtspiElement) -> bool {
+        frame.bus_name() == self.bus && frame.path() == self.frame() && frame.pid() == self.pid
+    }
+
     /// Whether the token's last link is `element`'s address.
     pub(crate) fn names(&self, element: &AtspiElement) -> bool {
         self.bus == element.bus_name()
@@ -197,7 +199,7 @@ pub(crate) fn encode(
         None => element == frame,
     };
     let pid = frame.pid();
-    if !rooted || guid.is_empty() || pid == UNKNOWN_PID || pid == 0 {
+    if !rooted || guid.is_empty() || pid == UNKNOWN_PID {
         return None;
     }
     let fingerprint = fingerprint(evidence, content)?;

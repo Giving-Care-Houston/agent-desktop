@@ -7,14 +7,14 @@ use serde_json::json;
 
 use super::call::{Target, resolve_verb};
 use super::click::{
-    POLL_STEP, POPUP_SETTLE, POPUP_STEP, invoke_verb, names_of, opens_popup, popup_inner, refusal,
-    run_single_rung,
+    POLL_STEP, POPUP_SETTLE, invoke_through, invoke_verb, names_of, opens_popup, popup_inner,
+    refusal, run_single_rung,
 };
 use super::write::mutation::WriteReply;
 use crate::tree::capabilities::action_names::{toggle_verbs, verbs_for};
 use crate::tree::capabilities::action_read::NodeView;
-use crate::tree::capabilities::capability_rules::carries_checked;
 use crate::tree::vocabulary::role_numbers::TOGGLE_BUTTON;
+use crate::tree::vocabulary::role_numbers::carries_checked;
 use crate::tree::vocabulary::states::{
     CHECKED, EXPANDABLE, EXPANDED, HAS_POPUP, INDETERMINATE, PRESSED,
 };
@@ -81,6 +81,39 @@ pub(super) fn read_flag(view: &NodeView) -> Result<Flag, AdapterError> {
     )
 }
 
+pub(super) fn unread_state_refusal() -> AdapterError {
+    refusal(
+        ErrorCode::ActionFailed,
+        "The state of the element could not be read before the action",
+        json!({ "state": "unread" }),
+    )
+}
+
+pub(super) fn action_for(desired: Option<bool>) -> Action {
+    match desired {
+        None => Action::Toggle,
+        Some(true) => Action::Check,
+        Some(false) => Action::Uncheck,
+    }
+}
+
+pub(super) fn read_target_flag(target: &Target<'_>) -> Flag {
+    target
+        .view()
+        .ok()
+        .and_then(|after| read_flag(&after).ok())
+        .unwrap_or(Flag::Unknown)
+}
+
+pub(super) fn settle_flag(target: &Target<'_>, wanted: bool) -> Flag {
+    target.deadline.poll_until(
+        TOGGLE_SETTLE,
+        POLL_STEP,
+        || read_target_flag(target),
+        |flag| flag.is_wanted(wanted),
+    )
+}
+
 pub(super) fn guard_role(role: Option<u32>, action: &Action) -> Result<(), AdapterError> {
     match role {
         Some(role) if carries_checked(role) => Ok(()),
@@ -104,11 +137,7 @@ pub(super) fn drive_to(
     read_after: impl FnOnce() -> Flag,
 ) -> Result<DeliveryOutcome, AdapterError> {
     if current == Flag::Unknown {
-        return Err(refusal(
-            ErrorCode::ActionFailed,
-            "The state of the element could not be read before the action",
-            json!({ "state": "unread" }),
-        ));
+        return Err(unread_state_refusal());
     }
     if current.is_wanted(wanted) {
         return Ok(DeliveryOutcome::Satisfied);
@@ -123,23 +152,12 @@ pub(super) fn drive_to(
     }
 }
 
-pub(crate) fn toggle(
-    target: &Target<'_>,
-    desired: Option<bool>,
-) -> Result<ActionResult, AdapterError> {
-    toggle_reporting(target, desired, false)
-}
-
 pub(super) fn toggle_reporting(
     target: &Target<'_>,
     desired: Option<bool>,
     clicked: bool,
 ) -> Result<ActionResult, AdapterError> {
-    let action = match desired {
-        None => Action::Toggle,
-        Some(true) => Action::Check,
-        Some(false) => Action::Uncheck,
-    };
+    let action = action_for(desired);
     let view = target.view()?;
     guard_role(view.role(), &action)?;
     let current = read_flag(&view)?;
@@ -151,20 +169,7 @@ pub(super) fn toggle_reporting(
             wanted,
             current,
             || invoke_verb(target, &action, names, verbs),
-            || {
-                target.deadline.poll_until(
-                    TOGGLE_SETTLE,
-                    POLL_STEP,
-                    || {
-                        target
-                            .view()
-                            .ok()
-                            .and_then(|after| read_flag(&after).ok())
-                            .unwrap_or(Flag::Unknown)
-                    },
-                    |flag| flag.is_wanted(wanted),
-                )
-            },
+            || settle_flag(target, wanted),
         )
     };
     super::popup_verify::run(target, &view, Some(wanted), || {
@@ -234,7 +239,7 @@ pub(crate) fn set_expanded(
     let names = names_of(&view)?;
     let verbs = verbs_for(&action);
     let (budget, step) = if opens_popup(&view) {
-        (POPUP_SETTLE, POPUP_STEP)
+        (POPUP_SETTLE, POLL_STEP)
     } else {
         (DISCLOSURE_SETTLE, POLL_STEP)
     };
@@ -250,15 +255,7 @@ pub(crate) fn set_expanded(
         drive_to(
             expanded,
             current,
-            || match &inner {
-                Some(inner) => {
-                    let child = inner.target(target)?;
-                    let child_view = child.view()?;
-                    let child_names = names_of(&child_view)?;
-                    invoke_verb(&child, &action, child_names, verbs)
-                }
-                None => invoke_verb(target, &action, names, verbs),
-            },
+            || invoke_through(target, inner.as_ref(), &action, names, verbs),
             || {
                 target.deadline.poll_until(
                     budget,

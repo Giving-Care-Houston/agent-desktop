@@ -24,6 +24,20 @@ pub(crate) struct ScriptedNode {
     pub(crate) extents: (i32, i32, i32, i32),
     pub(crate) children: Vec<ScriptedNode>,
     pub(crate) actions: Vec<String>,
+    pub(crate) grab: Grab,
+}
+
+/// What `Component.GrabFocus` does on a node: answer true and take the
+/// focus, answer true and leave it, never answer, answer with an error, or
+/// answer `NotSupported` with no message as GTK 4 does.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum Grab {
+    #[default]
+    Ignored,
+    Granted,
+    Hangs,
+    Refuses,
+    Unsupported,
 }
 
 impl ScriptedNode {
@@ -35,6 +49,7 @@ impl ScriptedNode {
             extents: (0, 0, 200, 100),
             children: Vec::new(),
             actions: Vec::new(),
+            grab: Grab::Ignored,
         }
     }
 
@@ -110,6 +125,7 @@ impl Accessible {
 const ACTION: &str = "org.a11y.atspi.Action";
 const SHOWING_WORD: usize = 0;
 const SHOWING_BIT: u32 = 1 << 25;
+const FOCUSED_BIT: u32 = 12;
 
 /// An action interface whose `DoAction` hides what its node's children show,
 /// the way a dismissal closes a popup.
@@ -145,12 +161,31 @@ impl Actions {
     }
 }
 
-struct Geometry((i32, i32, i32, i32));
+struct Geometry {
+    extents: (i32, i32, i32, i32),
+    grab: Grab,
+    states: States,
+}
 
 #[zbus::interface(name = "org.a11y.atspi.Component")]
 impl Geometry {
     fn get_extents(&self, _coordinates: u32) -> (i32, i32, i32, i32) {
-        self.0
+        self.extents
+    }
+
+    async fn grab_focus(&self) -> zbus::fdo::Result<bool> {
+        match self.grab {
+            Grab::Ignored => Ok(true),
+            Grab::Granted => {
+                if let Some(word) = self.states.lock().expect("states").get_mut(0) {
+                    *word |= 1 << FOCUSED_BIT;
+                }
+                Ok(true)
+            }
+            Grab::Hangs => std::future::pending().await,
+            Grab::Refuses => Err(zbus::fdo::Error::Failed("the toolkit refused".into())),
+            Grab::Unsupported => Err(zbus::fdo::Error::NotSupported(String::new())),
+        }
     }
 }
 
@@ -210,7 +245,11 @@ fn flatten(
                 .collect(),
             interfaces,
         },
-        component.then_some(Geometry(node.extents)),
+        component.then(|| Geometry {
+            extents: node.extents,
+            grab: node.grab,
+            states: Arc::clone(&states),
+        }),
         None,
     ));
     let mut shown = Vec::new();
@@ -246,6 +285,7 @@ pub(crate) fn serve_app(address: &str, app: &ScriptedApp) -> (Connection, Vec<(S
         extents: (0, 0, 0, 0),
         children: app.frames.clone(),
         actions: Vec::new(),
+        grab: Grab::Ignored,
     };
     let mut served = Vec::new();
     flatten(

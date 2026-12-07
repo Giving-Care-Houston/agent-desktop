@@ -1,24 +1,27 @@
 use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use agent_desktop_core::{
     AdapterError, ClipboardContent, ClipboardFormat, Deadline, DeliverySemantics, ErrorCode,
     InteractionLease,
 };
 
-use crate::system::process::process_facts;
-use crate::system::signal::{self, Signal};
+use crate::system::process::identity::Identity;
+use crate::system::process::{liveness, process_facts};
+use crate::system::signal::{self, Sent, Signal};
 
-use super::delivery::{fresh_deadline, unresponsive};
+use super::claim::Claim;
 use super::owner::owner_locate::locate_helper;
-use super::owner::owner_record::{self, OwnerRecord};
+use super::owner::owner_record::{self, Handshake, OwnerRecord};
 use super::owner::owner_spawn::{
-    ChildProbe, Handshake, await_handshake, kill_and_reap, new_nonce, payload_file, reap_when_done,
+    ChildProbe, await_handshake, kill_and_reap, new_nonce, payload_file, reap_when_done,
 };
 use super::owner::owner_spawn_spec::{build_command, protect_lease_descriptor};
 use super::payload::{Payload, payload_of};
-use super::route_fallback::ClipboardTools;
+use super::wayland::ClipboardTools;
 use super::x11_read::{fault_error, read_x11};
+use super::x11_read::{fresh_deadline, unresponsive};
 use super::x11_requestor::{SelectionServer, X11Server};
 use crate::system::display::display_error::display_cause_error;
 use crate::system::display::session_capabilities::SessionCapabilities;
@@ -53,10 +56,34 @@ fn discard(dir: &Path, display: &str, nonce: &str) {
     }
 }
 
-fn retire(env: &Env<'_>, display: &str, record: &OwnerRecord) {
+const RETIRE_GRACE: Duration = Duration::from_millis(250);
+const EXIT_POLL: Duration = Duration::from_millis(5);
+
+fn exits_within(pid: u32, instance: &str, grace: Deadline) -> bool {
+    loop {
+        if matches!(
+            liveness::identity(pid, instance),
+            Identity::Gone | Identity::Replaced
+        ) {
+            return true;
+        }
+        if grace.is_expired() {
+            return false;
+        }
+        std::thread::sleep(grace.remaining().min(EXIT_POLL));
+    }
+}
+
+fn retire(env: &Env<'_>, display: &str, record: &OwnerRecord, deadline: Deadline) {
     let instance = process_facts::instance_token(record.start_ticks);
-    let _ = signal::send(record.pid, &instance, Signal::Term);
-    discard(env.record_dir, display, &record.nonce);
+    let gone = match signal::send(record.pid, &instance, Signal::Term) {
+        Ok(Sent::AlreadyGone | Sent::Replaced) => true,
+        Ok(Sent::Delivered) => exits_within(record.pid, &instance, deadline.capped(RETIRE_GRACE)),
+        Err(_) => false,
+    };
+    if gone {
+        discard(env.record_dir, display, &record.nonce);
+    }
 }
 
 fn after_abort(
@@ -72,25 +99,6 @@ fn after_abort(
     } else {
         DeliverySemantics::uncertain()
     }
-}
-
-fn verified(
-    env: &Env<'_>,
-    display: &str,
-    record: &OwnerRecord,
-    payload: &Payload,
-    deadline: Deadline,
-) -> bool {
-    let grace = fresh_deadline(deadline);
-    let holder = env.server.owner(display, grace);
-    let targets = env.server.targets(display, grace);
-    matches!(holder, Ok(Some(window)) if window == record.window)
-        && targets.is_ok_and(|offered| {
-            payload
-                .targets
-                .iter()
-                .all(|target| offered.contains(&target.name))
-        })
 }
 
 fn start_owner(
@@ -118,9 +126,12 @@ fn start_owner(
 }
 
 /// Hands the payload to a detached owner and returns once a fresh
-/// connection sees that owner serving every target. A helper that stops
+/// connection sees that owner offering every target and serving the main
+/// target's bytes. A helper that stops
 /// without a record may have claimed the selection first, so the earlier
 /// clipboard counts as intact only when the same client still holds it.
+/// A record is published only after its owner held the selection, so the
+/// earlier owners are retired then, whatever the read-back sees.
 pub(crate) fn set_with(
     env: &Env<'_>,
     display: &str,
@@ -144,8 +155,9 @@ pub(crate) fn set_with(
         nonce: env.nonce,
     };
     let handshake = await_handshake(&mut probe, deadline);
-    let record = match handshake {
-        Handshake::Ready(record) => record,
+    let claim = Claim::Attempted.recorded(&handshake);
+    match handshake {
+        Handshake::Ready(_) => {}
         Handshake::Failed(message) | Handshake::Exited(message) => {
             kill_and_reap(&mut child);
             discard(env.record_dir, display, env.nonce);
@@ -172,13 +184,16 @@ pub(crate) fn set_with(
             DeliverySemantics::uncertain(),
         ));
     }
-    if !verified(env, display, &record, &payload, deadline) {
-        return Err(unresponsive(
-            "The clipboard owner was not seen serving every target",
-        ));
-    }
     for old in &earlier {
-        retire(env, display, old);
+        retire(env, display, old, deadline);
+    }
+    let claim = claim
+        .observe_formats(env.server, display, &payload, deadline)
+        .observe_bytes(env.server, display, &payload, deadline);
+    if claim != Claim::BytesObserved {
+        return Err(unresponsive(
+            "The clipboard owner was not seen serving every target and its bytes",
+        ));
     }
     Ok(())
 }
@@ -197,7 +212,7 @@ pub(crate) fn clear_with(
     let records = owner_record::records_in(env.record_dir, display, deadline)
         .map_err(|error| record_read_error(error, DeliverySemantics::delivered_unverified()))?;
     for record in records {
-        retire(env, display, &record);
+        retire(env, display, &record, deadline);
     }
     match env.server.owner(display, fresh_deadline(deadline)) {
         Ok(None) => Ok(()),

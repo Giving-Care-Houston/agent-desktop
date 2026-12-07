@@ -13,7 +13,7 @@ use crate::tree::properties::absence::failure;
 use crate::tree::properties::field::ReadPurpose;
 use crate::tree::properties::node_read::call;
 use crate::tree::vocabulary::role_numbers::PASSWORD_TEXT;
-use crate::tree::vocabulary::states::{CHECKED, EXPANDED, PRESSED, SELECTED, StateBits};
+use crate::tree::vocabulary::states::{CHECKED, EXPANDED, PRESSED, SELECTED};
 use crate::tree::{AtspiElement, Field, LabelOutcome};
 
 /// One node read for an action, shared by a write and its read-back.
@@ -46,8 +46,8 @@ impl NodeView {
             .node
             .traits
             .states
-            .present()
-            .map(|words| StateBits::new(words).has(bit))
+            .state_bits()
+            .map(|bits| bits.has(bit))
     }
 
     pub(crate) fn tokens(&self) -> Option<&[String]> {

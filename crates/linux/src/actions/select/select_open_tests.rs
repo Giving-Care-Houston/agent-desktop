@@ -25,7 +25,7 @@ impl Scripted<'_> {
             .any(|path| path == OWNER)
     }
 
-    fn open(&self, owner: Option<&AtspiElement>) -> Result<Vec<ActionStep>, AdapterError> {
+    fn open(&self, owner: &AtspiElement) -> Result<Vec<ActionStep>, AdapterError> {
         open_owner(
             self.pointer,
             owner,
@@ -46,7 +46,7 @@ fn deadline() -> Deadline {
 
 fn select_choice(script: &Scripted<'_>) -> Result<agent_desktop_core::ActionResult, AdapterError> {
     let pointer = script.pointer;
-    let opened = script.open(Some(&element(OWNER)))?;
+    let opened = script.open(&element(OWNER))?;
     let chosen = pointer
         .click(&element(CHOICE))
         .and_then(|steps| by_pointer_result(steps, DeliveryObservation::Verified));
@@ -113,13 +113,17 @@ fn a_refused_choice_click_after_the_combo_opened_is_not_called_unsent() {
 
 #[test]
 fn a_choice_with_no_combo_is_never_opened() {
-    let pointer = RecordingPointer::default();
-    let script = Scripted {
-        pointer: &pointer,
-        collapsed_at_start: true,
-        opens_on_click: true,
+    let bus = crate::system::SharedBus::default();
+    let handle = element(CHOICE).into_native_handle();
+    let target = crate::actions::call::Target {
+        bus: &bus,
+        caps: crate::actions::call::test_caps(),
+        handle: &handle,
+        element: crate::tree::atspi_element(&handle).expect("element"),
+        deadline: deadline(),
     };
-    let steps = script.open(None).expect("no combo");
+    let pointer = RecordingPointer::default();
+    let steps = open_combo_of(&target, &element(CHOICE), &pointer).expect("no combo");
     assert!(steps.is_empty());
     assert!(pointer.clicked.borrow().is_empty());
 }

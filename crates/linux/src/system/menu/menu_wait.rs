@@ -197,12 +197,7 @@ pub(crate) fn open_for_window(
     window: &WindowInfo,
     deadline: Deadline,
 ) -> Result<bool, AdapterError> {
-    let (bus_name, path) = crate::system::bus::window_id::decode(&window.id)?;
-    open_at(
-        bus,
-        &AtspiElement::new(bus_name, path, window.pid.get()),
-        deadline,
-    )
+    menu_surface::popups_of(bus, window, deadline).map(|popups| !popups.is_empty())
 }
 
 pub(crate) fn open_at(

@@ -22,8 +22,8 @@ pub(crate) fn is_surface(node: &RawNode, surface: agent_desktop_core::SnapshotSu
                 && node
                     .traits
                     .states
-                    .present()
-                    .is_some_and(|words| StateBits::new(words).has(SHOWING))
+                    .state_bits()
+                    .is_some_and(|bits| bits.has(SHOWING))
         }
         _ => false,
     }

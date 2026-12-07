@@ -2,7 +2,7 @@ use std::cell::OnceCell;
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-use agent_desktop_core::{AdapterError, Deadline, DeliverySemantics, ErrorCode};
+use agent_desktop_core::{AdapterError, Deadline, DeliverySemantics};
 
 use crate::system::bus::bus_process::owner_process_id;
 use crate::system::bus::session_bus::SessionBus;
@@ -14,21 +14,10 @@ use crate::system::process::ownership::Ownership;
 use crate::system::process::process_facts;
 use crate::system::process::process_instance::same_run;
 use crate::system::process::process_lookup::Lookup;
-use crate::system::process::session_origin;
+use crate::system::process::session_origin::{self, unknown};
 use crate::system::registry::Registry;
 use crate::system::registry::listed_window::ListedWindow;
-use crate::system::window::window_ops::windows_of;
-
-fn unknown() -> AdapterError {
-    AdapterError::new(
-        ErrorCode::ActionNotSupported,
-        "The session process ownership could not be proven",
-    )
-    .with_disposition(DeliverySemantics::not_delivered())
-    .with_suggestion(
-        "Run inside the target desktop session with readable process and session-bus ownership.",
-    )
-}
+use crate::system::window::surface_read::read_frames_of;
 
 fn socket_of(caps: &SessionCapabilities) -> Result<PathBuf, AdapterError> {
     match caps.desktop() {
@@ -129,7 +118,7 @@ fn manager_owner(
         })
 }
 
-pub(in crate::system) fn is_display_owner(
+pub(crate) fn is_display_owner(
     caps: &SessionCapabilities,
     pid: u32,
     deadline: Deadline,
@@ -195,13 +184,14 @@ fn answering_app_ownership(
             shows_a_window(
                 || has_managed_window(caps, pid, deadline),
                 || {
-                    windows_of(
+                    read_frames_of(
                         bus,
                         &SessionCapabilities::current(),
                         registry,
                         |app| app.root.pid() == pid,
                         deadline,
                     )
+                    .map(|read| read.windows)
                 },
             )
         },

@@ -1,7 +1,7 @@
 ---- MODULE FocusActivate ----
 EXTENDS Naturals, Sequences
 
-CONSTANTS FreshRead, AuthCheck, ModalFirst, AfterWriteDisposition, MaxWrites
+CONSTANTS FreshRead, AuthCheck, ModalFirst, AfterWriteDisposition, MaxWrites, FirstAdmits
 
 NoView == [owner |-> "none", n |-> 0, stamp |-> 0]
 Dispositions == {"not_delivered", "delivered_unverified"}
@@ -20,28 +20,30 @@ Init ==
   /\ ended = FALSE
   /\ disposition = "none"
 
-\* ReadSurface models focus_window::FocusWorld::surface, read through focus_gate::first_client
-\* for R0 and focus_gate::reauthorize before each later write. The stamp is the number of
-\* writes made before the read.
+\* ReadSurface models FocusTxn::surface, judged by focus_plan::first_client for R0 and by
+\* focus_plan::authorize before each later write. The stamp is the number of writes made
+\* before the read.
 ReadSurface ==
   /\ ~ended
   /\ view' = [owner |-> owner, n |-> clients, stamp |-> nwrites]
   /\ UNCHANGED <<owner, clients, blocker, modalSeen, nwrites, log, ended, disposition>>
 
-\* ModalBlocker models FocusWorld::modal_blocker (WM_TRANSIENT_FOR plus an AT-SPI MODAL frame),
-\* called in focus_window::run after the already-active shortcut and before the first write.
+\* ModalBlocker models FocusTxn::modal_blocker (focus_send::transient_dialogs plus an AT-SPI MODAL
+\* frame), called in focus_window::run before the already-active shortcut and the first write.
 ModalBlocker ==
   /\ ~ended
   /\ nwrites = 0
   /\ modalSeen' = [checked |-> TRUE, blocked |-> blocker]
   /\ UNCHANGED <<owner, clients, blocker, view, nwrites, log, ended, disposition>>
 
-Authorizes(v) == v.owner = "same" /\ v.n = 1
+\* FirstAdmits is the set of owners focus_plan::first_client lets R0 authorize the first write with;
+\* focus_plan::authorize admits only "same" for every later write.
+Authorizes(v) == (IF v.stamp = 0 THEN v.owner \in FirstAdmits ELSE v.owner = "same") /\ v.n = 1
 Fresh(v) == IF FreshRead THEN v.stamp = nwrites ELSE TRUE
 ModalAllows == IF ModalFirst THEN modalSeen.checked /\ ~modalSeen.blocked ELSE TRUE
 
-\* Write models the four activation writes of focus_window::run: focus_send::switch_desktop (W1),
-\* restore_minimized::lift (W2), control_send::activate_window timed (W3) and untimed (W4).
+\* Write models the four activation writes of focus_window::run: FocusTxn::switch_desktop (W1),
+\* FocusTxn::lift (W2), and FocusTxn::send (W3) and FocusTxn::send_untimed (W4) from ask_and_wait.
 Write ==
   /\ ~ended
   /\ nwrites < MaxWrites
@@ -54,8 +56,8 @@ Write ==
   /\ nwrites' = nwrites + 1
   /\ UNCHANGED <<owner, clients, blocker, view, modalSeen, ended, disposition>>
 
-\* Stop models the outer map_err of focus_window::run that stamps the prior delivery on every
-\* error raised after a write.
+\* Stop models the outer map_err of focus_window::run, focus_plan::stamped, that stamps the prior
+\* delivery on every error raised after a write.
 Stop ==
   /\ ~ended
   /\ ended' = TRUE
@@ -65,6 +67,13 @@ Stop ==
 OwnerReplaced ==
   /\ ~ended
   /\ owner' = "replaced"
+  /\ UNCHANGED <<clients, blocker, view, modalSeen, nwrites, log, ended, disposition>>
+
+\* The owner can no longer be proven: no identity was stored and the live one is unreadable
+\* (surface_read::owner_of gives Owner::Unknown).
+OwnerUnverifiable ==
+  /\ ~ended
+  /\ owner' = "unknown"
   /\ UNCHANGED <<clients, blocker, view, modalSeen, nwrites, log, ended, disposition>>
 
 TwinAppears ==
@@ -79,7 +88,8 @@ BlockerAppears ==
 
 Finished == ended /\ UNCHANGED vars
 
-Next == Finished \/ ReadSurface \/ ModalBlocker \/ Write \/ Stop \/ OwnerReplaced \/ TwinAppears \/ BlockerAppears
+Next == Finished \/ ReadSurface \/ ModalBlocker \/ Write \/ Stop \/ OwnerReplaced \/ OwnerUnverifiable
+        \/ TwinAppears \/ BlockerAppears
 
 Spec == Init /\ [][Next]_vars
 

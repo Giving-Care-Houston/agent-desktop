@@ -16,7 +16,9 @@ use crate::system::window::surface_state::frame_state;
 use crate::system::x11::stacking::types::StackingSource;
 use crate::system::x11::{ClientList, DisplayReader, X11Client, X11Read};
 use crate::system::{PROPERTIES_INTERFACE, SharedBus, within};
+use crate::tree::interfaces::VALUE_INTERFACE;
 use crate::tree::live_read::live_offscreen::toolkit_of;
+use crate::tree::placement::extents::aimable;
 use crate::tree::properties::toolkit_id::ToolkitId;
 use crate::tree::surfaces::window_extents::read_window_extents;
 use crate::tree::vocabulary::role_numbers::SCROLL_BAR;
@@ -25,7 +27,6 @@ use crate::tree::{
     read_node,
 };
 
-const VALUE_INTERFACE: &str = "org.a11y.atspi.Value";
 const TOP_LEFT: u32 = 0;
 
 /// The accessibility-bus side of a scroll: reads the target, calls
@@ -35,7 +36,7 @@ pub(crate) struct BusPort<'a> {
     caps: &'a Arc<SessionCapabilities>,
     handle: &'a NativeHandle,
     element: &'a AtspiElement,
-    deadline: Deadline,
+    pub(super) deadline: Deadline,
     bar: Option<AtspiElement>,
     crawl: Option<Crawl>,
 }
@@ -139,7 +140,7 @@ impl<'a> BusPort<'a> {
                 break;
             }
             let rect = read_window_extents(bus, &crawl.nodes[siblings[at]].0, deadline);
-            if let Some(rect) = rect.filter(|rect| positive(*rect)) {
+            if let Some(rect) = rect.filter(|rect| aimable(*rect)) {
                 return Ok(Some((place as i64 - at as i64, rect)));
             }
         }
@@ -194,15 +195,11 @@ pub(crate) fn every_window_hidden(clients: &[X11Client], pid: u32) -> bool {
     !own.is_empty() && own.iter().all(|client| client.hidden)
 }
 
-fn positive(rect: Extents) -> bool {
-    rect.width > 0 && rect.height > 0 && rect.x != i32::MIN && rect.y != i32::MIN
-}
-
 async fn role_is_bar(connection: &Connection, element: &AtspiElement) -> bool {
     role_of(connection, element).await == SCROLL_BAR
 }
 
-async fn number(connection: &Connection, bar: &AtspiElement, name: &str) -> Option<f64> {
+pub(crate) async fn number(connection: &Connection, bar: &AtspiElement, name: &str) -> Option<f64> {
     let reply = connection
         .call_method(
             Some(bar.bus_name()),
@@ -221,10 +218,6 @@ async fn number(connection: &Connection, bar: &AtspiElement, name: &str) -> Opti
 }
 
 impl BusPort<'_> {
-    pub(crate) fn remaining(&self) -> std::time::Duration {
-        self.deadline.remaining()
-    }
-
     pub(crate) fn toolkit(&mut self) -> ToolkitId {
         toolkit_of(self.bus, self.element, self.deadline)
     }
@@ -298,7 +291,7 @@ impl BusPort<'_> {
     pub(crate) fn geometry(&mut self) -> Result<Geometry, AdapterError> {
         let (bus, deadline) = (self.bus, self.deadline);
         let target = read_window_extents(bus, self.element, deadline);
-        let positioned = target.is_some_and(positive);
+        let positioned = target.is_some_and(aimable);
         Ok(Geometry {
             target,
             container: self

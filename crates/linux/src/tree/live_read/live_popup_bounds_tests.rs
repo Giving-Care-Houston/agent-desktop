@@ -80,7 +80,7 @@ fn managed_decoy() -> WindowX11State {
 #[test]
 fn bounds_via_uses_the_unique_popup_origin_and_never_the_managed_decoy() {
     let (placed, managed_reads) = placement_of(&[(500, 600)], Some(managed_decoy()));
-    let bounds = bounds_projection(&node(), &placed, false).expect("matched popup has bounds");
+    let bounds = bounds_projection(&node().read, &placed, false).expect("matched popup has bounds");
 
     assert_eq!(
         bounds,
@@ -98,7 +98,7 @@ fn bounds_via_uses_the_unique_popup_origin_and_never_the_managed_decoy() {
 fn an_absent_or_ambiguous_popup_origin_produces_no_bounds_without_fallback() {
     for popup_candidates in [vec![], vec![(500, 600), (700, 800)]] {
         let (placed, managed_reads) = placement_of(&popup_candidates, Some(managed_decoy()));
-        assert!(bounds_projection(&node(), &placed, false).is_none());
+        assert!(bounds_projection(&node().read, &placed, false).is_none());
         assert_eq!(managed_reads, 0);
     }
 }

@@ -62,10 +62,7 @@ pub(crate) fn calibrate(
     }
     let rect = pointer_bounds(toolkit, screen, window, Some(origin))?;
     let window_origin = if reports_global_position(toolkit) {
-        (
-            screen.x.checked_sub(window.x)?,
-            screen.y.checked_sub(window.y)?,
-        )
+        window_point((window.x, window.y), (screen.x, screen.y))?
     } else {
         origin
     };
@@ -101,10 +98,7 @@ pub(crate) fn calibrate_by_screen(
     }
     Some(Calibrated {
         rect: screen,
-        window_origin: (
-            screen.x.checked_sub(window.x)?,
-            screen.y.checked_sub(window.y)?,
-        ),
+        window_origin: window_point((window.x, window.y), (screen.x, screen.y))?,
         screen_only: true,
     })
 }
@@ -121,11 +115,6 @@ pub(crate) fn window_point(window_origin: (i32, i32), point: (i32, i32)) -> Opti
 /// root to its own X11 origin before placing an item in screen coordinates.
 pub(crate) fn popup_origin(origin: (i32, i32), root: Extents) -> Option<(i32, i32)> {
     window_point((root.x, root.y), origin)
-}
-
-/// A rectangle in window coordinates moved into the pointer frame.
-pub(crate) fn to_pointer_frame(window_origin: (i32, i32), rect: Extents) -> Option<Extents> {
-    rect.offset(window_origin)
 }
 
 #[cfg(test)]

@@ -123,10 +123,6 @@ impl Spawned {
         }
     }
 
-    fn failure(&self, status: ExitStatus) -> AdapterError {
-        failed(status, &self.identifier)
-    }
-
     fn state(&mut self) -> Option<ExitStatus> {
         self.child
             .as_mut()
@@ -237,7 +233,7 @@ pub(super) fn find_owner(
         match next {
             Step::Owner(owner) => return Ok(Some(owner)),
             Step::Ambiguous(pids) => return Err(ambiguous(&pids, &identifier)),
-            Step::Failed(status) => return Err(spawned.failure(status)),
+            Step::Failed(status) => return Err(failed(status, &identifier)),
             Step::Wait if expired => return Ok(None),
             Step::Wait => {}
         }

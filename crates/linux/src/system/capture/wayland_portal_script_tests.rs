@@ -31,6 +31,7 @@ pub(crate) enum Handle {
 pub(crate) enum Close {
     Replies,
     Never,
+    NoRequest,
 }
 
 #[derive(Clone)]
@@ -119,26 +120,27 @@ impl Screenshot {
             .sender()
             .map(|name| name.to_string())
             .unwrap_or_default();
-        let own = request_path(&sender, &token);
         let reply = match self.script.handle {
-            Handle::Own => own.clone(),
+            Handle::Own => request_path(&sender, &token),
             Handle::Other => request_path(&sender, "another"),
         };
-        connection
-            .object_server()
-            .at(
-                own.as_str(),
-                Request {
-                    close: self.script.close,
-                },
-            )
-            .await?;
+        if self.script.close != Close::NoRequest {
+            connection
+                .object_server()
+                .at(
+                    reply.as_str(),
+                    Request {
+                        close: self.script.close,
+                    },
+                )
+                .await?;
+        }
         if let Answer::Respond { code, uri } = self.script.answer.clone() {
             if self.script.early {
-                emit(connection, &own, code, uri.as_deref()).await;
+                emit(connection, &reply, code, uri.as_deref()).await;
             } else {
                 let connection = connection.clone();
-                let path = own.clone();
+                let path = reply.clone();
                 connection
                     .clone()
                     .executor()

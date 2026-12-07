@@ -206,6 +206,29 @@ impl PortalRequest {
         .unwrap_or(Cancellation::Unconfirmed)
     }
 
+    /// Closes the request the portal named instead of the one this call
+    /// subscribed to. No `Response` of it is watched, so only a reply to
+    /// `Close` confirms the dialog ended.
+    fn close_handle(&self, handle: &str) -> Cancellation {
+        let Ok(grace) = close_grace() else {
+            return Cancellation::Unconfirmed;
+        };
+        let replied = within(grace, async {
+            let proxy = Proxy::new(&self.connection, PORTAL_SERVICE, handle, REQUEST)
+                .await
+                .map_err(|error| portal_error(&error))?;
+            proxy
+                .call_method("Close", &())
+                .await
+                .map_err(|error| portal_error(&error))
+        });
+        if replied.is_ok() {
+            Cancellation::Closed
+        } else {
+            Cancellation::Unconfirmed
+        }
+    }
+
     fn wait(&mut self, deadline: Deadline) -> Result<PortalAnswer, AdapterError> {
         within(deadline, async {
             let message = self.stream.next().await.ok_or_else(|| {
@@ -256,7 +279,10 @@ pub(crate) fn screenshot_uri(token: &str, deadline: Deadline) -> Result<String, 
         }
     };
     if handle != path {
-        return Err(after_cancel(other_handle(&handle), request.close()));
+        return Err(after_cancel(
+            other_handle(&handle),
+            request.close_handle(&handle),
+        ));
     }
     match request.wait(deadline) {
         Ok(PortalAnswer::Granted { uri: Some(uri) }) => Ok(uri),

@@ -14,17 +14,14 @@ pub(crate) fn report(
     bus: &SharedBus,
     deadline: Deadline,
 ) -> Result<PermissionReport, AdapterError> {
-    crate::input::x11::stale_release::sweep();
+    crate::input::held_sweep::sweep(deadline);
     let caps = SessionCapabilities::current();
     let capture = capture_availability(probe_capture(
         &capture_route(&caps),
         &DisplayGrabber::new(&caps),
         deadline.capped(CAPTURE_PROBE_SLICE),
     ));
-    let probed = bus
-        .probe(deadline)
-        .and_then(|connection| probe_registry(bus, &connection, deadline));
-    let report = report_from_probe(probed, capture)?;
+    let report = report_from_probe(probe_accessibility(bus, deadline), capture)?;
     deadline.ensure_remaining()?;
     Ok(report)
 }
@@ -32,9 +29,12 @@ pub(crate) fn report(
 /// Whether the accessibility registry answers on the session bus, which is
 /// what every snapshot surface reads through.
 pub(crate) fn accessibility_answers(bus: &SharedBus, deadline: Deadline) -> bool {
+    probe_accessibility(bus, deadline).is_ok()
+}
+
+fn probe_accessibility(bus: &SharedBus, deadline: Deadline) -> Result<(), AdapterError> {
     bus.probe(deadline)
         .and_then(|connection| probe_registry(bus, &connection, deadline))
-        .is_ok()
 }
 
 /// Whether the session's capture route answered. Only an X11 display that

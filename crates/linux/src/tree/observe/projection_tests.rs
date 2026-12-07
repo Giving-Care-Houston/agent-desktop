@@ -10,6 +10,7 @@ use super::{Projector, project, project_identity_node, project_node};
 use crate::tree::capabilities::value_read::ValueRead;
 use crate::tree::test_support::helpers::read_of;
 use crate::tree::vocabulary::role_numbers::{PANEL, PUSH_BUTTON, SLIDER};
+use crate::tree::walk::WalkBudget;
 use crate::tree::walk::walker::walk_levels;
 use crate::tree::walk::wrapper::classify;
 use crate::tree::{
@@ -317,7 +318,10 @@ fn siblings_out_of_native_order_are_rejected_so_the_index_reaches_core() {
 fn a_walk_that_was_cut_short_projects_incomplete_and_the_all_or_nothing_read_refuses_it() {
     let edges = HashMap::from([(0, vec![1, 2, 3, 4])]);
     let limits = WalkLimits {
-        max_nodes: 3,
+        budget: WalkBudget {
+            max_nodes: 3,
+            ..WalkBudget::default()
+        },
         ..WalkLimits::default()
     };
     let tree = observed(

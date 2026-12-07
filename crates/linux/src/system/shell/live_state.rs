@@ -5,6 +5,7 @@ use super::light::extents_of;
 use crate::system::x11::protocol::WindowX11State;
 use crate::system::{SharedBus, within};
 use crate::tree::placement::Placement;
+use crate::tree::placement::extents::is_sentinel;
 use crate::tree::placement::extents::off_every_display;
 use crate::tree::placement::transform::Transform;
 use crate::tree::{AtspiElement, Extents};
@@ -34,7 +35,7 @@ fn union(displays: &[Extents]) -> Option<Extents> {
 /// shown when its extents are the sentinel or lie wholly outside every
 /// display; that is the only way it is marked offscreen.
 pub(crate) fn project(extents: Option<Extents>, displays: Option<&[Extents]>) -> Placement {
-    let sentinel = extents.is_some_and(|extents| extents.x == i32::MIN || extents.y == i32::MIN);
+    let sentinel = extents.is_some_and(is_sentinel);
     let cannot_show = sentinel || off_every_display(extents, displays);
     Placement {
         node: extents,

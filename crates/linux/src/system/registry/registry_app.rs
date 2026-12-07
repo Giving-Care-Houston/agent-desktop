@@ -29,14 +29,22 @@ pub(crate) fn assemble(
     toolkit: ToolkitId,
 ) -> RegistryApp {
     let mut app = RegistryApp::from_process(root, facts);
-    app.answered = root_name.is_some();
-    app.registry_name = root_name.flatten().filter(|text| !text.trim().is_empty());
-    app.toolkit = toolkit;
+    app.apply_root_answer(root_name, toolkit);
     app.aliases = aliases_of(&app.facts);
     app
 }
 
 impl RegistryApp {
+    pub(crate) fn apply_root_answer(
+        &mut self,
+        root_name: Option<Option<String>>,
+        toolkit: ToolkitId,
+    ) {
+        self.answered = root_name.is_some();
+        self.registry_name = root_name.flatten().filter(|text| !text.trim().is_empty());
+        self.toolkit = toolkit;
+    }
+
     pub(crate) fn from_process(root: AtspiElement, facts: ProcessFacts) -> Self {
         Self {
             name: app_name(&facts),

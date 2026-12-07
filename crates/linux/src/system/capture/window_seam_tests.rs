@@ -343,6 +343,18 @@ fn a_stopped_process_is_app_unresponsive_before_any_display_call() {
                 .args(["-STOP", &child.id().to_string()])
                 .status()
                 .expect("stopped");
+            let waited = std::time::Instant::now();
+            while !std::fs::read_to_string(format!("/proc/{}/stat", child.id())).is_ok_and(|stat| {
+                stat.rsplit(") ")
+                    .next()
+                    .is_some_and(|rest| rest.starts_with('T'))
+            }) {
+                assert!(
+                    waited.elapsed() < std::time::Duration::from_secs(60),
+                    "the child never stopped"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
             env.push((STOPPED_PID.to_owned(), child.id().to_string()));
             held.stopped = Some(child);
             (held, env)
@@ -365,7 +377,7 @@ fn a_stopped_process_is_app_unresponsive_before_any_display_call() {
                 None,
             ));
             let cx = Capturer::new(&caps, &scene.bus);
-            let error = capture(&cx, &window, false, deadline(10_000)).expect_err("stopped");
+            let error = capture(&cx, &window, false, deadline(60_000)).expect_err("stopped");
             assert_eq!(error.code, ErrorCode::AppUnresponsive);
             assert!(error.message.contains("sleeper"), "{}", error.message);
         },

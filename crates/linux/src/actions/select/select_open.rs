@@ -54,14 +54,11 @@ fn option_not_shown() -> AdapterError {
 /// `opened` whether it reads expanded and the choice shows.
 pub(in crate::actions) fn open_owner(
     pointer: &dyn Pointer,
-    owner: Option<&AtspiElement>,
+    owner: &AtspiElement,
     deadline: Deadline,
     collapsed: impl FnOnce() -> bool,
     mut opened: impl FnMut() -> bool,
 ) -> Result<Vec<ActionStep>, AdapterError> {
-    let Some(owner) = owner else {
-        return Ok(Vec::new());
-    };
     if !collapsed() {
         return Ok(Vec::new());
     }
@@ -110,7 +107,7 @@ pub(in crate::actions) fn open_combo_of(
     };
     open_owner(
         pointer,
-        Some(&owner),
+        &owner,
         target.deadline,
         || combo_reads(target, &owner, false),
         || combo_reads(target, &owner, true) && choice_shown(target, choice),

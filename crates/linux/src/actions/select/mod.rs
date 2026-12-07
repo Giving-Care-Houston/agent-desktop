@@ -5,7 +5,6 @@ use agent_desktop_core::{
     DeliverySemantics, ErrorCode, StepMechanism,
 };
 use serde_json::json;
-use zbus::zvariant::{OwnedValue, Structure, Value};
 
 use super::call::Target;
 use super::call::resolve_verb;
@@ -16,13 +15,15 @@ use super::select::select_popup::select_in_popup;
 use super::select::select_popup::{Container, Hit, Inspected, ItemReader, Search};
 use super::select::select_route::{Pointer, Route, after_unproven_index};
 use super::select::select_route::{commit_unobserved, read_verification};
-use super::select::select_verb::{SELECTION_INTERFACE, selected_count};
+use super::select::select_verb::selected_count;
 use super::write::mutation::WriteReply;
 use crate::actions::call::run_semantic_chain;
-use crate::system::{ACCESSIBLE_INTERFACE, PROPERTIES_INTERFACE, SharedBus, within};
+use crate::system::{SharedBus, within};
 use crate::tree::capabilities::action_names::{click_verbs, selection_verbs};
 use crate::tree::capabilities::action_read::{NodeView, read_node_view};
+use crate::tree::interfaces::SELECTION_INTERFACE;
 use crate::tree::live_read::live_offscreen::toolkit_of;
+use crate::tree::properties::absence::parent_address;
 use crate::tree::properties::toolkit_trust::is_gecko;
 use crate::tree::vocabulary::role_numbers::COMBO_BOX;
 use crate::tree::vocabulary::states::{CHECKABLE, SELECTABLE, SELECTED};
@@ -38,6 +39,16 @@ pub(super) struct BusReader<'a> {
     pub(super) bus: &'a SharedBus,
     pub(super) deadline: Deadline,
     pub(super) inspected_role: Option<u32>,
+}
+
+impl<'a> BusReader<'a> {
+    pub(super) fn of(target: &Target<'a>) -> Self {
+        Self {
+            bus: target.bus,
+            deadline: target.deadline,
+            inspected_role: None,
+        }
+    }
 }
 
 pub(super) fn handle_of(element: &AtspiElement) -> agent_desktop_core::NativeHandle {
@@ -105,29 +116,13 @@ pub(super) fn parent_of(
 ) -> Result<Option<AtspiElement>, AdapterError> {
     let connection = bus.get(deadline)?;
     within(deadline, async {
-        let reply = connection
-            .inner()
-            .call_method(
-                Some(node.bus_name()),
-                node.path(),
-                Some(PROPERTIES_INTERFACE),
-                "Get",
-                &(ACCESSIBLE_INTERFACE, "Parent"),
-            )
-            .await;
-        let parent = reply.ok().and_then(|message| {
-            let value = message.body().deserialize::<OwnedValue>().ok()?;
-            let structure = Structure::try_from(value).ok()?;
-            match structure.fields() {
-                [Value::Str(name), Value::ObjectPath(path)] => {
-                    let mut parent =
-                        AtspiElement::new(name.to_string(), path.to_string(), node.pid());
-                    parent.set_ancestry(node.ancestry().clone());
-                    Some(parent)
-                }
-                _ => None,
-            }
-        });
+        let parent = parent_address(connection.inner(), node)
+            .await
+            .map(|(name, path)| {
+                let mut parent = AtspiElement::new(name, path, node.pid());
+                parent.set_ancestry(node.ancestry().clone());
+                parent
+            });
         Ok(parent)
     })
 }
@@ -161,7 +156,7 @@ fn select_through(
     let row_is_item = hit
         .row
         .as_ref()
-        .is_some_and(|row| row.bus_name() == hit.item.bus_name() && row.path() == hit.item.path());
+        .is_some_and(|row| row.same_object(&hit.item));
     let (verbs, own_verb) = if !selects && row_is_item {
         let verbs = click_verbs(view.role());
         (verbs, resolve_verb(names, verbs).is_some())
@@ -310,11 +305,7 @@ pub(crate) fn select(
     may_take_focus: bool,
 ) -> Result<ActionResult, AdapterError> {
     let view = target.view()?;
-    let mut reader = BusReader {
-        bus: target.bus,
-        deadline: target.deadline,
-        inspected_role: None,
-    };
+    let mut reader = BusReader::of(target);
     match select_route::classify_target(target, &view, &mut reader, display_value)? {
         Route::Popup => select_in_popup(target, display_value, may_take_focus),
         Route::PointerCombo => select_in_pointer_combo(target, display_value, pointer),

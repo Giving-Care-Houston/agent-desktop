@@ -130,3 +130,48 @@ fn the_child_environment_holds_only_the_allowed_names_and_the_provider_variables
             .any(|name| name == "AD_PROVIDER_TEST_REQUESTED")
     );
 }
+
+fn stdin_request(work: &Workdir, verb: &str) -> ProviderScriptRequest {
+    let mut request = work.request("cat\n", Duration::from_secs(5));
+    request.args = vec![verb.to_owned()];
+    request
+}
+
+fn with_stdin_text<T>(text: &str, run: impl FnOnce() -> T) -> T {
+    static STDIN_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = STDIN_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let source = std::env::temp_dir().join(format!("ad-provider-stdin-{}", std::process::id()));
+    std::fs::write(&source, text).unwrap();
+    let file = std::fs::File::open(&source).unwrap();
+    let saved = unsafe { libc::dup(libc::STDIN_FILENO) };
+    unsafe { libc::dup2(std::os::fd::AsRawFd::as_raw_fd(&file), libc::STDIN_FILENO) };
+    let result = run();
+    unsafe { libc::dup2(saved, libc::STDIN_FILENO) };
+    unsafe { libc::close(saved) };
+    let _ = std::fs::remove_file(&source);
+    result
+}
+
+#[test]
+fn the_exec_verb_gets_the_stdin_of_the_caller() {
+    let work = Workdir::new("stdin-exec");
+
+    let output = with_stdin_text("from stdin", || {
+        run_provider_script(&stdin_request(&work, "exec")).unwrap()
+    });
+
+    assert_eq!(output.stdout, b"from stdin");
+}
+
+#[test]
+fn a_verb_other_than_exec_reads_an_empty_stdin() {
+    let work = Workdir::new("stdin-status");
+
+    let output = with_stdin_text("from stdin", || {
+        run_provider_script(&stdin_request(&work, "status")).unwrap()
+    });
+
+    assert!(output.stdout.is_empty());
+}

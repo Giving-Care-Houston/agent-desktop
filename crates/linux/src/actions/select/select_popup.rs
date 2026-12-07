@@ -62,12 +62,8 @@ pub(in crate::actions) fn first_label(
 
 pub(in crate::actions) fn displayed_value(target: &Target<'_>) -> Option<String> {
     let inner = popup_inner(target, verbs_for(&Action::Expand)).ok()??;
-    let inner_target = inner.target(target).ok()?;
-    let mut reader = BusReader {
-        bus: target.bus,
-        deadline: target.deadline,
-        inspected_role: None,
-    };
+    let inner_target = container_target(target, &inner).ok()?;
+    let mut reader = BusReader::of(target);
     first_label(&mut reader, inner_target.element)
 }
 
@@ -81,8 +77,7 @@ fn popover_of(
         let Some(parent) = parent_of(reader.bus, &node, reader.deadline)? else {
             return Ok(None);
         };
-        if parent.bus_name() == target.element.bus_name() && parent.path() == target.element.path()
-        {
+        if parent.same_object(target.element) {
             return Ok(None);
         }
         let handle = handle_of(&parent);
@@ -118,11 +113,7 @@ fn shown_value(
 }
 
 fn choose(target: &Target<'_>, display_value: &str) -> Result<ActionResult, AdapterError> {
-    let mut reader = BusReader {
-        bus: target.bus,
-        deadline: target.deadline,
-        inspected_role: None,
-    };
+    let mut reader = BusReader::of(target);
     let hit = match search(&mut reader, target.element, display_value)? {
         Search::Found(hit) => hit,
         miss => return Err(miss_error(&miss)),
@@ -378,7 +369,6 @@ pub(crate) fn search<R: ItemReader>(
         return Ok(Search::Incomplete);
     }
     Ok(match found {
-        _ if incomplete => Search::Incomplete,
         Some(hit) => Search::Found(hit),
         None => Search::NotFound { selectable },
     })

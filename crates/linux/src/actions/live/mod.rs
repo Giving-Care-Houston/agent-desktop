@@ -18,7 +18,6 @@ pub(super) mod live_widget_scripts;
 pub(super) mod live_widget_tests;
 pub(super) mod live_write_tests;
 pub(super) mod physical_click_live_tests;
-pub(super) mod physical_receiver_world;
 pub(super) mod physical_scroll_live_tests;
 pub(super) mod physical_x11_oracle;
 pub(super) mod scroll_bar_live_tests;

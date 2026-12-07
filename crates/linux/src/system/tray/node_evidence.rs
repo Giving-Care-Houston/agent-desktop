@@ -39,14 +39,14 @@ pub(super) fn item_states(passive: bool, mut states: Vec<String>) -> Vec<String>
 
 pub(super) fn fresh(
     role: &str,
-    name: &str,
+    name: LocatorField<String>,
     target: &TrayTarget,
     states: Vec<String>,
     actions: Vec<String>,
 ) -> LocatorEvidence {
     LocatorEvidence {
         role: LocatorField::Known(role.to_owned()),
-        name: name_field(name),
+        name,
         description: LocatorField::Absent,
         value: LocatorField::Absent,
         identifiers: identifiers(target),
@@ -112,7 +112,7 @@ pub(crate) fn role_of(entry: &LayoutEntry) -> &'static str {
 fn evidence_of(entry: &LayoutEntry, target: &TrayTarget) -> LocatorEvidence {
     fresh(
         role_of(entry),
-        &entry.label,
+        name_field(&entry.label),
         target,
         states_of(entry),
         entry_actions(entry),

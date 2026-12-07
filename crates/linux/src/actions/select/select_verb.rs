@@ -12,9 +12,11 @@ use crate::actions::click::refusal;
 use crate::actions::toggle_state::{Flag, drive_to};
 use crate::actions::write::mutation::{WriteKind, WriteReply};
 use crate::actions::write::write_call::{Call, invoke};
-use crate::system::{ACCESSIBLE_INTERFACE, PROPERTIES_INTERFACE, SharedBus, within};
+use crate::system::{PROPERTIES_INTERFACE, SharedBus, within};
 use crate::tree::AtspiElement;
 use crate::tree::capabilities::action_read::{NodeView, read_node_view};
+use crate::tree::element::child_view::child_at_own_index;
+use crate::tree::interfaces::SELECTION_INTERFACE;
 use crate::tree::vocabulary::role_numbers::TABLE_CELL;
 use crate::tree::vocabulary::states::TRANSIENT;
 
@@ -97,25 +99,11 @@ fn is_child_at_own_index(
     let transient = read_node_view(bus, &handle_of(node), deadline)
         .is_ok_and(|view| view.state(TRANSIENT) == Some(true));
     within(deadline, async {
-        let reply = crate::tree::call(
-            connection.inner(),
-            node,
-            ACCESSIBLE_INTERFACE,
-            "GetIndexInParent",
-            &(),
-        )
-        .await;
-        let Some(index) = reply
-            .ok()
-            .and_then(|reply| reply.body().deserialize::<i32>().ok())
-            .and_then(|index| usize::try_from(index).ok())
-        else {
-            return Ok(false);
-        };
-        let child = crate::tree::child_at_index(connection.inner(), parent, index).await?;
-        Ok(child.is_some_and(|(bus, path)| {
-            (bus == node.bus_name() && path == node.path()) || transient
-        }))
+        Ok(child_at_own_index(connection.inner(), parent, node)
+            .await?
+            .is_some_and(|(bus, path)| {
+                (bus == node.bus_name() && path == node.path()) || transient
+            }))
     })
 }
 
@@ -131,14 +119,15 @@ pub(super) fn selection_parent(
     }
     let is_cell = read_node_view(reader.bus, &handle_of(node), reader.deadline)
         .is_ok_and(|view| view.role() == Some(TABLE_CELL));
-    let present =
-        if is_cell {
-            is_child_at_own_index(reader.bus, &parent, node, reader.deadline)?
-        } else {
-            reader.children(&parent)?.0.iter().any(|sibling| {
-                sibling.bus_name() == node.bus_name() && sibling.path() == node.path()
-            })
-        };
+    let present = if is_cell {
+        is_child_at_own_index(reader.bus, &parent, node, reader.deadline)?
+    } else {
+        reader
+            .children(&parent)?
+            .0
+            .iter()
+            .any(|sibling| sibling.same_object(node))
+    };
     Ok(present.then_some(Container { node: parent }))
 }
 
@@ -151,11 +140,7 @@ pub(crate) fn select_by_parent(
     target: &Target<'_>,
     view: &NodeView,
 ) -> Result<Option<ActionResult>, AdapterError> {
-    let mut reader = BusReader {
-        bus: target.bus,
-        deadline: target.deadline,
-        inspected_role: None,
-    };
+    let mut reader = BusReader::of(target);
     let Some(container) = selection_parent(&mut reader, target.element)? else {
         return Ok(None);
     };
@@ -168,8 +153,6 @@ pub(crate) fn select_by_parent(
     let display_value = view.name().unwrap_or_default().to_owned();
     select_through(target, &hit, Some(&container), &display_value).map(Some)
 }
-
-pub(in crate::actions) const SELECTION_INTERFACE: &str = "org.a11y.atspi.Selection";
 
 pub(in crate::actions) fn selected_count(holder: &Target<'_>) -> Option<i32> {
     let connection = holder.bus.get(holder.deadline).ok()?;

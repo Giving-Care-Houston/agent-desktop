@@ -23,16 +23,19 @@ const WRITE_BUDGET: Duration = ACTIVATION_GRACE;
 
 pub(crate) fn read_front(deadline: Deadline) -> Result<FrontView, AdapterError> {
     let caps = SessionCapabilities::current();
-    let X11Read::Ready(ClientList { active, clients }) =
-        DisplayReader::new(&caps).clients_within(deadline)
-    else {
-        return Err(unreadable_or_unsupported(&caps));
+    let read = DisplayReader::new(&caps).clients_within(deadline);
+    front_from_read(read, &caps, || read_client_stack(&caps).unwrap_or_default())
+}
+
+fn front_from_read(
+    read: X11Read<ClientList>,
+    caps: &SessionCapabilities,
+    stack: impl FnOnce() -> Vec<u32>,
+) -> Result<FrontView, AdapterError> {
+    let X11Read::Ready(ClientList { active, clients }) = read else {
+        return Err(unreadable_or_unsupported(caps));
     };
-    if active.is_some_and(|id| clients.iter().all(|client| client.id != id)) {
-        return Err(AdapterError::app_unresponsive("the active window"));
-    }
-    let stack = read_client_stack(&caps).unwrap_or_default();
-    Ok(view_of(active, &clients, &stack))
+    Ok(view_of(active, &clients, &stack()))
 }
 
 /// The front view of a client list, the active window and the stacking order

@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use zbus::Connection;
 use zbus::zvariant::{OwnedValue, Value};
 
-const ITEM_INTERFACE: &str = "org.kde.StatusNotifierItem";
+pub(super) const ITEM_INTERFACE: &str = "org.kde.StatusNotifierItem";
 const READ_PROPERTIES: &[&str] = &["Title", "Status", "Menu"];
 const NO_MENU: &str = "/NO_DBUSMENU";
 

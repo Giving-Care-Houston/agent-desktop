@@ -3,9 +3,10 @@ use std::collections::HashSet;
 use crate::system::registry::listed_window::ListedWindow;
 use crate::system::x11::X11Client;
 use crate::tree::Extents;
+use crate::tree::placement::extents::aimable;
 
 fn edges(bounds: Extents) -> Option<(i32, i32, i32, i32)> {
-    if bounds.width <= 0 || bounds.height <= 0 || bounds.x == i32::MIN || bounds.y == i32::MIN {
+    if !aimable(bounds) {
         return None;
     }
     Some((

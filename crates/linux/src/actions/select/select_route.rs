@@ -64,11 +64,7 @@ pub(crate) fn refuse_unroutable(
     display_value: &str,
 ) -> Result<(), AdapterError> {
     let view = target.view()?;
-    let mut reader = BusReader {
-        bus: target.bus,
-        deadline: target.deadline,
-        inspected_role: None,
-    };
+    let mut reader = BusReader::of(target);
     refusal_for(&classify_target(target, &view, &mut reader, display_value)?)
 }
 
@@ -261,11 +257,11 @@ impl Pointer for LivePointer<'_> {
 
 /// The answer for a select whose wanted choice is already the one in place:
 /// the pointer click is skipped, and the read-back that showed it verifies it.
-pub(crate) fn already_satisfied() -> ActionResult {
+pub(crate) fn already_satisfied(name: &str) -> ActionResult {
     let step = ActionStep::skipped(POINTER_ROUTE)
         .with_mechanism(StepMechanism::PhysicalSynthetic)
         .with_verified(true);
-    ActionResult::satisfied_without_delivery("select").with_steps(vec![step])
+    ActionResult::satisfied_without_delivery(name).with_steps(vec![step])
 }
 
 pub(in crate::actions) fn is_unproven_index(error: &AdapterError) -> bool {
@@ -326,19 +322,26 @@ pub(in crate::actions) fn by_pointer_result(
     })
 }
 
+/// The headless refusal of an action that only the pointer can carry.
+pub(in crate::actions) fn pointer_required_for(message: &str, suggestion: String) -> AdapterError {
+    AdapterError::policy_denied_for_policy(message, InteractionPolicy::headless())
+        .with_suggestion(suggestion)
+        .with_details(json!({
+            "kind": "pointer_required",
+            "physical_delivery_started": false,
+        }))
+}
+
 pub(in crate::actions) fn pointer_required() -> AdapterError {
-    AdapterError::policy_denied_for_policy(
+    pointer_required_for(
         "Selecting this dropdown choice takes the pointer, which the interaction policy does not allow",
-        InteractionPolicy::headless(),
+        format!(
+            "{} The choice is checked against the value it shows. A headless request and a Wayland session cannot open it.",
+            agent_desktop_core::headed_mode_suggestion(
+                "moves the pointer to open the dropdown on X11"
+            )
+        ),
     )
-    .with_suggestion(format!(
-        "{} The choice is checked against the value it shows. A headless request and a Wayland session cannot open it.",
-        agent_desktop_core::headed_mode_suggestion("moves the pointer to open the dropdown on X11")
-    ))
-    .with_details(json!({
-        "kind": "pointer_required",
-        "physical_delivery_started": false,
-    }))
 }
 
 #[cfg(test)]

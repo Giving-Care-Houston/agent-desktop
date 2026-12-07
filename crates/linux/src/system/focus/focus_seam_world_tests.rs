@@ -36,6 +36,7 @@ pub(in crate::system::focus) struct Spec {
     pub(in crate::system::focus) extra: Vec<ScriptedNode>,
     pub(in crate::system::focus) blocker: bool,
     pub(in crate::system::focus) menu: bool,
+    pub(in crate::system::focus) stacking_unreadable: bool,
     pub(in crate::system::focus) log: Vec<&'static str>,
 }
 
@@ -54,6 +55,7 @@ impl Spec {
             extra: Vec::new(),
             blocker: false,
             menu: false,
+            stacking_unreadable: false,
             log: log.to_vec(),
         }
     }
@@ -165,6 +167,17 @@ pub(in crate::system::focus) fn x11_world(spec: &Spec) -> (Held, u32) {
                 .expect("hidden");
         }
         publish(&seam.connection, seam.root, &windows, &names);
+        if spec.stacking_unreadable {
+            seam.connection
+                .change_property32(
+                    PropMode::REPLACE,
+                    client,
+                    names.state,
+                    AtomEnum::ATOM,
+                    &[seam.atom("_SEAM_STATE_PADDING"); 65],
+                )
+                .expect("a state longer than a stacking read takes");
+        }
         let active = if spec.initial == Initial::Client {
             client
         } else {

@@ -1,6 +1,7 @@
 use super::{
-    BoundedCommand, STDERR_TAIL_BYTES, StreamKind, finish, run, start_drain, wait_for_exit,
+    BoundedCommand, DEFAULT_STDOUT_CAP_BYTES, STDERR_TAIL_BYTES, StreamKind, run, start_drain,
 };
+use crate::system::process::bounded_capture::Capture;
 use agent_desktop_core::{Deadline, ErrorCode};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -28,6 +29,8 @@ pub(in crate::system::process) fn command(
         env: vec![("PATH".into(), "/usr/bin:/bin".into())],
         working_dir: std::env::temp_dir(),
         deadline: Deadline::from_duration(timeout).unwrap(),
+        stdin: None,
+        policy: super::RunPolicy::piped(),
     }
 }
 
@@ -234,14 +237,13 @@ fn no_grace_left_is_a_timeout_and_never_a_truncated_success() {
     use std::os::unix::process::ExitStatusExt;
     let (reader, mut writer) = open_pipe();
     writer.write_all(&[b'x'; 1024]).unwrap();
-    let drain = start_drain(reader, StreamKind::Whole);
+    let drain = start_drain(reader, StreamKind::Whole, DEFAULT_STDOUT_CAP_BYTES);
 
-    let outcome = finish(
-        std::process::ExitStatus::from_raw(0),
-        Some(drain),
-        None,
-        Duration::ZERO,
-    );
+    let outcome = Capture::Pipes {
+        stdout: Some(drain),
+        stderr: None,
+    }
+    .finish(std::process::ExitStatus::from_raw(0), Duration::ZERO);
 
     assert_eq!(outcome.unwrap_err().code, ErrorCode::Timeout);
 }
@@ -252,12 +254,14 @@ fn a_reader_that_never_sees_eof_does_not_block_a_success_with_grace_left() {
     use std::os::unix::process::ExitStatusExt;
     let (reader, mut writer) = open_pipe();
     writer.write_all(b"done\n").unwrap();
-    let drain = start_drain(reader, StreamKind::Whole);
+    let drain = start_drain(reader, StreamKind::Whole, DEFAULT_STDOUT_CAP_BYTES);
 
-    let output = finish(
+    let output = Capture::Pipes {
+        stdout: Some(drain),
+        stderr: None,
+    }
+    .finish(
         std::process::ExitStatus::from_raw(0),
-        Some(drain),
-        None,
         Duration::from_millis(100),
     )
     .unwrap();
@@ -267,18 +271,100 @@ fn a_reader_that_never_sees_eof_does_not_block_a_success_with_grace_left() {
 }
 
 #[test]
-fn a_child_reaped_by_the_interrupt_handler_counts_as_exited() {
-    let mut child = Command::new("/bin/sh")
-        .args(["-c", "exit 0"])
-        .spawn()
-        .unwrap();
-    unsafe { libc::waitpid(child.id() as i32, std::ptr::null_mut(), 0) };
+fn stdin_bytes_reach_the_child_whole() {
+    let mut spec = command("cat", &pid_file("stdin"), Duration::from_secs(10));
+    spec.stdin = Some(vec![b'x'; 300_000]);
+    let output = run(&spec).unwrap();
+    assert_eq!(output.status, Some(0));
+    assert_eq!(output.stdout.len(), 300_000);
+}
 
-    let status = wait_for_exit(
-        &mut child,
-        &[],
-        Deadline::from_duration(Duration::from_secs(5)).unwrap(),
+#[test]
+fn stdout_over_the_command_cap_is_an_output_limit_error() {
+    let mut spec = command(
+        "head -c 5000 /dev/zero",
+        &pid_file("cap"),
+        Duration::from_secs(10),
     );
+    spec.policy.stdout_cap_bytes = 1000;
+    let error = run(&spec).unwrap_err();
+    let details = error.details.unwrap();
+    assert_eq!(details["kind"], super::OUTPUT_LIMIT_KIND);
+    assert_eq!(details["limit_bytes"], 1000);
+}
 
-    assert!(status.is_ok());
+#[test]
+fn a_detached_child_holding_the_streams_does_not_delay_a_filed_command() {
+    let mut spec = command(
+        "sleep 5 & echo done",
+        &pid_file("detached-file"),
+        Duration::from_secs(10),
+    );
+    spec.policy = super::RunPolicy::filed(1024);
+    let started = Instant::now();
+    let output = run(&spec).unwrap();
+    assert!(started.elapsed() < Duration::from_millis(100));
+    assert_eq!(output.status, Some(0));
+    assert_eq!(output.stdout, b"done\n");
+}
+
+#[test]
+fn a_filed_command_leaves_the_server_it_forked_alive_and_a_piped_one_does_not() {
+    for (policy, label, server_survives) in [
+        (super::RunPolicy::filed(1024), "server-filed", true),
+        (super::RunPolicy::piped(), "server-piped", false),
+    ] {
+        let pids = pid_file(label);
+        let mut spec = command(
+            "echo $$ > \"$1\"; sleep 30 >/dev/null 2>&1 & exit 0",
+            &pids,
+            Duration::from_secs(10),
+        );
+        spec.policy = policy;
+
+        run(&spec).unwrap();
+
+        let group = wait_for_pid(&pids);
+        let started = Instant::now();
+        let mut alive = group_has_running_member(group);
+        while alive && !server_survives && started.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(5));
+            alive = group_has_running_member(group);
+        }
+        unsafe { libc::kill(-group, libc::SIGKILL) };
+        assert_eq!(alive, server_survives, "{label}");
+    }
+}
+
+#[test]
+fn a_piped_command_waits_for_a_child_outside_its_group_up_to_the_grace() {
+    let spec = command(
+        "setsid sh -c 'echo $$ > \"$1\"; exec sleep 5' sh \"$1\" & while [ ! -s \"$1\" ]; do sleep 0.01; done; echo done",
+        &pid_file("detached-pipe"),
+        Duration::from_secs(10),
+    );
+    let started = Instant::now();
+    run(&spec).unwrap();
+    assert!(started.elapsed() >= Duration::from_millis(200));
+}
+
+#[test]
+fn a_filed_command_keeps_the_stderr_tail_and_the_stdout_cap() {
+    let mut spec = command(
+        "head -c 9000 /dev/zero | tr '\\0' e >&2; echo ok",
+        &pid_file("filed-tail"),
+        Duration::from_secs(10),
+    );
+    spec.policy = super::RunPolicy::filed(1024);
+    let output = run(&spec).unwrap();
+    assert_eq!(output.stderr_tail.len(), STDERR_TAIL_BYTES);
+    let mut capped = command(
+        "head -c 5000 /dev/zero",
+        &pid_file("filed-cap"),
+        Duration::from_secs(10),
+    );
+    capped.policy = super::RunPolicy::filed(1000);
+    let details = run(&capped).unwrap_err().details.unwrap();
+    assert_eq!(details["kind"], super::OUTPUT_LIMIT_KIND);
+    assert_eq!(details["limit_bytes"], 1000);
 }

@@ -1,10 +1,7 @@
-use crate::system::{
-    ACCESSIBLE_INTERFACE, NAME_HAS_NO_OWNER, PROPERTIES_INTERFACE, SERVICE_UNKNOWN, within,
-};
+use crate::system::{ACCESSIBLE_INTERFACE, NAME_HAS_NO_OWNER, SERVICE_UNKNOWN, within};
 use agent_desktop_core::{AdapterError, ErrorCode};
-use std::io::ErrorKind;
 
-use super::node_read::{NAME, call, deserialize};
+use super::node_read::{call, deserialize, property, read_name};
 
 pub(crate) const UNKNOWN_OBJECT: &str = "org.freedesktop.DBus.Error.UnknownObject";
 pub(crate) const UNKNOWN_METHOD: &str = "org.freedesktop.DBus.Error.UnknownMethod";
@@ -21,11 +18,7 @@ pub(crate) fn failure_of_name(name: &str) -> Failure {
 pub(crate) fn failure(error: &zbus::Error) -> Failure {
     match error {
         zbus::Error::MethodError(name, _, _) => failure_of_name(name.as_str()),
-        zbus::Error::InputOutput(io) | zbus::Error::Connection(io, _)
-            if io.kind() == ErrorKind::TimedOut =>
-        {
-            Failure::TimedOut
-        }
+        _ if crate::system::is_timed_out(error) => Failure::TimedOut,
         _ => Failure::Other,
     }
 }
@@ -95,34 +88,35 @@ async fn parent_listing(
     connection: &zbus::Connection,
     element: &crate::tree::AtspiElement,
 ) -> Option<Option<Vec<(String, String)>>> {
-    use zbus::zvariant::{OwnedValue, Structure, Value};
-    let reply = super::node_read::call(
-        connection,
-        element,
-        crate::system::PROPERTIES_INTERFACE,
-        "Get",
-        &(crate::system::ACCESSIBLE_INTERFACE, "Parent"),
-    )
-    .await
-    .ok()?;
-    let value = reply.body().deserialize::<OwnedValue>().ok()?;
-    let structure = Structure::try_from(value).ok()?;
-    let [Value::Str(name), Value::ObjectPath(path)] = structure.fields() else {
-        return None;
-    };
-    if path.as_str() == "/org/a11y/atspi/null" {
+    let (name, path) = parent_address(connection, element).await?;
+    if path == "/org/a11y/atspi/null" {
         return Some(Some(Vec::new()));
     }
     if name.is_empty() {
         return None;
     }
-    let parent = crate::tree::AtspiElement::new(name.to_string(), path.to_string(), element.pid());
+    let parent = crate::tree::AtspiElement::new(name, path, element.pid());
     Some(
         crate::tree::list_children(connection, &parent)
             .await
             .ok()
             .map(|children| children.into_iter().collect()),
     )
+}
+
+pub(crate) async fn parent_address(
+    connection: &zbus::Connection,
+    element: &crate::tree::AtspiElement,
+) -> Option<(String, String)> {
+    use zbus::zvariant::{Structure, Value};
+    let value = property(connection, element, ACCESSIBLE_INTERFACE, "Parent")
+        .await
+        .ok()?;
+    let structure = Structure::try_from(value).ok()?;
+    match structure.fields() {
+        [Value::Str(name), Value::ObjectPath(path)] => Some((name.to_string(), path.to_string())),
+        _ => None,
+    }
 }
 
 /// Whether one `Accessible.GetRole` on the element fails in the object-gone
@@ -208,18 +202,10 @@ pub(crate) async fn reads_as_destroyed(
     connection: &zbus::Connection,
     element: &crate::tree::AtspiElement,
 ) -> bool {
-    let name = call(
-        connection,
-        element,
-        PROPERTIES_INTERFACE,
-        "Get",
-        &(ACCESSIBLE_INTERFACE, NAME),
-    );
+    let name = read_name(connection, element);
     let states = call(connection, element, ACCESSIBLE_INTERFACE, "GetState", &());
     let (name, states) = futures_util::future::join(name, states).await;
-    let name = deserialize::<zbus::zvariant::OwnedValue>(name)
-        .ok()
-        .and_then(|value| value.downcast_ref::<&str>().ok().map(str::to_owned));
+    let name = name.flatten();
     let states = deserialize::<Vec<u32>>(states).ok();
     answers_as_destroyed(name.as_deref(), states.as_deref())
 }

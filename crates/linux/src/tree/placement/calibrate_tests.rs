@@ -107,7 +107,7 @@ fn popup_translation_uses_popup_root_and_checked_arithmetic_rejects_overflow() {
     );
     assert_eq!(popup_origin((i32::MIN, 0), rect(1, 0, 1, 1)), None);
     assert_eq!(window_point((i32::MIN, 0), (i32::MAX, 0)), None);
-    assert_eq!(to_pointer_frame((i32::MAX, 0), rect(1, 0, 1, 1)), None);
+    assert_eq!(rect(1, 0, 1, 1).offset((i32::MAX, 0)), None);
 }
 
 #[test]

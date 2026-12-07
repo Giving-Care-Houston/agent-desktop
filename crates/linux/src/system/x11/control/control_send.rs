@@ -86,20 +86,26 @@ fn live(connection: &RustConnection, window: u32) -> Result<(), ControlError> {
     cookie.reply().map(|_| ()).map_err(classify)
 }
 
-fn prepare_write(
+type Prepared = Result<Result<Ready, ControlError>, ActivateError>;
+
+fn prepare(
     display: Option<String>,
     window: u32,
-    write: WindowWrite,
     owner: ProcessIdentity,
-) -> impl FnOnce(Deadline) -> Result<Result<Ready, ControlError>, ActivateError> + Send + 'static {
-    move |_| {
+    build: impl FnOnce(
+        &RustConnection,
+        u32,
+        Deadline,
+    ) -> Result<(ClientMessageEvent, Atom), ActivateError>
+    + Send
+    + 'static,
+) -> impl FnOnce(Deadline) -> Prepared + Send + 'static {
+    move |deadline| {
         let (connection, root) = connect(display.as_deref())?;
         if let Err(error) = live(&connection, window) {
             return Ok(Err(error));
         }
-        let interned = atoms(&connection, names_of(&write)).ok_or(ActivateError::SendFailed)?;
-        let event = event_of(window, &write, &interned).ok_or(ActivateError::SendFailed)?;
-        let pid_atom = single(&connection, b"_NET_WM_PID")?;
+        let (event, pid_atom) = build(&connection, root, deadline)?;
         Ok(Ok(Ready {
             connection,
             root,
@@ -109,26 +115,30 @@ fn prepare_write(
     }
 }
 
+fn prepare_write(
+    display: Option<String>,
+    window: u32,
+    write: WindowWrite,
+    owner: ProcessIdentity,
+) -> impl FnOnce(Deadline) -> Prepared + Send + 'static {
+    prepare(display, window, owner, move |connection, _, _| {
+        let interned = atoms(connection, names_of(&write)).ok_or(ActivateError::SendFailed)?;
+        let event = event_of(window, &write, &interned).ok_or(ActivateError::SendFailed)?;
+        Ok((event, single(connection, b"_NET_WM_PID")?))
+    })
+}
+
 fn prepare_close(
     display: Option<String>,
     window: u32,
     owner: ProcessIdentity,
-) -> impl FnOnce(Deadline) -> Result<Result<Ready, ControlError>, ActivateError> + Send + 'static {
-    move |deadline| {
-        let (connection, root) = connect(display.as_deref())?;
-        if let Err(error) = live(&connection, window) {
-            return Ok(Err(error));
-        }
-        let kind = single(&connection, b"_NET_CLOSE_WINDOW")?;
-        let pid_atom = single(&connection, b"_NET_WM_PID")?;
-        let stamp = server_time(&connection, root, deadline).ok_or(ActivateError::SendFailed)?;
-        Ok(Ok(Ready {
-            connection,
-            root,
-            event: message(window, kind, close(stamp)),
-            owner: (owner, pid_atom),
-        }))
-    }
+) -> impl FnOnce(Deadline) -> Prepared + Send + 'static {
+    prepare(display, window, owner, move |connection, root, deadline| {
+        let kind = single(connection, b"_NET_CLOSE_WINDOW")?;
+        let pid_atom = single(connection, b"_NET_WM_PID")?;
+        let stamp = server_time(connection, root, deadline).ok_or(ActivateError::SendFailed)?;
+        Ok((message(window, kind, close(stamp)), pid_atom))
+    })
 }
 
 /// Runs `send` on a thread the deadline can abandon: a round trip to a server
@@ -219,21 +229,12 @@ fn prepare_restack(
     window: u32,
     sibling: u32,
     owner: ProcessIdentity,
-) -> impl FnOnce(Deadline) -> Result<Result<Ready, ControlError>, ActivateError> + Send + 'static {
-    move |_| {
-        let (connection, root) = connect(display.as_deref())?;
-        if let Err(error) = live(&connection, window) {
-            return Ok(Err(error));
-        }
-        let kind = single(&connection, b"_NET_RESTACK_WINDOW")?;
-        let pid_atom = single(&connection, b"_NET_WM_PID")?;
-        Ok(Ok(Ready {
-            connection,
-            root,
-            event: message(window, kind, restack_below(sibling)),
-            owner: (owner, pid_atom),
-        }))
-    }
+) -> impl FnOnce(Deadline) -> Prepared + Send + 'static {
+    prepare(display, window, owner, move |connection, _, _| {
+        let kind = single(connection, b"_NET_RESTACK_WINDOW")?;
+        let pid_atom = single(connection, b"_NET_WM_PID")?;
+        Ok((message(window, kind, restack_below(sibling)), pid_atom))
+    })
 }
 
 /// Asks the window manager to stack `window` directly below `sibling` without
@@ -258,25 +259,16 @@ fn prepare_raise(
     window: u32,
     owner: ProcessIdentity,
     stamped: bool,
-) -> impl FnOnce(Deadline) -> Result<Result<Ready, ControlError>, ActivateError> + Send + 'static {
-    move |deadline| {
-        let (connection, root) = connect(display.as_deref())?;
-        if let Err(error) = live(&connection, window) {
-            return Ok(Err(error));
-        }
-        let kind = single(&connection, b"_NET_ACTIVE_WINDOW")?;
+) -> impl FnOnce(Deadline) -> Prepared + Send + 'static {
+    prepare(display, window, owner, move |connection, root, deadline| {
+        let kind = single(connection, b"_NET_ACTIVE_WINDOW")?;
         let mut data = activate();
         if stamped {
-            data[1] = server_time(&connection, root, deadline).ok_or(ActivateError::SendFailed)?;
+            data[1] = server_time(connection, root, deadline).ok_or(ActivateError::SendFailed)?;
         }
-        let pid_atom = single(&connection, b"_NET_WM_PID")?;
-        Ok(Ok(Ready {
-            connection,
-            root,
-            event: message(window, kind, data),
-            owner: (owner, pid_atom),
-        }))
-    }
+        let pid_atom = single(connection, b"_NET_WM_PID")?;
+        Ok((message(window, kind, data), pid_atom))
+    })
 }
 
 fn single(connection: &RustConnection, name: &[u8]) -> Result<Atom, ActivateError> {

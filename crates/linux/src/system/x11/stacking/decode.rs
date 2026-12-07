@@ -7,9 +7,10 @@ use crate::tree::Extents;
 use x11rb::protocol::xproto::Atom;
 use x11rb::rust_connection::RustConnection;
 
-const NAMES: [&[u8]; 18] = [
+const NAMES: [&[u8]; 19] = [
     b"_NET_SUPPORTING_WM_CHECK",
     b"_NET_CLIENT_LIST_STACKING",
+    b"_NET_CLIENT_LIST",
     b"_NET_CURRENT_DESKTOP",
     b"_NET_WM_STATE",
     b"_NET_WM_STATE_HIDDEN",
@@ -32,6 +33,7 @@ const NAMES: [&[u8]; 18] = [
 pub(in crate::system::x11) struct RootAtoms {
     pub(in crate::system::x11) wm_check: Atom,
     pub(in crate::system::x11) stacking: Atom,
+    pub(in crate::system::x11) clients: Atom,
     pub(in crate::system::x11) current_desktop: Atom,
 }
 
@@ -52,12 +54,13 @@ pub(in crate::system::x11) struct Names {
 }
 
 pub(in crate::system::x11) fn names(connection: &RustConnection) -> Option<Names> {
-    let ids: [Atom; 18] = crate::system::x11::protocol::atoms(connection, &NAMES)?
+    let ids: [Atom; 19] = crate::system::x11::protocol::atoms(connection, &NAMES)?
         .try_into()
         .ok()?;
     let [
         wm_check,
         stacking,
+        clients,
         current_desktop,
         state,
         hidden,
@@ -79,6 +82,7 @@ pub(in crate::system::x11) fn names(connection: &RustConnection) -> Option<Names
         root: RootAtoms {
             wm_check,
             stacking,
+            clients,
             current_desktop,
         },
         window: WindowAtoms {

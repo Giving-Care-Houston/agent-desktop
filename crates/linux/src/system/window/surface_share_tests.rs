@@ -105,3 +105,22 @@ fn a_read_remembered_after_a_write_answers_the_reads_that_follow_it() {
     assert_eq!(reads.get(), 1);
     assert_eq!(client_of(after), Some(9));
 }
+
+#[test]
+fn a_pinned_epoch_survives_the_reads_a_write_drops_and_none_clears_it() {
+    use crate::tree::placement::transform::Transform;
+    let epoch = Transform::at_for_test(
+        8,
+        (10, 10),
+        crate::tree::placement::transform::Space::Window,
+    )
+    .calibration()
+    .expect("calibrated")
+    .epoch();
+    let _scope = SurfaceScope::open();
+    pin_aimed(Some(epoch));
+    forget_shared();
+    assert_eq!(aimed_epoch(), Some(epoch));
+    pin_aimed(None);
+    assert_eq!(aimed_epoch(), None);
+}

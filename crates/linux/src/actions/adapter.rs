@@ -59,8 +59,12 @@ impl LinuxAdapter {
     }
 }
 
-fn session_headed_focus(request: &ActionRequest) -> Option<HeadedFocus> {
-    headed_focus_on(&SessionCapabilities::current(), request)
+fn session_headed_focus(request: &ActionRequest) -> Result<Option<HeadedFocus>, AdapterError> {
+    headed_focus_on(
+        &SessionCapabilities::current(),
+        request,
+        crate::input::held_scope::require_recordable,
+    )
 }
 
 impl ActionOps for LinuxAdapter {
@@ -70,7 +74,7 @@ impl ActionOps for LinuxAdapter {
         request: &ActionRequest,
         _deadline: Deadline,
     ) -> Result<Option<HeadedFocus>, AdapterError> {
-        Ok(session_headed_focus(request))
+        session_headed_focus(request)
     }
 
     fn headed_focus(
@@ -79,7 +83,7 @@ impl ActionOps for LinuxAdapter {
         request: &ActionRequest,
         _deadline: Deadline,
     ) -> Result<Option<HeadedFocus>, AdapterError> {
-        Ok(session_headed_focus(request))
+        session_headed_focus(request)
     }
 
     fn foreground_effect(
@@ -154,13 +158,30 @@ impl ActionOps for LinuxAdapter {
 
 /// A Wayland session lets no client activate a window, so a headed action
 /// there focuses nothing and reaches the element through its own route.
+/// What a headed action focuses before it is delivered. Core activates the
+/// window right after this answer, so a headed key action on X11 whose held
+/// input could not be recorded is refused here, before that activation.
 pub(crate) fn headed_focus_on(
     session: &SessionCapabilities,
     request: &ActionRequest,
-) -> Option<HeadedFocus> {
+    recordable: impl FnOnce(Option<&str>) -> Result<(), AdapterError>,
+) -> Result<Option<HeadedFocus>, AdapterError> {
+    let focus = request.headed_focus();
     match session.desktop() {
-        DesktopTransport::Wayland(_) => None,
-        _ => request.headed_focus(),
+        DesktopTransport::Wayland(_) => Ok(None),
+        DesktopTransport::X11Native(display) if focus.is_some() && sends_keys(&request.action) => {
+            recordable(Some(display.as_str()))?;
+            Ok(focus)
+        }
+        _ => Ok(focus),
+    }
+}
+
+fn sends_keys(action: &agent_desktop_core::Action) -> bool {
+    match action {
+        agent_desktop_core::Action::TypeText(text) => !text.is_empty(),
+        agent_desktop_core::Action::PressKey(_) => true,
+        _ => false,
     }
 }
 

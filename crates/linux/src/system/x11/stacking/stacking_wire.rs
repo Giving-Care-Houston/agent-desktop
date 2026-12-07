@@ -1,4 +1,3 @@
-use x11rb::connection::Connection;
 use x11rb::cookie::Cookie;
 use x11rb::errors::ReplyError;
 use x11rb::protocol::xproto::{
@@ -11,9 +10,9 @@ use self::layers::{layers_above, titles};
 use self::selection::{frame_of, read_override_selection};
 use super::types::Overlays;
 use crate::system::x11::X11Read;
-use crate::system::x11::protocol::DesktopPlacement;
 use crate::system::x11::protocol::WindowFlags;
-use crate::system::x11::protocol::{decode_cardinals, decode_frame_extents, decode_shadow};
+use crate::system::x11::protocol::{DesktopPlacement, open};
+use crate::system::x11::protocol::{decode_frame_extents, decode_shadow};
 use crate::system::x11::stacking::decode::{WindowAtoms, names};
 use crate::system::x11::stacking::decode::{
     complete_value, decode_current_desktop, decode_desktop, decode_kind, decode_state, exceeds_cap,
@@ -22,7 +21,6 @@ use crate::system::x11::stacking::types::StackedWindow;
 use crate::system::x11::stacking::types::StackingSnapshot;
 use crate::tree::Extents;
 
-const MAX_STACK: u32 = 4_096;
 const MAX_OVERLAYS: usize = 64;
 const TYPE_LONGS: u32 = 8;
 const STATE_LONGS: u32 = 64;
@@ -263,28 +261,13 @@ fn overlays_from_siblings(
 /// override-redirect windows above the target's frame. Evidence that is short
 /// by a failed reply or a cap is `Unavailable`, never a smaller `Ready`.
 pub(crate) fn read_stacking(display: &str, target: u32) -> X11Read<StackingSnapshot> {
-    let Ok((connection, screen)) = crate::system::x11::bounded::connect(display) else {
-        return X11Read::Unavailable;
-    };
-    let Some(root) = connection
-        .setup()
-        .roots
-        .get(screen)
-        .map(|screen| screen.root)
-    else {
+    let Some((connection, root)) = open(display) else {
         return X11Read::Unavailable;
     };
     let Some(names) = names(&connection) else {
         return X11Read::Unavailable;
     };
     let manager = property(&connection, root, names.root.wm_check, AtomEnum::WINDOW, 1);
-    let stack = property(
-        &connection,
-        root,
-        names.root.stacking,
-        AtomEnum::WINDOW,
-        MAX_STACK,
-    );
     let desktop = property(
         &connection,
         root,
@@ -296,10 +279,7 @@ pub(crate) fn read_stacking(display: &str, target: u32) -> X11Read<StackingSnaps
     if !has_manager {
         return X11Read::NoManager;
     }
-    let Some(listed) = value(stack)
-        .ok()
-        .and_then(|(format, bytes)| decode_cardinals(format, &bytes))
-    else {
+    let Some(listed) = super::managed_stack(&connection, root, &names.root) else {
         return X11Read::Unavailable;
     };
     let current_desktop = value(desktop)

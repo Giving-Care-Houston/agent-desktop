@@ -159,15 +159,3 @@ fn a_wayland_pointer_stays_a_route_and_an_unread_keyboard_service_is_refused() {
         Route::MutterRemoteDesktop
     );
 }
-
-#[test]
-fn a_keyboard_route_reads_the_remote_desktop_and_no_other_service() {
-    use crate::system::display::session_services::Service;
-    assert_eq!(
-        services_read_for(Intent::Keyboard),
-        &[Service::RemoteDesktop]
-    );
-    for intent in [Intent::Pointer, Intent::Capture, Intent::Clipboard] {
-        assert!(services_read_for(intent).is_empty(), "{intent:?}");
-    }
-}

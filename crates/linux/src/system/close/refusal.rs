@@ -8,7 +8,7 @@ use crate::system::x11::protocol::Toplevel;
 use crate::system::x11::protocol::WindowKind;
 
 const NO_WINDOW: &str = "The app has no open window and may stay resident after its last window closes. Use --force to end the process.";
-const EXITING: &str = "The close request was delivered and every window of the app closed, but the process is still exiting or stays resident. Do not use --force yet: run 'wait --event app-terminated --app <name>' to watch the exit, or 'list-apps' to see whether it is gone. Use --force only if it stays after that wait.";
+const EXITING: &str = "The close request was delivered and every window of the app closed, but the process was still exiting or stays resident when the wait ended. Do not use --force yet: run 'list-apps' to see whether it is gone, because 'wait --event app-terminated' cannot see an exit that already happened. Use --force only if the app is still listed after a second 'list-apps'.";
 const PROMPT: &str = "A prompt, such as one asking to save, may be open. Answer it in the app, or use --force, which discards unsaved work.";
 const FORCE: &str =
     "Retry with --force to end the process without a close request; it discards unsaved work.";

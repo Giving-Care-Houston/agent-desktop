@@ -44,6 +44,40 @@ impl Xvfb {
     }
 }
 
+impl Xvfb {
+    /// Kills the server and starts another on the same display name: a new
+    /// process behind the same socket path.
+    pub(crate) fn restart(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        let socket =
+            crate::input::held_scope::x11_socket_path(&self.display).expect("a local display");
+        let _ = std::fs::remove_file(&socket);
+        self.child = Command::new("Xvfb")
+            .args([
+                self.display.as_str(),
+                "-screen",
+                "0",
+                "640x480x24",
+                "-ac",
+                "-nolisten",
+                "tcp",
+            ])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("Xvfb is installed in the test image");
+        let started = Instant::now();
+        while std::os::unix::net::UnixStream::connect(&socket).is_err() {
+            assert!(
+                started.elapsed() < Duration::from_secs(10),
+                "Xvfb restarted"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
 impl Drop for Xvfb {
     fn drop(&mut self) {
         let _ = self.child.kill();

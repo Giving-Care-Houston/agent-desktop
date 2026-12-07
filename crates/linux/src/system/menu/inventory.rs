@@ -7,8 +7,7 @@ use crate::system::menu::menu_surface::Nested;
 use crate::system::registry::listed_window::ListedWindow;
 use crate::system::{REGISTRY_ROOT_PATH, SharedBus, within};
 use crate::tree::menu::observe_menu::{
-    BULK_CHILDREN, is_cut_short_beyond_pruning, rooted, scan_walk, scan_walk_pruned,
-    scan_walk_structure,
+    BULK_CHILDREN, is_cut_short_beyond_pruning, rooted, scan_walk, scan_walk_structure,
 };
 use crate::tree::surfaces::nested_dialog::{Node, find, is_incomplete};
 use crate::tree::surfaces::top_level::is_popup_menu_candidate;
@@ -75,23 +74,6 @@ pub(crate) fn scan_windows(
 const WINDOW_NODES: usize = 2000;
 const TOP_LEVEL_NODES: usize = 80;
 
-#[derive(Debug, PartialEq, Eq)]
-enum ScanKind {
-    Ordinary,
-    Pruned,
-    Structural { bulk_children: Option<usize> },
-}
-
-fn scan_kind(structural: bool, pruned: bool) -> ScanKind {
-    match (structural, pruned) {
-        (true, _) => ScanKind::Structural {
-            bulk_children: pruned.then_some(BULK_CHILDREN),
-        },
-        (false, true) => ScanKind::Pruned,
-        (false, false) => ScanKind::Ordinary,
-    }
-}
-
 pub(in crate::system) struct Inventory<'a> {
     bus: &'a SharedBus,
     deadline: Deadline,
@@ -131,12 +113,16 @@ impl<'a> Inventory<'a> {
         pruned: bool,
     ) -> Result<Node, AdapterError> {
         let root = rooted(root);
-        match scan_kind(self.structural, pruned) {
-            ScanKind::Structural { bulk_children } => {
-                scan_walk_structure(self.bus, &root, max_nodes, bulk_children, self.deadline)
-            }
-            ScanKind::Pruned => scan_walk_pruned(self.bus, &root, max_nodes, self.deadline),
-            ScanKind::Ordinary => scan_walk(self.bus, &root, max_nodes, self.deadline),
+        if self.structural {
+            scan_walk_structure(
+                self.bus,
+                &root,
+                max_nodes,
+                pruned.then_some(BULK_CHILDREN),
+                self.deadline,
+            )
+        } else {
+            scan_walk(self.bus, &root, max_nodes, pruned, self.deadline)
         }
     }
 

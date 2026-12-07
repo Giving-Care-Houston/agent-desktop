@@ -1,4 +1,4 @@
-use super::signal_inventory::{Pass, run_pass, skipped_selected};
+use super::signal_inventory::{Pass, run_pass_with, skipped_selected};
 use crate::system::SharedBus;
 use crate::system::app::app_ops::{info, one_entry_per_process};
 use crate::system::display::session_capabilities::SessionCapabilities;
@@ -124,7 +124,7 @@ fn capture(
     {
         return Err(error);
     }
-    let pass = run_pass(
+    let (pass, _, _) = run_pass_with(
         bus,
         &SessionCapabilities::current(),
         &registry,

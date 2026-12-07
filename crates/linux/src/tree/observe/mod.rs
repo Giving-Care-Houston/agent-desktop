@@ -6,11 +6,12 @@ use agent_desktop_core::{
     ObservedTree, SnapshotSurface,
 };
 
-use super::element::ancestry;
+use super::live_read::live_offscreen::toolkit_of;
 use super::menu::observe_menu::observe_menu;
 use super::observe::projection::project_with;
 use super::placement::node_position::place_nodes;
-use super::properties::toolkit_trust::{ToolkitKind, kind, read_toolkit};
+use super::properties::toolkit_trust::{ToolkitKind, kind, read_toolkit, reports_view_ids};
+use super::walk::root_facts::RootFacts;
 use super::walk::walker::walk_tree_for;
 use super::{AtspiElement, WalkLimits, atspi_element};
 use crate::system::display::session_capabilities::SessionCapabilities;
@@ -18,6 +19,8 @@ use crate::system::{
     REGISTRY_ROOT_PATH, SharedBus, bus::window_id, process::proc_stat, shell, within,
     x11::MonitorReader,
 };
+use crate::tree::live_read::display_bounds;
+use crate::tree::menu::observe_menu::rooted;
 use readiness::{SettleHost, settled_walk};
 
 /// A window of a stopped process cannot be read, so observing it is
@@ -43,9 +46,7 @@ fn root_element(root: &ObservationRoot<'_>) -> Result<AtspiElement, AdapterError
         ObservationRoot::Window(window) => {
             refuse_stopped(window, proc_stat::is_stopped)?;
             let (bus, path) = window_id::decode(&window.id)?;
-            let mut element = AtspiElement::new(bus, path, window.pid.get());
-            element.set_ancestry(ancestry::of_root(&element));
-            Ok(element)
+            Ok(rooted(&AtspiElement::new(bus, path, window.pid.get())))
         }
         ObservationRoot::Element { handle, .. } => atspi_element(handle).cloned(),
     }
@@ -100,7 +101,10 @@ fn observe_decorated(
     }
     let element = root_element(&root)?;
     let limits = WalkLimits {
-        root_in_web: element.in_web_document(),
+        root: RootFacts {
+            in_web: element.in_web_document(),
+            view_ids: (host.reports_view_ids)(&element),
+        },
         ..WalkLimits::for_request(&request)
     };
     let started = Instant::now();
@@ -185,16 +189,14 @@ fn observe_tree_with(
                     .is_some())
                 })
             },
+            reports_view_ids: &|element| {
+                reports_view_ids(&toolkit_of(bus, element, request.deadline))
+            },
             stopped: &crate::system::process::proc_stat::is_stopped,
             pause: &mut pause,
         },
         menu,
-        || match displays.finish(request.deadline.capped(std::time::Duration::ZERO)) {
-            Some(Ok(monitors)) => {
-                Some(monitors.into_iter().map(|monitor| monitor.bounds).collect())
-            }
-            _ => None,
-        },
+        || display_bounds(displays, request.deadline.capped(std::time::Duration::ZERO)),
     )
 }
 

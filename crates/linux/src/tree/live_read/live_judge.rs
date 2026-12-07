@@ -4,6 +4,7 @@
 use agent_desktop_core::{AdapterError, LiveElement, PointerObservation, Rect};
 
 use super::live_project::{global_bounds, pointer_rect};
+use crate::tree::ObservedRead;
 use crate::tree::observe::node_evidence::NodeEvidence;
 use crate::tree::placement::Placement;
 use crate::tree::placement::visibility::placed_states;
@@ -50,7 +51,7 @@ pub(crate) fn pointer_projection(
     placed: &Placement,
     global: bool,
 ) -> Result<PointerObservation, AdapterError> {
-    let bounds = bounds_projection(node, placed, global);
+    let bounds = bounds_projection(&node.read, placed, global);
     if bounds.is_none() && placed.tie.is_some() {
         return Err(window_tied());
     }
@@ -61,14 +62,14 @@ pub(crate) fn pointer_projection(
 /// The bounds of a node: the global ones put in X pixels by the transform, or
 /// the pointer rectangle of the window-relative ones.
 pub(crate) fn bounds_projection(
-    node: &NodeEvidence,
+    read: &ObservedRead,
     placed: &Placement,
     global: bool,
 ) -> Option<Rect> {
     if global {
-        global_bounds(&node.read, placed)
+        global_bounds(read, placed)
     } else {
-        pointer_rect(&node.read, placed)
+        pointer_rect(read, placed)
     }
 }
 

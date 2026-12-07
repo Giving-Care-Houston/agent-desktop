@@ -2,14 +2,13 @@ use super::identity::ClientTitles;
 use super::protocol::{
     decode_cardinals, decode_frame_extents, decode_narrow_title, decode_shadow, decode_wide_title,
 };
-use super::protocol::{property, x11_display};
+use super::protocol::{open, property, x11_display};
 use super::stacking::{bounded, capped, route};
 use super::{ClientList, X11Client};
 use crate::system::display::session_capabilities::SessionCapabilities;
 use crate::system::x11::stacking::types::StackingSnapshot;
 use crate::tree::Extents;
 use agent_desktop_core::Deadline;
-use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{Atom, AtomEnum, ConnectionExt, GetPropertyReply, Window};
 use x11rb::rust_connection::RustConnection;
 
@@ -71,7 +70,15 @@ impl super::stacking::types::StackingSource for DisplayReader<'_> {
     }
 
     fn clients_within(&self, caller: Deadline) -> X11Read<ClientList> {
-        self.clients_fresh(caller)
+        let Some(deadline) = capped(caller) else {
+            return X11Read::Unavailable;
+        };
+        let Some(display) = x11_display(self.caps) else {
+            return X11Read::Unavailable;
+        };
+        bounded(deadline, X11Read::Unavailable, move || {
+            read_display(&display)
+        })
     }
 }
 
@@ -84,18 +91,6 @@ impl DisplayReader<'_> {
             bounded(deadline, X11Read::Unavailable, move || {
                 super::stacking::stacking_wire::read_stacking(&display, target_client)
             })
-        })
-    }
-
-    fn clients_fresh(&self, caller: Deadline) -> X11Read<ClientList> {
-        let Some(deadline) = capped(caller) else {
-            return X11Read::Unavailable;
-        };
-        let Some(display) = x11_display(self.caps) else {
-            return X11Read::Unavailable;
-        };
-        bounded(deadline, X11Read::Unavailable, move || {
-            read_display(&display)
         })
     }
 }
@@ -113,7 +108,7 @@ struct Atoms {
     hidden: Atom,
 }
 
-pub(super) fn atom(connection: &RustConnection, name: &[u8]) -> Option<Atom> {
+pub(in crate::system) fn atom(connection: &RustConnection, name: &[u8]) -> Option<Atom> {
     Some(connection.intern_atom(false, name).ok()?.reply().ok()?.atom)
 }
 
@@ -242,15 +237,7 @@ fn client(connection: &RustConnection, atoms: &Atoms, root: Window, window: Wind
 }
 
 fn read_display(display: &str) -> X11Read<ClientList> {
-    let Ok((connection, screen)) = super::bounded::connect(display) else {
-        return X11Read::Unavailable;
-    };
-    let Some(root) = connection
-        .setup()
-        .roots
-        .get(screen)
-        .map(|screen| screen.root)
-    else {
+    let Some((connection, root)) = open(display) else {
         return X11Read::Unavailable;
     };
     let Some(atoms) = atoms(&connection) else {

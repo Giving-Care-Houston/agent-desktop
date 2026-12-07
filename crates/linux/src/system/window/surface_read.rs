@@ -7,9 +7,10 @@ use agent_desktop_core::{AdapterError, Deadline, ProcessIdentity};
 use super::native_correlation::{NativeCorrelation, without_ghosts};
 use super::surface_state::{Endpoint, Owner, SurfaceEvidence, SurfaceState, surface_states};
 use super::window_filter::{classified, read_population, unproven};
-use super::window_listing::{WindowIds, of_stopped_apps, project, read_frames};
+use super::window_listing::{IDS_DIR, of_stopped_apps, project, read_frames};
 use super::window_ops::require_complete_frames;
 use crate::system::SharedBus;
+use crate::system::app::app_names::{RuntimeTextStore, instance_stem};
 use crate::system::bus::window_id;
 use crate::system::display::display_error::display_cause_error;
 use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
@@ -147,7 +148,7 @@ pub(super) fn without_helpers(
     Ok((kept, reach.endpoint))
 }
 
-fn remember_ids(windows: &[ListedWindow], states: &[SurfaceState], ids: Option<&WindowIds>) {
+fn remember_ids(windows: &[ListedWindow], states: &[SurfaceState], ids: Option<&RuntimeTextStore>) {
     let Some(ids) = ids else {
         return;
     };
@@ -157,7 +158,7 @@ fn remember_ids(windows: &[ListedWindow], states: &[SurfaceState], ids: Option<&
         else {
             continue;
         };
-        ids.remember(*client, instance, &window.info.id);
+        ids.remember(&instance_stem(*client, instance), &window.info.id);
     }
 }
 
@@ -190,13 +191,13 @@ fn read_with(
     let kept = windows.len();
     let mut recovered = Vec::new();
     if full {
-        let ids = WindowIds::in_runtime_dir();
+        let ids = RuntimeTextStore::in_runtime_dir(IDS_DIR);
         let stopped = of_stopped_apps(
             registry,
             select,
             |pid, instance| liveness::liveness(pid, instance) == liveness::Liveness::Stopped,
             &native,
-            |client, instance| ids.as_ref()?.recall(client, instance),
+            |client, instance| ids.as_ref()?.recall(&instance_stem(client, instance)),
         );
         recovered = stopped.iter().map(|window| window.app).collect();
         recovered.sort_unstable();

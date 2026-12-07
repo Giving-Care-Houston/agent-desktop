@@ -1,30 +1,75 @@
-use std::io::Read;
+use std::ffi::OsString;
+use std::io::Write;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::PathBuf;
 use std::process::{Child, Command, ExitStatus, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver};
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use agent_desktop_core::{AdapterError, Deadline, DeliverySemantics, ErrorCode};
+use agent_desktop_core::{AdapterError, Deadline, DeliverySemantics};
 
+use super::bounded_capture::{
+    Capture, EOF_GRACE, Files, STDERR_CAP_BYTES, StreamKind, start_drain,
+};
+
+use super::group_members::group_has_running_member;
 use super::interrupt_forwarding::{ActiveGroup, BlockedSignals};
 
 pub(crate) const STDERR_TAIL_BYTES: usize = 4096;
 pub(crate) const OUTPUT_LIMIT_KIND: &str = "subprocess_output_limit";
-const STREAM_CAP_BYTES: usize = 8 * 1024 * 1024;
+pub(crate) const DEFAULT_STDOUT_CAP_BYTES: usize = 8 * 1024 * 1024;
 const MAX_CLEANUP_RESERVE: Duration = Duration::from_millis(250);
 const TERM_GRACE: Duration = Duration::from_millis(100);
-const EOF_GRACE: Duration = Duration::from_millis(250);
 const FIRST_PAUSE: Duration = Duration::from_millis(1);
 const LONGEST_PAUSE: Duration = Duration::from_millis(20);
 pub(crate) struct BoundedCommand {
     pub(crate) program: PathBuf,
     pub(crate) args: Vec<String>,
-    pub(crate) env: Vec<(String, String)>,
+    pub(crate) env: Vec<(OsString, OsString)>,
     pub(crate) working_dir: PathBuf,
     pub(crate) deadline: Deadline,
+    pub(crate) stdin: Option<Vec<u8>>,
+    pub(crate) policy: RunPolicy,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StreamMode {
+    /// Output is drained live and interrupts are forwarded to the child group.
+    Pipe,
+    /// Output lands in memory files, the host's signal handlers stay untouched and a server the
+    /// tool forked keeps running after the tool exits. A deadline still stops the whole group.
+    File,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct RunPolicy {
+    pub(crate) mode: StreamMode,
+    pub(crate) stdout_cap_bytes: usize,
+    pub(crate) forward_stdin: bool,
+}
+
+impl RunPolicy {
+    pub(crate) const fn piped() -> Self {
+        Self {
+            mode: StreamMode::Pipe,
+            stdout_cap_bytes: DEFAULT_STDOUT_CAP_BYTES,
+            forward_stdin: false,
+        }
+    }
+
+    pub(crate) const fn forwarding_stdin(self) -> Self {
+        Self {
+            forward_stdin: true,
+            ..self
+        }
+    }
+
+    pub(crate) const fn filed(stdout_cap_bytes: usize) -> Self {
+        Self {
+            mode: StreamMode::File,
+            stdout_cap_bytes,
+            forward_stdin: false,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -32,18 +77,6 @@ pub(crate) struct BoundedOutput {
     pub(crate) status: Option<i32>,
     pub(crate) stdout: Vec<u8>,
     pub(crate) stderr_tail: Vec<u8>,
-}
-
-#[derive(Default)]
-struct StreamState {
-    bytes: Vec<u8>,
-    tail: Vec<u8>,
-}
-
-struct Drain {
-    state: Arc<Mutex<StreamState>>,
-    finished: Receiver<()>,
-    exceeded: Arc<AtomicBool>,
 }
 
 pub(crate) fn run(command: &BoundedCommand) -> Result<BoundedOutput, AdapterError> {
@@ -56,39 +89,53 @@ pub(crate) fn run(command: &BoundedCommand) -> Result<BoundedOutput, AdapterErro
     let work_deadline = command
         .deadline
         .reserving((remaining / 4).min(MAX_CLEANUP_RESERVE));
-    let blocked = BlockedSignals::block();
-    let active = ActiveGroup::reserve()?;
-    let mut child = spawn(command)?;
+    let forwards = command.policy.mode == StreamMode::Pipe;
+    let blocked = forwards.then(BlockedSignals::block);
+    let active = forwards.then(ActiveGroup::reserve).transpose()?;
+    let files = match command.policy.mode {
+        StreamMode::Pipe => None,
+        StreamMode::File => Some(Files::new(command.policy.stdout_cap_bytes)?),
+    };
+    let mut child = spawn(command, files.as_ref())?;
     let group = i32::try_from(child.id()).map_err(|_| {
         let _ = child.kill();
         let _ = child.wait();
         AdapterError::internal("The child process id does not fit a process group id")
     })?;
-    active.bind(group);
+    if let Some(active) = &active {
+        active.bind(group);
+    }
     drop(blocked);
-    let stdout = child
-        .stdout
-        .take()
-        .map(|pipe| start_drain(pipe, StreamKind::Whole));
-    let stderr = child
-        .stderr
-        .take()
-        .map(|pipe| start_drain(pipe, StreamKind::Tail));
-    let outcome = wait_for_exit(
-        &mut child,
-        &[stdout.as_ref(), stderr.as_ref()],
-        work_deadline,
-    );
-    match outcome {
-        Ok(status) => {
-            let grace = command.deadline.remaining().min(EOF_GRACE);
-            stop_group(&mut child, group, command.deadline);
-            finish(status, stdout, stderr, grace)
-        }
+    feed_stdin(&mut child, command.stdin.as_deref());
+    let capture = match files {
+        Some(files) => Capture::Files(files),
+        None => Capture::Pipes {
+            stdout: child
+                .stdout
+                .take()
+                .map(|pipe| start_drain(pipe, StreamKind::Whole, command.policy.stdout_cap_bytes)),
+            stderr: child
+                .stderr
+                .take()
+                .map(|pipe| start_drain(pipe, StreamKind::Tail, STDERR_CAP_BYTES)),
+        },
+    };
+    let observed = wait_for_exit(&child, &capture, work_deadline);
+    let grace = command.deadline.remaining().min(EOF_GRACE);
+    let mut failures = Vec::new();
+    let leader_held = !matches!(observed, Ok(Exit::ReapedElsewhere));
+    if leader_held && (forwards || observed.is_err()) {
+        stop_group(group, command.deadline, &mut failures);
+    }
+    if let Some(active) = &active {
+        active.release();
+    }
+    let status = reap(&mut child, command.deadline, &mut failures);
+    match observed {
+        Ok(_) => capture.finish(status, grace),
         Err(error) => {
-            let failures = stop_group(&mut child, group, command.deadline);
-            let mut error = if exceeded(stdout.as_ref()) || exceeded(stderr.as_ref()) {
-                output_limit_error(stdout.as_ref(), stderr.as_ref())
+            let mut error = if capture.exceeded() {
+                capture.limit_error()
             } else {
                 error
             };
@@ -107,46 +154,69 @@ fn clear_signal_mask() -> std::io::Result<()> {
     Ok(())
 }
 
-fn spawn(command: &BoundedCommand) -> Result<Child, AdapterError> {
-    let mut spawning = Command::new(&command.program);
-    unsafe { spawning.pre_exec(clear_signal_mask) };
-    spawning
+fn spawn(command: &BoundedCommand, files: Option<&Files>) -> Result<Child, AdapterError> {
+    let mut builder = Command::new(&command.program);
+    unsafe { builder.pre_exec(clear_signal_mask) };
+    builder
         .args(&command.args)
         .env_clear()
         .envs(command.env.iter().map(|(name, value)| (name, value)))
         .current_dir(&command.working_dir)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .process_group(0)
-        .spawn()
-        .map_err(|error| {
-            AdapterError::internal(format!("Could not start the command: {error}"))
-                .with_disposition(DeliverySemantics::not_delivered())
+        .stdin(if command.stdin.is_some() {
+            Stdio::piped()
+        } else if command.policy.forward_stdin {
+            Stdio::inherit()
+        } else {
+            Stdio::null()
         })
+        .process_group(0);
+    match files.map(Files::stdio).transpose() {
+        Ok(Some((stdout, stderr))) => builder.stdout(stdout).stderr(stderr),
+        Ok(None) => builder.stdout(Stdio::piped()).stderr(Stdio::piped()),
+        Err(error) => return Err(not_started(&error)),
+    };
+    builder.spawn().map_err(|error| not_started(&error))
+}
+
+pub(super) fn not_started(error: &std::io::Error) -> AdapterError {
+    AdapterError::internal(format!("Could not start the command: {error}"))
+        .with_disposition(DeliverySemantics::not_delivered())
+}
+
+fn feed_stdin(child: &mut Child, payload: Option<&[u8]>) {
+    let (Some(mut pipe), Some(bytes)) = (child.stdin.take(), payload.map(<[u8]>::to_vec)) else {
+        return;
+    };
+    std::thread::spawn(move || {
+        let _ = pipe.write_all(&bytes);
+    });
+}
+
+/// How the command's leader ended. `Held` keeps it a zombie, so its pid and group id stay taken until `reap`;
+/// `ReapedElsewhere` means another waiter freed them, so the group is never signalled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Exit {
+    Held,
+    ReapedElsewhere,
 }
 
 fn wait_for_exit(
-    child: &mut Child,
-    drains: &[Option<&Drain>],
+    child: &Child,
+    capture: &Capture,
     deadline: Deadline,
-) -> Result<ExitStatus, AdapterError> {
+) -> Result<Exit, AdapterError> {
     let mut pause = FIRST_PAUSE;
     loop {
-        if drains
-            .iter()
-            .flatten()
-            .any(|drain| drain.exceeded.load(Ordering::SeqCst))
-        {
+        if capture.exceeded() {
             return Err(AdapterError::internal(
                 "The command output went over its cap",
             ));
         }
-        match child.try_wait() {
-            Ok(Some(status)) => return Ok(status),
-            Ok(None) => {}
+        match leader_exited(child.id()) {
+            Ok(true) => return Ok(Exit::Held),
+            Ok(false) => {}
             Err(error) if error.raw_os_error() == Some(libc::ECHILD) => {
-                return Ok(ExitStatus::from_raw(libc::SIGTERM));
+                return Ok(Exit::ReapedElsewhere);
             }
             Err(error) => {
                 return Err(AdapterError::internal(format!(
@@ -162,121 +232,46 @@ fn wait_for_exit(
     }
 }
 
-fn finish(
-    status: ExitStatus,
-    stdout: Option<Drain>,
-    stderr: Option<Drain>,
-    grace: Duration,
-) -> Result<BoundedOutput, AdapterError> {
-    if grace.is_zero() {
-        return Err(AdapterError::timeout("The command did not finish in time"));
+/// Whether the child exited, seen with `WNOWAIT`: the child stays a zombie, so its group id cannot name another
+/// group while this process signals it.
+fn leader_exited(pid: u32) -> std::io::Result<bool> {
+    let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+    let flags = libc::WEXITED | libc::WNOHANG | libc::WNOWAIT;
+    if unsafe { libc::waitid(libc::P_PID, pid, &mut info, flags) } != 0 {
+        let error = std::io::Error::last_os_error();
+        return match error.raw_os_error() {
+            Some(libc::EINTR) => Ok(false),
+            _ => Err(error),
+        };
     }
-    for drain in [&stdout, &stderr].into_iter().flatten() {
-        let _ = drain.finished.recv_timeout(grace);
-    }
-    if exceeded(stdout.as_ref()) || exceeded(stderr.as_ref()) {
-        return Err(output_limit_error(stdout.as_ref(), stderr.as_ref()));
-    }
-    Ok(BoundedOutput {
-        status: status
-            .code()
-            .or_else(|| status.signal().map(|signal| 128 + signal)),
-        stdout: snapshot(stdout.as_ref(), |state| state.bytes.clone()),
-        stderr_tail: snapshot(stderr.as_ref(), |state| state.tail.clone()),
-    })
+    Ok(unsafe { info.si_pid() } != 0)
 }
 
-fn exceeded(drain: Option<&Drain>) -> bool {
-    drain.is_some_and(|drain| drain.exceeded.load(Ordering::SeqCst))
-}
-
-fn snapshot(drain: Option<&Drain>, read: impl Fn(&StreamState) -> Vec<u8>) -> Vec<u8> {
-    drain
-        .and_then(|drain| drain.state.lock().ok().map(|state| read(&state)))
-        .unwrap_or_default()
-}
-
-fn output_limit_error(stdout: Option<&Drain>, stderr: Option<&Drain>) -> AdapterError {
-    let tail =
-        |drain| String::from_utf8_lossy(&snapshot(drain, |state| state.tail.clone())).into_owned();
-    AdapterError::new(
-        ErrorCode::AppUnresponsive,
-        "The command output went over its cap",
-    )
-    .with_details(serde_json::json!({
-        "kind": OUTPUT_LIMIT_KIND,
-        "limit_bytes": STREAM_CAP_BYTES,
-        "stderr_tail": tail(stderr),
-        "stdout_tail": tail(stdout),
-    }))
-}
-
-#[derive(Clone, Copy)]
-enum StreamKind {
-    Whole,
-    Tail,
-}
-
-fn start_drain<R: Read + Send + 'static>(mut pipe: R, kind: StreamKind) -> Drain {
-    let state = Arc::new(Mutex::new(StreamState::default()));
-    let exceeded = Arc::new(AtomicBool::new(false));
-    let (done, finished) = mpsc::channel();
-    let shared = Arc::clone(&state);
-    let flag = Arc::clone(&exceeded);
-    std::thread::spawn(move || {
-        let mut chunk = [0_u8; 8192];
-        let mut total = 0_usize;
-        while let Ok(read) = pipe.read(&mut chunk) {
-            if read == 0 {
-                break;
-            }
-            total += read;
-            if let Ok(mut held) = shared.lock() {
-                if matches!(kind, StreamKind::Whole) && total <= STREAM_CAP_BYTES {
-                    held.bytes.extend_from_slice(&chunk[..read]);
-                }
-                append_tail(&mut held.tail, &chunk[..read]);
-                if total > STREAM_CAP_BYTES {
-                    flag.store(true, Ordering::SeqCst);
-                }
-            }
-        }
-        let _ = done.send(());
-    });
-    Drain {
-        state,
-        finished,
-        exceeded,
-    }
-}
-
-fn append_tail(tail: &mut Vec<u8>, chunk: &[u8]) {
-    tail.extend_from_slice(chunk);
-    let overflow = tail.len().saturating_sub(STDERR_TAIL_BYTES);
-    tail.drain(..overflow);
-}
-
-fn stop_group(child: &mut Child, group: i32, deadline: Deadline) -> Vec<String> {
-    let mut failures = Vec::new();
-    signal_group(group, libc::SIGTERM, &mut failures);
+fn stop_group(group: i32, deadline: Deadline, failures: &mut Vec<String>) {
+    signal_group(group, libc::SIGTERM, failures);
     let grace = deadline.capped(TERM_GRACE);
-    while !grace.is_expired() && group_exists(group) {
-        let _ = child.try_wait();
+    while !grace.is_expired() && group_has_running_member(group) {
         std::thread::sleep(grace.remaining().min(Duration::from_millis(5)));
     }
-    signal_group(group, libc::SIGKILL, &mut failures);
+    signal_group(group, libc::SIGKILL, failures);
+}
+
+/// Frees the leader's pid, and with it the group id, once nothing will signal the group again.
+fn reap(child: &mut Child, deadline: Deadline, failures: &mut Vec<String>) -> ExitStatus {
     let mut pause = FIRST_PAUSE;
     loop {
         match child.try_wait() {
-            Ok(Some(_)) => return failures,
-            Err(error) if error.raw_os_error() == Some(libc::ECHILD) => return failures,
+            Ok(Some(status)) => return status,
+            Err(error) if error.raw_os_error() == Some(libc::ECHILD) => {
+                return ExitStatus::from_raw(libc::SIGTERM);
+            }
             Ok(None) if !deadline.is_expired() => {
                 std::thread::sleep(deadline.remaining().min(pause));
                 pause = (pause * 2).min(LONGEST_PAUSE);
             }
             Ok(None) | Err(_) => {
                 failures.push("the command could not be reaped before the deadline".to_owned());
-                return failures;
+                return ExitStatus::from_raw(libc::SIGKILL);
             }
         }
     }
@@ -291,10 +286,10 @@ fn signal_group(group: i32, signal: i32, failures: &mut Vec<String>) {
     }
 }
 
-fn group_exists(group: i32) -> bool {
-    unsafe { libc::kill(-group, 0) == 0 }
-}
-
 #[cfg(test)]
 #[path = "bounded_command_tests.rs"]
 pub(super) mod tests;
+
+#[cfg(test)]
+#[path = "bounded_command_leader_tests.rs"]
+mod leader_tests;

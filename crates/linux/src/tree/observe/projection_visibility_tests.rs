@@ -117,7 +117,7 @@ fn snapshot_and_live_visibility_agree_on_the_same_walk_facts() {
         let snapshot = super::tests::tree_of(walk, &WalkLimits::default());
         let snapshot = &snapshot.children[0].presentation.states;
         let mut evidence = project_node(&button, false, &WalkLimits::default(), "");
-        evidence.states = resolve_vocabulary(&button.node, &button.label, false).states;
+        evidence.states = resolve_vocabulary(&button.node, &button.label, false, false).states;
         let placed = Placement {
             node: Some(bounds),
             frame: Some(frame_rect),

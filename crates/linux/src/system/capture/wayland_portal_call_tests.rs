@@ -173,6 +173,21 @@ fn another_handle_whose_close_never_replies_reports_cancellation_unconfirmed() {
 }
 
 #[test]
+fn another_handle_whose_close_is_refused_reports_cancellation_unconfirmed() {
+    let mut script = Script::silent(Close::NoRequest);
+    script.handle = Handle::Other;
+    run_script(
+        "another_handle_whose_close_is_refused_reports_cancellation_unconfirmed",
+        script,
+        |outcome| {
+            let error = outcome.expect_err("mismatch");
+            assert_eq!(error.code, ErrorCode::ActionFailed);
+            assert_eq!(cancellation_of(&error), Some("unconfirmed"));
+        },
+    );
+}
+
+#[test]
 fn an_unanswered_request_times_out_and_a_close_that_replies_confirms_it() {
     run_script(
         "an_unanswered_request_times_out_and_a_close_that_replies_confirms_it",

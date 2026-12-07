@@ -1,12 +1,10 @@
+use crate::tree::test_support::helpers::p2p_pair;
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
-use std::os::unix::net::UnixStream;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use agent_desktop_core::{AdapterError, ErrorCode, Point, ProcessId, WindowInfo, WindowState};
-use futures_lite::future;
-use zbus::connection::Builder;
 use zbus::zvariant::OwnedObjectPath;
 use zbus::{Connection, fdo};
 
@@ -151,29 +149,11 @@ impl Owners {
     }
 }
 
-fn joined(far: UnixStream) -> zbus::connection::Builder<'static> {
-    Builder::async_io_unix_stream(far)
-        .server(zbus::Guid::generate())
-        .expect("a server")
-        .p2p()
-}
-
-fn pair(
-    serve: impl FnOnce(zbus::connection::Builder<'static>) -> zbus::connection::Builder<'static>,
-) -> (Connection, Connection) {
-    let (near, far) = UnixStream::pair().expect("a socket pair");
-    let (client, server) = zbus::block_on(future::zip(
-        Builder::async_io_unix_stream(near).p2p().build(),
-        serve(joined(far)).build(),
-    ));
-    (client.expect("a client"), server.expect("a server"))
-}
-
 type Name = Arc<Mutex<String>>;
 
 pub(crate) fn daemon_pair(owner: &Name, shell: &Name) -> (Connection, Connection) {
     let owners = Owners(Arc::clone(owner), Arc::clone(shell));
-    pair(|builder| {
+    p2p_pair(|builder| {
         builder
             .serve_at("/org/freedesktop/DBus", owners)
             .expect("the bus object")
@@ -211,7 +191,7 @@ impl Rig {
             unreadable_after_click: false,
         }));
         let serving = Arc::clone(&shared);
-        let (tree, tree_server) = pair(move |mut builder| {
+        let (tree, tree_server) = p2p_pair(move |mut builder| {
             for path in &paths {
                 builder = builder
                     .serve_at(

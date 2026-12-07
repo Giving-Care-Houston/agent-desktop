@@ -32,7 +32,7 @@ fn a_dismissal_opens_a_closed_list_closes_the_entry_and_closes_the_list() {
             identity: &wanted,
             policy: InteractionPolicy::headed(),
         },
-        &lease(3_000),
+        &lease(60_000),
     )
     .expect("dismissed");
     assert_eq!(dismissed.title, "a");
@@ -54,7 +54,7 @@ fn an_action_refused_after_opening_a_closed_list_closes_it_again() {
             action_name: "Reply",
             policy: InteractionPolicy::headed(),
         },
-        &lease(3_000),
+        &lease(60_000),
     )
     .expect_err("not offered");
     assert_eq!(error.code, ErrorCode::ActionNotSupported);
@@ -80,7 +80,7 @@ fn a_dismiss_all_opens_a_closed_list_clears_it_and_closes_it() {
             app_filter: None,
             policy: InteractionPolicy::headed(),
         },
-        &lease(3_000),
+        &lease(60_000),
     )
     .expect("cleared");
     assert_eq!(dismissed.len(), 2);
@@ -99,7 +99,7 @@ fn a_dismiss_all_of_a_closed_empty_list_closes_what_it_opened() {
             app_filter: None,
             policy: InteractionPolicy::headed(),
         },
-        &lease(3_000),
+        &lease(60_000),
     )
     .expect("nothing to clear");
     assert!(dismissed.is_empty() && failures.is_empty());

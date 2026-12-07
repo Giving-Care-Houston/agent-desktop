@@ -8,6 +8,7 @@ use super::session_route::{Intent, Route, capture_route_with, input_route_with};
 use super::session_services::Facts;
 
 const HEADED_ONLY: &str = "headed_only";
+const AVAILABLE: &str = "available";
 const UNAVAILABLE: &str = "unavailable";
 
 fn x11_native(caps: &SessionCapabilities) -> bool {
@@ -54,7 +55,7 @@ fn route_status(
 
 fn window_control_status(caps: &SessionCapabilities, x11_answers: bool) -> &'static str {
     match caps.x11_control() {
-        Some(_) if x11_answers => HEADED_ONLY,
+        Some(_) if x11_answers => AVAILABLE,
         _ => UNAVAILABLE,
     }
 }
@@ -67,6 +68,7 @@ pub(crate) fn surface(caps: &SessionCapabilities, facts: &Facts, x11_answers: bo
         "display": display_name(caps, x11_answers),
         "routes": {
             "pointer": of(Intent::Pointer),
+            "shell_pointer": of(Intent::ShellPointer),
             "keyboard": of(Intent::Keyboard),
             "window_control": window_control_status(caps, x11_answers),
             "capture": of(Intent::Capture),

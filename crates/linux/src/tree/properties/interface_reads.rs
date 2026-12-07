@@ -283,6 +283,13 @@ pub(crate) async fn supports(
     Ok(interfaces.iter().any(|name| name == interface))
 }
 
+impl Field<Vec<String>> {
+    pub(crate) fn lists(&self, name: &str) -> bool {
+        self.present()
+            .is_some_and(|names| names.iter().any(|entry| entry == name))
+    }
+}
+
 #[cfg(test)]
 #[path = "interface_reads_tests.rs"]
 mod interface_reads_tests;

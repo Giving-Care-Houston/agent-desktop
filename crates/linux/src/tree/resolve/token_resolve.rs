@@ -27,7 +27,7 @@ pub(crate) fn resolve_token<S: Source>(
         return Err(element_token_stale(entry, "bus", None));
     }
     let frame = source.verify_window(entry)?;
-    if frame.bus_name() != token.bus || frame.path() != token.frame() || frame.pid() != token.pid {
+    if !token.is_window(&frame) {
         return Err(element_token_stale(entry, "window", None));
     }
     if !source.is_shell_frame(&frame) {
@@ -69,11 +69,9 @@ fn link_gone<S: Source>(
     let is_target = depth + 1 == token.paths.len();
     let corroborated = shows_gone(source, entry, next, is_target)
         && source.bus_guid().is_ok_and(|guid| guid == token.guid)
-        && source.verify_window(entry).is_ok_and(|frame| {
-            frame.bus_name() == token.bus
-                && frame.path() == token.frame()
-                && frame.pid() == token.pid
-        });
+        && source
+            .verify_window(entry)
+            .is_ok_and(|frame| token.is_window(&frame));
     let reason = if corroborated { "dead" } else { "chain" };
     element_token_stale(entry, reason, Some(depth))
 }
@@ -112,13 +110,13 @@ fn child_at<S: Source>(
     let level = source
         .level(parent, None)
         .map_err(|error| Some(settle_read_error(source, entry, parent, error)))?;
-    if level.children_unread || (level.children.is_empty() && level.empty_means_unread) {
+    if level.is_unread() {
         return Err(Some(identity_unknown_error(entry)));
     }
     level
         .children
         .into_iter()
-        .find(|child| child.bus_name() == next.bus_name() && child.path() == next.path())
+        .find(|child| child.same_object(next))
         .ok_or(None)
 }
 

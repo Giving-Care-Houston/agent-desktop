@@ -17,7 +17,7 @@ pub(crate) struct OffscreenInput {
     pub(crate) minimized: Option<bool>,
 }
 
-fn usable(rect: Option<Extents>) -> Option<Extents> {
+pub(crate) fn usable(rect: Option<Extents>) -> Option<Extents> {
     rect.filter(|rect| aimable(*rect))
 }
 

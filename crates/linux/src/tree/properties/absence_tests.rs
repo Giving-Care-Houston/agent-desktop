@@ -187,3 +187,48 @@ fn the_bus_read_judges_the_name_and_state_set_the_node_answers() {
     assert!(!read_over_the_bus("stale-beta", Some(NO_STATE)));
     assert!(!read_over_the_bus("", None));
 }
+
+struct Parented(bool);
+
+#[zbus::interface(name = "org.a11y.atspi.Accessible")]
+impl Parented {
+    #[zbus(property)]
+    fn parent(&self) -> zbus::zvariant::OwnedValue {
+        if self.0 {
+            let path = zbus::zvariant::ObjectPath::try_from("/org/a11y/atspi/accessible/7")
+                .expect("a path");
+            zbus::zvariant::StructureBuilder::new()
+                .add_field(":1.42")
+                .add_field(path)
+                .build()
+                .expect("a structure")
+                .try_into()
+                .expect("an owned value")
+        } else {
+            zbus::zvariant::OwnedValue::from(7u32)
+        }
+    }
+}
+
+#[test]
+fn the_parent_address_is_the_bus_and_path_pair_and_nothing_else() {
+    for (well_formed, expected) in [
+        (
+            true,
+            Some((
+                ":1.42".to_owned(),
+                "/org/a11y/atspi/accessible/7".to_owned(),
+            )),
+        ),
+        (false, None),
+    ] {
+        let (client, _server) = crate::tree::test_support::helpers::p2p_pair(|builder| {
+            builder
+                .serve_at("/node", Parented(well_formed))
+                .expect("served")
+        });
+        let element = crate::tree::AtspiElement::new(":1.1", "/node", 1);
+        let address = zbus::block_on(super::parent_address(&client, &element));
+        assert_eq!(address, expected, "well formed: {well_formed}");
+    }
+}

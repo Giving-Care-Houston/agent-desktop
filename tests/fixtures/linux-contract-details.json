@@ -81,6 +81,32 @@
     "message": "delivery stopped",
     "suggestion": "Release the keys"
   },
+  "focus_outcome": {
+    "code": "ACTION_FAILED",
+    "details": {
+      "check": "target_focus",
+      "focus_outcome": "uncertain",
+      "physical_delivery_started": false
+    },
+    "disposition": {
+      "delivery": "delivered_unverified",
+      "retry": "unsafe"
+    },
+    "message": "Keyboard focus on the target could not be proven; keyboard delivery was refused"
+  },
+  "held_input_unrecorded": {
+    "code": "ACTION_FAILED",
+    "details": {
+      "cause": "held_input_unrecorded",
+      "physical_delivery_started": false
+    },
+    "disposition": {
+      "delivery": "not_delivered",
+      "retry": "safe"
+    },
+    "message": "Input cannot be sent because held input cannot be recorded: the session has no private runtime directory: XDG_RUNTIME_DIR must name a directory, not a symlink, that this user owns with mode 0700",
+    "suggestion": "Run the command in a session whose XDG_RUNTIME_DIR is private to this user (owned by it, mode 0700) and that has a local display, then retry"
+  },
   "monitor_transform": {
     "code": "PLATFORM_NOT_SUPPORTED",
     "details": {

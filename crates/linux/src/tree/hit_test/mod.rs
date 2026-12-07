@@ -10,7 +10,7 @@ use super::hit_test::hit_occlusion::{Occlusion, occlusion};
 use super::hit_test::hit_verdict::{
     Landing, Standing, Verdict, decide, needs_landing, require_self_hit,
 };
-use super::placement::calibrate::{calibrate, calibrate_by_screen, to_pointer_frame, window_point};
+use super::placement::calibrate::{calibrate, calibrate_by_screen, window_point};
 use super::placement::extents::{admits, aimable, pixel};
 use super::placement::transform::{Quarter, SurfaceEpoch};
 use super::properties::toolkit_trust::{
@@ -22,6 +22,7 @@ use crate::system::display::session_capabilities::SessionCapabilities;
 use crate::system::x11::stacking::types::StackingSnapshot;
 use crate::system::x11::{FrameFacts, X11Client};
 use crate::tree::properties::toolkit_id::ToolkitId;
+use crate::tree::resolve::resolve_errors::stopped_aware_timeout;
 
 pub(super) mod hit_cover;
 pub(crate) mod hit_descent;
@@ -94,7 +95,7 @@ fn intercepted_by_lander(
         name: lander.name,
         bounds: lander
             .window_extents
-            .and_then(|extents| to_pointer_frame(origin, scale.scale_rect(extents)?))
+            .and_then(|extents| scale.scale_rect(extents)?.offset(origin))
             .map(Into::into),
     }
 }
@@ -233,16 +234,6 @@ pub(crate) fn hit_test(
     deadline: Deadline,
 ) -> Result<HitTestResult, AdapterError> {
     let target = atspi_element(handle)?;
-    pointer_hit_test(bus, caps, target, point, deadline)
-}
-
-pub(crate) fn pointer_hit_test(
-    bus: &SharedBus,
-    caps: &Arc<SessionCapabilities>,
-    target: &AtspiElement,
-    point: Point,
-    deadline: Deadline,
-) -> Result<HitTestResult, AdapterError> {
     pointer_hit_test_in(bus, caps, target, point, None, deadline)
 }
 
@@ -266,7 +257,7 @@ pub(crate) fn pointer_hit_test_in(
     let connection = bus.get(deadline)?.inner().clone();
     let mut world = live_world::LiveWorld::new(&connection, bus, caps.clone(), aimed, deadline);
     hit_test_via(&mut world, target, frame, pixel, deadline)
-        .map_err(|error| live_world::stopped_aware_for(error, frame))
+        .map_err(|error| stopped_aware_timeout(error, frame.pid()))
 }
 
 #[cfg(test)]

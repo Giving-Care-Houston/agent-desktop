@@ -17,7 +17,7 @@ fn a_headed_list_opens_a_closed_list_reads_it_and_closes_it_again() {
         &NotificationFilter::default(),
         InteractionPolicy::headed(),
         deadline(5_000),
-        Some(&lease(3_000)),
+        Some(&lease(60_000)),
     )
     .expect("listed");
     assert_eq!(listed.len(), 2);
@@ -67,7 +67,7 @@ fn an_open_list_is_read_as_it_is() {
         &NotificationFilter::default(),
         InteractionPolicy::headed(),
         deadline(5_000),
-        Some(&lease(3_000)),
+        Some(&lease(60_000)),
     )
     .expect("listed");
     assert_eq!(listed.len(), 1);

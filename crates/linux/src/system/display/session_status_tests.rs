@@ -1,8 +1,9 @@
 use std::path::PathBuf;
 
 use super::*;
+use crate::input::deliver::{Decision, Gesture, Request, Scope, decide};
 use crate::system::display::display_error::DisplayCause;
-use crate::system::display::session_route::{Refusal, capture_route_with, input_route_with};
+use crate::system::display::session_route::{capture_route_with, input_route_with};
 use crate::system::display::session_services::ServiceFact;
 
 const FACTS: [ServiceFact; 3] = [
@@ -17,7 +18,7 @@ fn records() -> Vec<(SessionCapabilities, &'static str, &'static str)> {
         (
             SessionCapabilities::for_test(DesktopTransport::X11Native(":1".into()), None),
             "x11",
-            "headed_only",
+            "available",
         ),
         (
             SessionCapabilities::for_test(wayland(), None),
@@ -27,7 +28,7 @@ fn records() -> Vec<(SessionCapabilities, &'static str, &'static str)> {
         (
             SessionCapabilities::for_test(wayland(), Some(":2")),
             "wayland",
-            "headed_only",
+            "available",
         ),
         (
             SessionCapabilities::for_test(
@@ -75,22 +76,36 @@ fn status_agrees_with_the_delivery_decision_for_every_record_and_fact() {
                 "{:?}",
                 caps.desktop()
             );
-            for (route, intent) in [
-                ("pointer", Intent::Pointer),
-                ("keyboard", Intent::Keyboard),
-                ("clipboard", Intent::Clipboard),
+            for (route, gesture) in [
+                ("pointer", Gesture::Pointer("pointer")),
+                ("shell_pointer", Gesture::ShellClick),
+                ("keyboard", Gesture::Keys),
             ] {
-                let delivered = match input_route_with(&caps, &facts, intent) {
-                    Ok(Route::Unavailable(Refusal::WaylandSession)) | Err(_) => false,
-                    Ok(_) => true,
+                let request = Request {
+                    gesture,
+                    scope: Scope::Seat,
                 };
+                let delivered = matches!(
+                    decide(&caps, &facts, &request),
+                    Decision::X11 { .. } | Decision::MutterRemoteDesktop
+                );
                 assert_eq!(
                     value["routes"][route],
                     status(delivered),
-                    "{:?} {intent:?} {facts:?}",
+                    "{:?} {route} {facts:?}",
                     caps.desktop()
                 );
             }
+            let clipboard = matches!(
+                input_route_with(&caps, &facts, Intent::Clipboard),
+                Ok(route) if !matches!(route, Route::Unavailable(_))
+            );
+            assert_eq!(
+                value["routes"]["clipboard"],
+                status(clipboard),
+                "{:?} clipboard {facts:?}",
+                caps.desktop()
+            );
             let delivered = capture_route_with(&caps, &facts).is_ok();
             assert_eq!(
                 value["routes"]["capture"],

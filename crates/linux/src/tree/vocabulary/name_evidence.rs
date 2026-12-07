@@ -1,6 +1,6 @@
 use super::identity::{GTK_SWITCH_ROLE_NAME, is_gtk_switch};
 use super::label_read::LabelOutcome;
-use super::role_numbers::{APPLICATION, ENTRY, PASSWORD_TEXT, TEXT};
+use super::role_numbers::{APPLICATION, is_text_input};
 use crate::tree::properties::field::{AttributeRead, first_xml_role, has_key, non_blank};
 use crate::tree::{Field, NodeProperties};
 use agent_desktop_core::{
@@ -152,10 +152,6 @@ impl PlaceholderRead {
             Self::Absent | Self::Uncertain => None,
         }
     }
-}
-
-fn is_text_input(role: u32) -> bool {
-    matches!(role, PASSWORD_TEXT | TEXT | ENTRY)
 }
 
 fn carries_a_toolkit_marker(attributes: &AttributeRead) -> bool {

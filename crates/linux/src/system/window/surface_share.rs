@@ -93,6 +93,13 @@ pub(crate) fn aimed_epoch() -> Option<SurfaceEpoch> {
     AIMED.with(|aimed| *aimed.borrow())
 }
 
+/// Sets the epoch the command's point was certified through, so every later
+/// check of the same command compares against it however the scope's reads
+/// were dropped in between. `None` certifies nothing and clears the pin.
+pub(crate) fn pin_aimed(epoch: Option<SurfaceEpoch>) {
+    AIMED.with(|aimed| *aimed.borrow_mut() = epoch);
+}
+
 fn through(
     wanted: FrameKey,
     fresh: impl FnOnce() -> Result<Read, AdapterError>,

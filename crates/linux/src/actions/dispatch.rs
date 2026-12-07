@@ -12,16 +12,23 @@ use super::focus::focus;
 use super::scroll::scroll_wrap::scroll_to;
 use super::select::select;
 use super::select::select_route::{LivePointer, Pointer};
-use super::toggle_pointer::toggle_by_pointer;
-use super::toggle_state::{set_expanded, toggle};
+use super::toggle_pointer::{headless_refusal, toggle_by_pointer};
+use super::toggle_state::{set_expanded, toggle_reporting};
 use super::write::value_write::{clear, set_value, type_text};
 use crate::input::deliver::ensure_budget;
 use crate::input::physical::target_pointer::ClickSpec;
-use crate::input::physical::target_world::{LiveWorld, PhysicalWorld};
+use crate::input::physical::target_world::LiveWorld;
 use crate::input::physical::{target_keyboard, target_pointer};
 use crate::system::SharedBus;
 use crate::system::display::session_capabilities::SessionCapabilities;
+use crate::system::process::consent_surface::{
+    refuse_consent_surface, refuse_focused_consent_surface,
+};
 use crate::tree::{AtspiElement, atspi_element};
+
+#[path = "dispatch_leg.rs"]
+mod leg;
+use leg::{Leg, leg_of, missing_element, unsupported_action};
 
 fn handled_by_core(action: &Action) -> AdapterError {
     AdapterError::new(
@@ -48,7 +55,7 @@ fn reaches_physical_without_verb(action: &Action) -> bool {
     )
 }
 
-fn has_no_verb(error: &AdapterError) -> bool {
+pub(super) fn has_no_verb(error: &AdapterError) -> bool {
     error.code == ErrorCode::ActionNotSupported
         && error
             .details
@@ -183,6 +190,7 @@ fn run_action(
         return deliver(bus, &request.action, None, &request, lease);
     };
     verify_process(bus, element, request.expected_process(), deadline)?;
+    refuse_consent_surface(element.pid(), deadline)?;
     let target = Target {
         bus,
         caps,
@@ -263,7 +271,7 @@ fn toggled(
     bus: &SharedBus,
     lease: &InteractionLease,
 ) -> Result<ActionResult, AdapterError> {
-    match toggle(target, desired) {
+    match toggle_reporting(target, desired, false) {
         Err(error) if request.policy.is_headed() && has_no_verb(&error) => {
             let pointer = LivePointer {
                 bus,
@@ -272,6 +280,7 @@ fn toggled(
             };
             toggle_by_pointer(target, desired, &pointer)
         }
+        Err(error) if !request.policy.is_headed() => Err(headless_refusal(error, target.caps)),
         other => other,
     }
 }
@@ -283,6 +292,9 @@ pub(crate) fn deliver(
     request: &ActionRequest,
     lease: &InteractionLease,
 ) -> Result<ActionResult, AdapterError> {
+    if let (Action::PressKey(_), None) = (action, element) {
+        refuse_focused_consent_surface(&SessionCapabilities::current(), lease.deadline())?;
+    }
     deliver_in(
         &LiveWorld::new(bus, lease),
         action,
@@ -293,7 +305,7 @@ pub(crate) fn deliver(
 }
 
 pub(crate) fn deliver_in(
-    world: &impl PhysicalWorld,
+    world: &LiveWorld<'_>,
     action: &Action,
     element: Option<&AtspiElement>,
     request: &ActionRequest,
@@ -301,85 +313,36 @@ pub(crate) fn deliver_in(
 ) -> Result<ActionResult, AdapterError> {
     ensure_budget(deadline)?;
     let verified = request.verified_point().cloned();
-    let steps = match (action, element) {
-        (Action::PressKey(combo), None) => {
+    let steps = match (leg_of(action, element.is_some())?, element) {
+        (Leg::GlobalPress, _) => {
+            let Action::PressKey(combo) = action else {
+                return Err(unsupported_action(action.name()));
+            };
             target_keyboard::press_key_global_steps(world, combo, deadline)?
         }
-        (Action::KeyDown(_) | Action::KeyUp(_) | Action::Hover | Action::Drag(_), _) => {
-            return Err(adapter_level_rejection(action.name()));
-        }
-        (_, None) => return Err(missing_element(action.name())),
-        (Action::TypeText(_) | Action::PressKey(_), Some(target)) => {
+        (Leg::Keys, Some(target)) => {
             target_keyboard::target_steps(world, target, action, request.policy, deadline)?
         }
-        (Action::Click, Some(target)) => target_pointer::click_steps(
+        (Leg::Click(button, count), Some(target)) => {
+            let spec = ClickSpec {
+                button,
+                count,
+                verified,
+            };
+            target_pointer::click_steps(world, target, spec, request.policy, deadline)?
+        }
+        (Leg::Scroll(direction, amount), Some(target)) => target_pointer::scroll_steps(
             world,
             target,
-            ClickSpec::left(1, verified),
+            target_pointer::wheel_deltas(&direction, amount),
             request.policy,
             deadline,
         )?,
-        (Action::DoubleClick, Some(target)) => target_pointer::click_steps(
-            world,
-            target,
-            ClickSpec::left(2, verified),
-            request.policy,
-            deadline,
-        )?,
-        (Action::TripleClick, Some(target)) => target_pointer::click_steps(
-            world,
-            target,
-            ClickSpec::left(3, verified),
-            request.policy,
-            deadline,
-        )?,
-        (Action::RightClick, Some(target)) => target_pointer::click_steps(
-            world,
-            target,
-            ClickSpec::right(verified),
-            request.policy,
-            deadline,
-        )?,
-        (Action::Scroll(direction, amount), Some(target)) => target_pointer::scroll_steps(
-            world,
-            target,
-            target_pointer::wheel_deltas(direction, *amount),
-            request.policy,
-            deadline,
-        )?,
-        (other, Some(_)) => return Err(unsupported_action(other.name())),
+        (_, None) => return Err(missing_element(action.name())),
     };
-    Ok(ActionResult::from_execution(action, steps))
-}
-
-fn adapter_level_rejection(label: &str) -> AdapterError {
-    AdapterError::new(
-        ErrorCode::ActionNotSupported,
-        format!("{label} requires adapter-level handling, not element action"),
-    )
-    .with_suggestion(
-        "Use the top-level command (e.g. 'hover', 'drag', 'press') instead of targeting an element.",
-    )
-    .with_details(json!({ "physical_delivery_started": false }))
-    .with_disposition(DeliverySemantics::not_delivered())
-}
-
-fn unsupported_action(label: &str) -> AdapterError {
-    AdapterError::new(
-        ErrorCode::ActionNotSupported,
-        format!("{label} has no physical delivery on Linux"),
-    )
-    .with_details(json!({ "physical_delivery_started": false }))
-    .with_disposition(DeliverySemantics::not_delivered())
-}
-
-fn missing_element(label: &str) -> AdapterError {
-    AdapterError::new(
-        ErrorCode::InvalidArgs,
-        format!("{label} needs a target element for physical delivery"),
-    )
-    .with_details(json!({ "physical_delivery_started": false }))
-    .with_disposition(DeliverySemantics::not_delivered())
+    Ok(crate::input::held_sweep::with_release_details(
+        ActionResult::from_execution(action, steps),
+    ))
 }
 
 #[cfg(test)]

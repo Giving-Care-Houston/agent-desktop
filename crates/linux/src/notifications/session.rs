@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use super::signal::{Listening, session_connection};
 use crate::input::physical::target_pointer::click_shell;
 use crate::system::SharedBus;
-use crate::system::shell::container::{Landmark, locate_anchor};
+use crate::system::shell::container::{Landmark, is_container_unproven, locate_anchor};
 use crate::system::shell::identity::find_root;
 use crate::system::shell::kinds::Anchor;
 use crate::system::shell::kinds::ShellKind;
@@ -94,7 +94,7 @@ pub(crate) fn first_read<'a, T>(
         Ok(value) => return Ok((value, None)),
         Err(error) => error,
     };
-    if !names_no_list(&error) || !(shell.showing)(deadline).is_ok_and(|shows| !shows) {
+    if !is_container_unproven(&error) || !(shell.showing)(deadline).is_ok_and(|shows| !shows) {
         return Err(error);
     }
     let Some(lease) = lease.filter(|_| policy.is_headed()) else {
@@ -116,16 +116,6 @@ pub(crate) fn finish_opened<T>(
         Some(session) => session.finish(result),
         None => result,
     }
-}
-
-/// A read whose walk found no message list, which is how a closed list reads:
-/// the walk enters only nodes that show.
-fn names_no_list(error: &AdapterError) -> bool {
-    error.code == ErrorCode::ActionNotSupported
-        && error
-            .details
-            .as_ref()
-            .is_some_and(|details| details["kind"] == "shell_container_unproven")
 }
 
 fn list_closed() -> AdapterError {

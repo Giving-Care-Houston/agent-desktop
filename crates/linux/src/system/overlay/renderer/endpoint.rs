@@ -50,10 +50,11 @@ fn fnv64(parts: &[&[u8]]) -> u64 {
         })
 }
 
-/// Whether `dir` is a directory this user owns that no other user can enter,
-/// which is what a runtime directory the renderer trusts has to be.
-fn private_directory(dir: &Path, uid: u32) -> bool {
-    fs::metadata(dir).is_ok_and(|metadata| {
+/// Whether `dir` is a directory, not a symlink to one, that `uid` owns and no
+/// other user can enter, which is what a runtime directory this tool trusts
+/// has to be.
+pub(crate) fn private_directory(dir: &Path, uid: u32) -> bool {
+    fs::symlink_metadata(dir).is_ok_and(|metadata| {
         metadata.is_dir() && metadata.uid() == uid && metadata.mode() & 0o077 == 0
     })
 }

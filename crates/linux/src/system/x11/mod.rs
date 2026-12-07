@@ -6,7 +6,7 @@ mod monitor;
 pub(crate) mod popup_owner;
 pub(crate) mod popups;
 pub(crate) mod protocol;
-mod reader;
+pub(in crate::system) mod reader;
 pub(crate) mod stacking;
 
 pub(crate) use bounded::{PendingRead, connect, start};

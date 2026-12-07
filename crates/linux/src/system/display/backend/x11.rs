@@ -1,7 +1,7 @@
 use agent_desktop_core::{AdapterError, Deadline, DisplayInfo};
 
 use super::mutter::logical_monitors_within;
-use crate::system::display::{decide_x11, fault_error};
+use crate::system::display::{decide_x11, finished};
 use crate::system::x11::MonitorReader;
 
 /// The X server of an X11 session: RandR monitors, with Mutter's scales where
@@ -12,10 +12,6 @@ pub(super) fn displays(
 ) -> Result<Option<Vec<DisplayInfo>>, AdapterError> {
     let pending = MonitorReader::of(display).start_read();
     let mutter = logical_monitors_within(deadline);
-    let monitors = match pending.finish(deadline) {
-        Some(Ok(list)) => Ok(list),
-        Some(Err(fault)) => Err(fault_error(display, Some(fault))),
-        None => Err(fault_error(display, None)),
-    };
+    let monitors = finished(display, pending.finish(deadline));
     decide_x11(monitors, mutter).map(Some)
 }

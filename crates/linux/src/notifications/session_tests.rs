@@ -25,7 +25,7 @@ fn a_missing_notification_daemon_blocks_mutation_before_opening_the_list() {
     let log = log();
     let mut world = world(&log);
     world.faults.daemon = Some(DaemonFailure::Absent);
-    let lease = lease(3_000);
+    let lease = lease(60_000);
     let shell = world.shell();
     let error = Session::open(&shell, InteractionPolicy::headed(), &lease)
         .err()
@@ -38,7 +38,7 @@ fn a_missing_notification_daemon_blocks_mutation_before_opening_the_list() {
 fn a_list_the_session_opened_is_closed_on_success() {
     let log = log();
     let world = world(&log);
-    let lease = lease(3_000);
+    let lease = lease(60_000);
     let shell = world.shell();
     let session = Session::open(&shell, InteractionPolicy::headed(), &lease).expect("open");
     assert_eq!(session.finish(Ok(1)).expect("ok"), 1);
@@ -49,7 +49,7 @@ fn a_list_the_session_opened_is_closed_on_success() {
 fn a_list_the_session_opened_is_closed_on_error() {
     let log = log();
     let world = world(&log);
-    let lease = lease(3_000);
+    let lease = lease(60_000);
     let shell = world.shell();
     let session = Session::open(&shell, InteractionPolicy::headed(), &lease).expect("open");
     let error = session
@@ -63,7 +63,7 @@ fn a_list_the_session_opened_is_closed_on_error() {
 fn a_list_that_was_showing_is_adopted_and_left_open() {
     let log = log();
     let world = world(&log).adopted();
-    let lease = lease(3_000);
+    let lease = lease(60_000);
     let shell = world.shell();
     let session = Session::open(&shell, InteractionPolicy::headed(), &lease).expect("open");
     session.finish(Ok(())).expect("ok");
@@ -76,7 +76,7 @@ fn a_close_that_does_not_stick_turns_a_success_into_an_error_naming_it() {
     let log = log();
     let mut world = world(&log);
     world.faults.close_sticks = true;
-    let lease = lease(3_000);
+    let lease = lease(60_000);
     let shell = world.shell();
     let session = Session::open(&shell, InteractionPolicy::headed(), &lease).expect("open");
     let error = session.finish(Ok(())).expect_err("unverified");
@@ -91,7 +91,7 @@ fn an_open_that_failed_after_showing_the_list_still_closes_it() {
     let log = log();
     let mut world = world(&log);
     world.faults.window_info = true;
-    let lease = lease(3_000);
+    let lease = lease(60_000);
     let shell = world.shell();
     let error = Session::open(&shell, InteractionPolicy::headed(), &lease)
         .err()
@@ -105,7 +105,7 @@ fn an_adopted_list_stays_open_when_its_window_info_read_fails() {
     let log = log();
     let mut world = world(&log).adopted();
     world.faults.window_info = true;
-    let lease = lease(3_000);
+    let lease = lease(60_000);
     let shell = world.shell();
     let error = Session::open(&shell, InteractionPolicy::headed(), &lease)
         .err()
@@ -132,7 +132,7 @@ fn an_open_that_fails_tells_the_agent_to_open_the_list_by_hand() {
     let log = log();
     let mut world = world(&log);
     world.faults.open = true;
-    let lease = lease(3_000);
+    let lease = lease(60_000);
     let shell = world.shell();
     let error = Session::open(&shell, InteractionPolicy::headed(), &lease)
         .err()

@@ -55,7 +55,7 @@ impl Default for LinuxAdapter {
 impl InputOps for LinuxAdapter {
     fn physical_pointer_refusal(&self) -> Option<AdapterError> {
         wayland_pointer_session()
-            .then(|| crate::input::wayland::keysym_send::pointer_refusal("physical pointer input"))
+            .then(|| crate::input::wayland::edge_send::pointer_refusal("physical pointer input"))
     }
 
     fn keyboard_needs_window_activation(&self) -> bool {
@@ -95,9 +95,7 @@ impl InputOps for LinuxAdapter {
     }
 
     fn key_event(&self, _: &KeyCombo, _: bool, _: &InteractionLease) -> Result<(), AdapterError> {
-        Err(crate::input::standalone::reject_standalone(
-            "key-down/key-up",
-        ))
+        Err(crate::input::deliver::reject_standalone("key-down/key-up"))
     }
 
     fn get_clipboard_content(

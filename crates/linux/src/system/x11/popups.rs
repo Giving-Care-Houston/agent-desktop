@@ -1,4 +1,4 @@
-use super::popup_owner::{PopupOwner, matching_popup, owned_popup, scaled_popup};
+use super::popup_owner::{PopupOwner, matching_popup, owned_among, scaled_popup};
 use super::protocol::PopupWindow;
 use super::protocol::{atoms, longs, open, property, route, x11_display};
 use super::reader::{DisplayReader, atom, cardinals};
@@ -97,22 +97,8 @@ impl DisplayReader<'_> {
     }
 }
 
-fn owned_among(
-    popups: &[PopupWindow],
-    owner: PopupOwner,
-    wanted: impl Fn(&PopupWindow) -> bool,
-) -> Option<PopupWindow> {
-    let matching: Vec<PopupWindow> = popups
-        .iter()
-        .copied()
-        .filter(|popup| wanted(popup))
-        .collect();
-    owned_popup(&matching, popups.len(), owner)
-}
-
 fn read_popup_windows(display: &str, pid: u32) -> Option<Vec<PopupWindow>> {
-    let (connection, screen) = super::bounded::connect(display).ok()?;
-    let root = connection.setup().roots.get(screen)?.root;
+    let (connection, root) = open(display)?;
     let pid_atom = atom(&connection, b"_NET_WM_PID")?;
     let windows = connection.query_tree(root).ok()?.reply().ok()?.children;
     let mut popups = Vec::new();

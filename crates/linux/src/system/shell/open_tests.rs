@@ -218,7 +218,6 @@ fn light(showing: bool) -> Light {
         name: String::new(),
         extents: None,
         showing,
-        visible: true,
         children: Vec::new(),
     }
 }

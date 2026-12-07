@@ -227,3 +227,20 @@ pub(crate) fn view_of(read: ObservedRead) -> crate::tree::capabilities::action_r
         },
     )
 }
+
+pub(crate) fn p2p_pair(
+    serve: impl FnOnce(zbus::connection::Builder<'static>) -> zbus::connection::Builder<'static>,
+) -> (zbus::Connection, zbus::Connection) {
+    let (near, far) = std::os::unix::net::UnixStream::pair().expect("a socket pair");
+    let far = zbus::connection::Builder::async_io_unix_stream(far)
+        .server(zbus::Guid::generate())
+        .expect("a server")
+        .p2p();
+    let (client, server) = zbus::block_on(futures_lite::future::zip(
+        zbus::connection::Builder::async_io_unix_stream(near)
+            .p2p()
+            .build(),
+        serve(far).build(),
+    ));
+    (client.expect("a client"), server.expect("a server"))
+}

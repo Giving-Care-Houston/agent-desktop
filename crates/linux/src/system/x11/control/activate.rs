@@ -5,6 +5,7 @@ use crate::system::process::identity::Identity;
 use crate::system::process::liveness;
 use crate::system::x11::control::ControlError;
 use crate::system::x11::protocol::connect;
+use crate::system::x11::reader::atom;
 use crate::system::x11::stacking::bounded;
 use agent_desktop_core::Deadline;
 use std::os::fd::AsFd;
@@ -22,15 +23,6 @@ pub(crate) const ACTIVATION_GRACE: Duration = Duration::from_millis(2_000);
 
 const EVENT_POLL: Duration = Duration::from_millis(2);
 
-fn atom(connection: &RustConnection, name: &[u8]) -> Result<Atom, ActivateError> {
-    connection
-        .intern_atom(false, name)
-        .ok()
-        .and_then(|cookie| cookie.reply().ok())
-        .map(|reply| reply.atom)
-        .ok_or(ActivateError::SendFailed)
-}
-
 /// The display server's current time, the stamp a request made now should
 /// carry. A server only tells its time through an event, so a property on a
 /// window made for the purpose is touched and the notification polled for
@@ -40,7 +32,7 @@ pub(in crate::system::x11) fn server_time(
     root: u32,
     deadline: agent_desktop_core::Deadline,
 ) -> Option<u32> {
-    let property = atom(connection, b"WM_CLASS").ok()?;
+    let property = atom(connection, b"WM_CLASS")?;
     let window = connection.generate_id().ok()?;
     connection
         .create_window(
@@ -120,7 +112,7 @@ pub(crate) fn active_window_within(caps: &SessionCapabilities, budget: Duration)
     let display = caps.x11_control().map(str::to_owned);
     bounded(deadline, None, move || {
         let (connection, root) = connect(display.as_deref()).ok()?;
-        let active = atom(&connection, b"_NET_ACTIVE_WINDOW").ok()?;
+        let active = atom(&connection, b"_NET_ACTIVE_WINDOW")?;
         first_window(&connection, root, active)
     })
 }

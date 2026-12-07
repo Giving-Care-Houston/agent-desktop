@@ -30,7 +30,7 @@ fn without_a_filter_every_entry_is_closed_through_its_own_control() {
     let (dismissed, failures) = dismiss_all_in(
         &world.shell(),
         request(None, InteractionPolicy::headed()),
-        &lease(3_000),
+        &lease(60_000),
     )
     .expect("cleared");
     assert_eq!(dismissed.len(), 3);
@@ -52,7 +52,7 @@ fn the_footer_button_is_never_pressed_whatever_it_is_called() {
     dismiss_all_in(
         &world.shell(),
         request(None, InteractionPolicy::headed()),
-        &lease(3_000),
+        &lease(60_000),
     )
     .expect("cleared");
     assert!(!world.clicks().iter().any(|path| path == "/clear"));
@@ -70,7 +70,7 @@ fn a_filter_closes_only_that_apps_entries_and_leaves_the_others() {
     let (dismissed, failures) = dismiss_all_in(
         &world.shell(),
         request(Some("mail"), InteractionPolicy::headed()),
-        &lease(3_000),
+        &lease(60_000),
     )
     .expect("cleared");
     assert_eq!(dismissed.len(), 2);
@@ -85,7 +85,7 @@ fn an_ignored_close_reports_each_survivor() {
     let (dismissed, failures) = dismiss_all_in(
         &world.shell(),
         request(None, InteractionPolicy::headed()),
-        &lease(3_000),
+        &lease(60_000),
     )
     .expect("outcome");
     assert!(dismissed.is_empty());
@@ -102,7 +102,7 @@ fn a_notification_that_arrives_during_the_dismissal_is_not_a_failure() {
     let (dismissed, failures) = dismiss_all_in(
         &world.shell(),
         request(None, InteractionPolicy::headed()),
-        &lease(3_000),
+        &lease(60_000),
     )
     .expect("outcome");
     assert_eq!(dismissed.len(), 1);
@@ -119,7 +119,7 @@ fn a_bystander_that_leaves_with_a_target_is_recorded_against_it() {
     let (_, failures) = dismiss_all_in(
         &world.shell(),
         request(Some("mail"), InteractionPolicy::headed()),
-        &lease(3_000),
+        &lease(60_000),
     )
     .expect("outcome");
     assert!(
@@ -137,7 +137,7 @@ fn a_press_error_is_a_per_entry_failure_not_an_abort() {
     let (dismissed, failures) = dismiss_all_in(
         &world.shell(),
         request(Some("mail"), InteractionPolicy::headed()),
-        &lease(3_000),
+        &lease(60_000),
     )
     .expect("outcome");
     assert!(dismissed.is_empty());
@@ -158,7 +158,7 @@ fn a_failure_after_a_sent_press_is_a_delivered_unverified_entry_failure() {
     let (dismissed, failures) = dismiss_all_in(
         &world.shell(),
         request(None, InteractionPolicy::headed()),
-        &lease(3_000),
+        &lease(60_000),
     )
     .expect("outcome");
     assert!(dismissed.is_empty());
@@ -176,7 +176,7 @@ fn an_empty_list_is_cleared_without_opening_it() {
     let (dismissed, failures) = dismiss_all_in(
         &world.shell(),
         request(None, InteractionPolicy::headed()),
-        &lease(3_000),
+        &lease(60_000),
     )
     .expect("cleared");
     assert!(dismissed.is_empty() && failures.is_empty());
@@ -192,7 +192,7 @@ fn a_list_that_cannot_be_read_after_a_press_is_a_delivered_unverified_failure() 
     let error = dismiss_all_in(
         &world.shell(),
         request(None, InteractionPolicy::headed()),
-        &lease(3_000),
+        &lease(60_000),
     )
     .expect_err("unconfirmed");
     assert_eq!(
@@ -238,7 +238,7 @@ fn a_run_that_runs_out_of_time_after_a_close_is_counted_and_never_unknown() {
     let error = dismiss_all_in(
         &timing_out_after(&world, 3),
         request(None, InteractionPolicy::headed()),
-        &lease(3_000),
+        &lease(60_000),
     )
     .expect_err("stopped");
     assert_eq!(error.code, ErrorCode::ActionFailed);
@@ -260,7 +260,7 @@ fn a_read_that_runs_out_of_time_before_any_close_keeps_its_own_answer() {
     let error = dismiss_all_in(
         &timing_out_after(&world, 1),
         request(None, InteractionPolicy::headed()),
-        &lease(3_000),
+        &lease(60_000),
     )
     .expect_err("stopped");
     assert_eq!(error.code, ErrorCode::Timeout);

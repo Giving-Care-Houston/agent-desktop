@@ -1,22 +1,29 @@
 use super::menu_layout::LayoutEntry;
-use super::node_evidence::{ITEM_ROLE, identifiers, item_states, name_field};
+use super::node_evidence::{ITEM_ROLE, fresh, identifiers, item_states, name_field};
 use super::{TrayTarget, call, item, menu_layout, node_evidence};
 use agent_desktop_core::{
-    AdapterError, Deadline, ElementState, LiveElement, LiveIdentity, LocatorEvidence, LocatorField,
-    LocatorRefEvidence, LocatorStats, ObservationRoot, ObservationSource, ObservedSubtree,
-    ObservedTree, Rect,
+    AdapterError, Deadline, ElementState, LiveElement, LiveIdentity, LocatorField, LocatorStats,
+    ObservationRoot, ObservationSource, ObservedSubtree, ObservedTree,
 };
 
-pub(super) fn entry_state(entry: &LayoutEntry, role: &str, passive: bool) -> ElementState {
-    let states = item_states(passive, node_evidence::states_of(entry));
+fn tray_state(role: &str, states: Vec<String>, enabled: bool, passive: bool) -> ElementState {
     ElementState {
         role: role.to_owned(),
-        states,
+        states: item_states(passive, states),
         value: None,
-        enabled: Some(entry.enabled),
+        enabled: Some(enabled),
         hidden: Some(passive),
         offscreen: None,
     }
+}
+
+pub(super) fn entry_state(entry: &LayoutEntry, role: &str, passive: bool) -> ElementState {
+    tray_state(
+        role,
+        node_evidence::states_of(entry),
+        entry.enabled,
+        passive,
+    )
 }
 
 pub(crate) fn element(
@@ -37,14 +44,7 @@ pub(crate) fn element(
     } else {
         (
             evidence.title,
-            ElementState {
-                role: ITEM_ROLE.to_owned(),
-                states: item_states(evidence.passive, Vec::new()),
-                value: None,
-                enabled: Some(true),
-                hidden: Some(evidence.passive),
-                offscreen: None,
-            },
+            tray_state(ITEM_ROLE, Vec::new(), true, evidence.passive),
             node_evidence::actions(&evidence.methods),
         )
     };
@@ -61,46 +61,6 @@ pub(crate) fn element(
     })
 }
 
-pub(crate) fn actions(
-    target: &TrayTarget,
-    deadline: Deadline,
-) -> Result<Option<Vec<String>>, AdapterError> {
-    element(target, deadline).map(|element| Some(element.available_actions))
-}
-
-pub(crate) fn state(
-    target: &TrayTarget,
-    deadline: Deadline,
-) -> Result<Option<ElementState>, AdapterError> {
-    element(target, deadline).map(|element| Some(element.state))
-}
-
-pub(crate) fn bounds(
-    target: &TrayTarget,
-    deadline: Deadline,
-) -> Result<Option<Rect>, AdapterError> {
-    element(target, deadline).map(|element| element.bounds)
-}
-
-pub(super) fn evidence_of(live: &LiveElement) -> LocatorEvidence {
-    LocatorEvidence {
-        role: LocatorField::Known(live.state.role.clone()),
-        name: live.identity.name.clone(),
-        description: live.identity.description.clone(),
-        value: LocatorField::Absent,
-        identifiers: live.identity.identifiers.clone(),
-        states: LocatorField::Known(live.state.states.clone()),
-        ref_evidence: LocatorRefEvidence {
-            bounds: live
-                .bounds
-                .map_or(LocatorField::Absent, LocatorField::Known),
-            window_bounds: LocatorField::Absent,
-            available_actions: LocatorField::Known(live.available_actions.clone()),
-            descriptors: Default::default(),
-        },
-    }
-}
-
 /// The tree rooted at one tray item or menu entry: that node alone, read live
 /// and carrying the identity that names it. A locator that selected the node
 /// is hydrated from it.
@@ -109,8 +69,20 @@ pub(crate) fn observe(
     root: ObservationRoot<'_>,
     deadline: Deadline,
 ) -> Result<ObservedTree, AdapterError> {
-    let element = element(target, deadline)?;
-    let subtree = ObservedSubtree::new(evidence_of(&element), Vec::new(), true, None);
+    let LiveElement {
+        identity,
+        state,
+        available_actions,
+        ..
+    } = element(target, deadline)?;
+    let evidence = fresh(
+        &state.role,
+        identity.name,
+        target,
+        state.states,
+        available_actions,
+    );
+    let subtree = ObservedSubtree::new(evidence, Vec::new(), true, None);
     ObservedTree::from_roots(
         vec![subtree],
         ObservationSource::from_root(&root, root.surface()),

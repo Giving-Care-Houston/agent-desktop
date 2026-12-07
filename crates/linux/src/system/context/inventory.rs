@@ -11,7 +11,7 @@ use crate::system::registry::registry_app::RegistryApp;
 use crate::system::registry::registry_frames::AppOutcome;
 use crate::system::registry::registry_frames::RootRead;
 use crate::system::registry::{Registry, read_registry_query};
-use crate::system::signal::signal_inventory::read_selected;
+use crate::system::window::surface_read::{SurfaceRead, read_frames_of};
 
 pub(crate) fn matches(query: AppInventoryQuery<'_>, app: &RegistryApp) -> bool {
     query.admits(&app.app_info())
@@ -40,13 +40,16 @@ pub(crate) fn query(
     let (windows, outcomes) = if matches!(query, AppInventoryQuery::Exact { .. }) {
         (Vec::new(), Vec::new())
     } else {
-        read_selected(
+        let SurfaceRead {
+            windows, outcomes, ..
+        } = read_frames_of(
             bus,
             &SessionCapabilities::current(),
             &registry,
             |_| true,
             deadline,
-        )?
+        )?;
+        (windows, outcomes)
     };
     let windowed = windows.into_iter().map(|window| window.app).collect();
     finish(registry, query, &windowed, &outcomes)

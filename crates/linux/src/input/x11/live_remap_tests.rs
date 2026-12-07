@@ -11,7 +11,7 @@ const MARKER: u32 = 0x1234;
 const WRITTEN_LEVELS: usize = 4;
 
 pub(crate) fn observed_keymap(display: &str) -> crate::input::keyboard::keymap::Keymap {
-    use super::{sink::X11Sink, xtest_sink::XtestSink};
+    use super::xtest_sink::XtestSink;
     XtestSink::connect(display, deadline(8_000), Duration::from_secs(10))
         .unwrap()
         .keymap()
@@ -33,8 +33,10 @@ fn wait_for_keysyms(display: &str, code: u8, wanted: &[u32]) -> bool {
 #[test]
 #[ignore = "needs scripts/private-session.sh --wm"]
 fn live_text_after_own_pending_remap_reaches_the_editor_and_bad_recovery_refuses() {
-    use super::{held_journal::HeldJournal, sink::X11Sink, xtest_sink::XtestSink};
-    use crate::input::{held_input::HeldInput, keyboard::text_plan::plan_text};
+    use super::xtest_sink::XtestSink;
+    use crate::input::{
+        held_journal::HeldJournal, held_scope::HeldInput, keyboard::text_plan::plan_text,
+    };
     use crate::system::x11::stacking::types::StackingSource;
     let display = private_display();
     let runtime = std::env::var("AGENT_DESKTOP_PRIVATE_SESSION").unwrap();
@@ -107,7 +109,12 @@ fn live_text_after_own_pending_remap_reaches_the_editor_and_bad_recovery_refuses
     let map = live_keymap(&display, &lease).unwrap();
     let code = map.spare_keycodes(1)[0];
     let original = map.keysyms_of(code).unwrap();
-    let journal = HeldJournal::in_runtime_dir(&display).unwrap();
+    let mut sink = XtestSink::connect(&display, deadline(8_000), Duration::from_secs(30)).unwrap();
+    let journal = HeldJournal::at(
+        crate::input::held_scope::runtime_root().unwrap(),
+        sink.scope().unwrap(),
+        std::process::id(),
+    );
     journal
         .record(
             &HeldInput::default(),
@@ -117,7 +124,6 @@ fn live_text_after_own_pending_remap_reaches_the_editor_and_bad_recovery_refuses
             }],
         )
         .unwrap();
-    let mut sink = XtestSink::connect(&display, deadline(8_000), Duration::from_secs(30)).unwrap();
     sink.edit_keymap(&KeymapEdit {
         keycode: code,
         keysyms: vec![0x01004f60; original.len()],
@@ -179,6 +185,7 @@ fn live_a_remap_left_by_a_killed_client_is_restored_by_the_next_call() {
                 Step::Pause(Duration::from_secs(60)),
             ],
             release_origin: None,
+            receiver: None,
         };
         let lease = crate::system::interaction::interaction_lease::acquire(deadline(70_000))
             .expect("lease");
@@ -208,6 +215,7 @@ fn live_a_remap_left_by_a_killed_client_is_restored_by_the_next_call() {
     let nudge = Plan {
         steps: vec![Step::MoveTo { x: 3, y: 3 }],
         release_origin: None,
+        receiver: None,
     };
     let lease =
         crate::system::interaction::interaction_lease::acquire(deadline(8_000)).expect("lease");

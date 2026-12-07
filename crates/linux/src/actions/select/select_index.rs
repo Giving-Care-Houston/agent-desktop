@@ -11,12 +11,12 @@ use crate::actions::select::SELECT_SETTLE;
 use crate::actions::write::mutation::{Fault, WriteKind, WriteReply, fault_of};
 use crate::actions::write::write_call::{Call, invoke};
 use crate::system::{ACCESSIBLE_INTERFACE, within};
+use crate::tree::interfaces::TABLE_INTERFACE;
 use crate::tree::properties::toolkit_trust::{ToolkitKind, is_gecko, kind};
 use crate::tree::vocabulary::role_numbers::TABLE_CELL;
 use crate::tree::vocabulary::states::TRANSIENT;
 use crate::tree::{AtspiElement, list_children};
 
-const TABLE_INTERFACE: &str = "org.a11y.atspi.Table";
 pub(in crate::actions) const UNPROVEN_INDEX_KIND: &str = "selection_index_unproven";
 
 fn supports_indices(toolkit: &crate::tree::properties::toolkit_id::ToolkitId) -> bool {
@@ -50,7 +50,7 @@ impl Target<'_> {
                 .call_method(
                     Some(element.bus_name()),
                     element.path(),
-                    Some(super::select_verb::SELECTION_INTERFACE),
+                    Some(crate::tree::interfaces::SELECTION_INTERFACE),
                     "IsChildSelected",
                     &(index,),
                 )
@@ -69,7 +69,7 @@ impl Target<'_> {
         invoke(
             self,
             Call {
-                interface: super::select_verb::SELECTION_INTERFACE,
+                interface: crate::tree::interfaces::SELECTION_INTERFACE,
                 method: "SelectChild",
                 body: &(index,),
                 kind: WriteKind::SelectChild,
@@ -308,7 +308,7 @@ fn click_until_selected(
     mut read: impl FnMut() -> Option<bool>,
 ) -> Result<ActionResult, AdapterError> {
     if read() == Some(true) {
-        return Ok(already_satisfied());
+        return Ok(already_satisfied("select"));
     }
     let steps = pointer.click(row)?;
     let selected = deadline.poll_until(SELECT_SETTLE, POLL_STEP, read, |selected| {
@@ -329,7 +329,7 @@ pub(in crate::actions) fn click_row(
     let row = hit.row.as_ref().unwrap_or(&hit.item);
     let read = || read_verification(target.bus, target, row, display_value, None);
     if read() == Some(true) {
-        return Ok(already_satisfied());
+        return Ok(already_satisfied("select"));
     }
     let opened = open_combo_of(target, row, pointer)?;
     after_opened(
@@ -349,3 +349,7 @@ mod select_identity_tests;
 #[cfg(test)]
 #[path = "select_row_tests.rs"]
 mod select_row_tests;
+
+#[cfg(test)]
+#[path = "select_index_seam_tests.rs"]
+mod select_index_seam_tests;

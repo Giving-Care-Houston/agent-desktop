@@ -54,6 +54,38 @@ where
         .await
 }
 
+pub(in crate::tree) async fn property(
+    connection: &Connection,
+    element: &AtspiElement,
+    interface: &str,
+    name: &str,
+) -> Result<OwnedValue, zbus::Error> {
+    deserialize(
+        call(
+            connection,
+            element,
+            PROPERTIES_INTERFACE,
+            "Get",
+            &(interface, name),
+        )
+        .await,
+    )
+}
+
+pub(crate) async fn read_name(
+    connection: &Connection,
+    element: &AtspiElement,
+) -> Option<Option<String>> {
+    property(connection, element, ACCESSIBLE_INTERFACE, NAME)
+        .await
+        .ok()
+        .map(|value| value.downcast_ref::<&str>().ok().map(str::to_owned))
+}
+
+pub(in crate::tree) fn is_null_object(bus: &str, path: &str) -> bool {
+    bus.is_empty() || path == NULL_PATH
+}
+
 /// A read's outcome as a field. An error that shows the application or the
 /// object gone fails the node read; any other failure, including a name from
 /// the suspect family on a node that still answers, stays on its field.
@@ -106,15 +138,10 @@ pub(in crate::tree) async fn get_one<T>(
     convert: fn(&OwnedValue) -> Field<T>,
     liveness: Liveness,
 ) -> Result<Field<T>, AdapterError> {
-    let reply = call(
-        connection,
-        element,
-        PROPERTIES_INTERFACE,
-        "Get",
-        &(ACCESSIBLE_INTERFACE, key),
-    )
-    .await;
-    let read = field(deserialize::<OwnedValue>(reply), liveness)?;
+    let read = field(
+        property(connection, element, ACCESSIBLE_INTERFACE, key).await,
+        liveness,
+    )?;
     Ok(match read {
         Field::Present(value) => convert(&value),
         Field::Absent => Field::Failed(format!("Properties.Get({key}) failed")),
@@ -133,7 +160,7 @@ pub(in crate::tree) fn read_children(
     Ok(raw.map(|entries| {
         entries
             .into_iter()
-            .filter(|(bus, path)| !bus.is_empty() && path.as_str() != NULL_PATH)
+            .filter(|(bus, path)| !is_null_object(bus, path.as_str()))
             .map(|(bus, path)| (bus, path.to_string()))
             .collect()
     }))

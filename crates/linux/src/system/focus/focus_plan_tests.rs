@@ -108,9 +108,41 @@ fn the_first_read_names_one_client_or_refuses_with_its_cause() {
         cause_of(&first_client(&state(same(), none)).expect_err("none")),
         Some("window_not_mapped")
     );
-    for owner in [Owner::Replaced, Owner::Gone] {
-        let error = first_client(&state(owner, unique(CLIENT))).expect_err("stale");
+    for owner in [Owner::Replaced, Owner::Gone, Owner::Unknown] {
+        let error = first_client(&state(owner, unique(CLIENT))).expect_err("unproven");
         assert_eq!(error.code, ErrorCode::StaleRef);
+        assert_eq!(error.disposition, DeliverySemantics::not_delivered());
+    }
+}
+
+#[test]
+fn a_read_that_failed_keeps_its_own_cause_before_and_after_a_write() {
+    let failed = SurfaceState::unread(X11Read::Unavailable);
+    let unlisted = SurfaceState::unread(X11Read::Ready(NativeCorrelation::Incomplete));
+    for (state, cause) in [
+        (&failed, Cause::X11Unavailable),
+        (&unlisted, Cause::WindowNotMapped),
+    ] {
+        let expected = refusal(cause);
+        let first = first_client(state).expect_err("unread");
+        assert_eq!(
+            (&first.code, &first.details),
+            (&expected.code, &expected.details)
+        );
+        let later = stamped(
+            authorize(state, CLIENT).expect_err("unread"),
+            DeliverySemantics::delivered_unverified(),
+        );
+        assert_eq!(
+            (&later.code, &later.details),
+            (&expected.code, &expected.details)
+        );
+        assert_eq!(later.disposition, DeliverySemantics::delivered_unverified());
+    }
+    let unlisted = X11Read::Ready(NativeCorrelation::Incomplete);
+    for owner in [Owner::Replaced, Owner::Gone] {
+        let changed = first_client(&state(owner, unlisted.clone())).expect_err("changed");
+        assert_eq!(changed.code, ErrorCode::StaleRef);
     }
 }
 
@@ -182,7 +214,10 @@ fn an_unmapped_window_is_refused_and_a_hidden_one_is_a_lift() {
         &snapshot(stacked(SHOWN, DesktopPlacement::On(0)), Some(0)),
         OTHER,
     );
-    assert_eq!(absent.expect_err("absent").as_str(), "x11_unavailable");
+    assert_eq!(
+        absent.expect_err("absent").as_str(),
+        "manager_evidence_missing"
+    );
     let hidden = WindowFlags {
         hidden: true,
         ..SHOWN
