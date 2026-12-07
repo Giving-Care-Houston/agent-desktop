@@ -179,6 +179,7 @@ pub(crate) fn key_sender(route: &Route) -> KeySender {
         Route::X11(_) => KeySender::Plans,
         Route::MutterRemoteDesktop
         | Route::VirtualDevices
+        | Route::PortalEis
         | Route::PortalScreenshot
         | Route::WlScreenCopy
         | Route::WlClipboardTool
@@ -225,6 +226,8 @@ pub(crate) fn physical_step(route: &Route, operation: &'static str) -> ActionSte
         (Route::X11(_), false) => "XTEST.press_key",
         (Route::VirtualDevices, true) => "VirtualKeyboard.type_text",
         (Route::VirtualDevices, false) => "VirtualKeyboard.press_key",
+        (Route::PortalEis, true) => "EisInput.type_text",
+        (Route::PortalEis, false) => "EisInput.press_key",
         (
             Route::MutterRemoteDesktop
             | Route::PortalScreenshot

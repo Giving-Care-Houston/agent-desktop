@@ -105,16 +105,10 @@ pub(crate) fn automation_state(
     pending: bool,
     last: Option<ConsentResult>,
 ) -> PermissionState {
-    let services = [
-        facts.remote_desktop,
-        facts.virtual_keyboard,
-        facts.virtual_pointer,
-    ];
-    if services.contains(&ServiceFact::Present) {
-        return PermissionState::NotRequired;
-    }
-    if services.contains(&ServiceFact::Unread) {
-        return PermissionState::Unknown;
+    match crate::system::display::session_route::portal_requirement(facts) {
+        ServiceFact::Absent => return PermissionState::NotRequired,
+        ServiceFact::Unread => return PermissionState::Unknown,
+        ServiceFact::Present => {}
     }
     match (facts.portal_grant, pending) {
         (ServiceFact::Present, _) => PermissionState::Granted,

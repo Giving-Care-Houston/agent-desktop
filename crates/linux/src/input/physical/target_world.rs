@@ -281,7 +281,7 @@ impl LiveWorld<'_> {
     ) -> AdapterError {
         if !matches!(
             input_route(&self.caps, Intent::Pointer, deadline),
-            Ok(Route::VirtualDevices)
+            Ok(Route::VirtualDevices | Route::PortalEis)
         ) {
             return crate::input::wayland::edge_send::pointer_refusal(what);
         }

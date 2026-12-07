@@ -3,22 +3,33 @@ use crate::system::display::session_services::{Facts, ServiceFact};
 use crate::system::test_support::scratch_dir::ScratchDir;
 
 #[test]
-fn the_request_runs_only_where_no_compositor_service_carries_input() {
-    let all = |fact| Facts::filled(fact);
-    assert!(request_carries_input(&Facts {
-        portal_grant: ServiceFact::Unread,
-        ..all(ServiceFact::Absent)
-    }));
-    for service in 0..3 {
-        let mut facts = all(ServiceFact::Absent);
-        match service {
-            0 => facts.remote_desktop = ServiceFact::Present,
-            1 => facts.virtual_keyboard = ServiceFact::Present,
-            _ => facts.virtual_pointer = ServiceFact::Present,
-        }
-        assert!(!request_carries_input(&facts), "{service}");
-    }
-    assert!(!request_carries_input(&all(ServiceFact::Unread)));
+fn the_request_requires_each_input_intent_to_have_a_route() {
+    use crate::system::display::session_route::portal_requirement;
+    use ServiceFact::{Absent, Present, Unread};
+    let none = Facts::filled(Absent);
+    assert_eq!(portal_requirement(&none), Present);
+    assert_eq!(
+        portal_requirement(&Facts {
+            virtual_pointer: Present,
+            ..none
+        }),
+        Present
+    );
+    assert_eq!(
+        portal_requirement(&Facts {
+            virtual_keyboard: Present,
+            ..none
+        }),
+        Present
+    );
+    assert_eq!(
+        portal_requirement(&Facts {
+            remote_desktop: Present,
+            ..none
+        }),
+        Absent
+    );
+    assert_eq!(portal_requirement(&Facts::filled(Unread)), Unread);
 }
 
 #[test]

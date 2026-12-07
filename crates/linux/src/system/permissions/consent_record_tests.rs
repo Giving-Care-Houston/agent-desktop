@@ -46,7 +46,7 @@ fn the_state_follows_the_grant_the_pending_request_and_the_last_result() {
         PermissionState::NotRequired
     );
     assert_eq!(
-        state(&facts(Absent, Unread, Absent, Present), false, None),
+        state(&facts(Unread, Unread, Absent, Present), false, None),
         PermissionState::Unknown
     );
     assert_eq!(

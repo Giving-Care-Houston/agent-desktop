@@ -122,6 +122,21 @@ fn on_wayland(facts: &Facts, intent: Intent) -> Route {
     }
 }
 
+/// Whether any Wayland input intent needs a portal grant if none is held.
+pub(crate) fn portal_requirement(facts: &Facts) -> ServiceFact {
+    let mut facts = *facts;
+    facts.portal_grant = ServiceFact::Absent;
+    let routes = [Intent::Keyboard, Intent::Pointer, Intent::ShellPointer]
+        .map(|intent| on_wayland(&facts, intent));
+    if routes.contains(&Route::Unavailable(Refusal::NoGrant)) {
+        ServiceFact::Present
+    } else if routes.contains(&Route::Unknown) {
+        ServiceFact::Unread
+    } else {
+        ServiceFact::Absent
+    }
+}
+
 pub(crate) fn route_for(caps: &SessionCapabilities, facts: &Facts, intent: Intent) -> Route {
     match caps.desktop() {
         DesktopTransport::X11Native(display) => Route::X11(display.clone()),

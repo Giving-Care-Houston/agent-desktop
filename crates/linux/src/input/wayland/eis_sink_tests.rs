@@ -171,7 +171,11 @@ fn a_chord_arrives_as_the_same_keysyms_on_a_non_us_layout() {
         },
     ];
     let (result, script) = sent("azerty", false, &[chord], &mut || Ok(()), |script| {
-        script.with_keymap(Some(azerty()));
+        script.with_keymap(Some(
+            azerty()
+                .replace("a,               A", "0x61, 0x41")
+                .replace("Control_L ]", "0xffe3 ]"),
+        ));
     });
     result.unwrap();
     assert_eq!(

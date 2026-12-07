@@ -120,6 +120,14 @@ fn symbol_name_of(ch: char) -> Option<String> {
         .map(|(name, _)| (*name).to_owned())
 }
 
+fn matches_keysym(symbol: &str, name: &str, keysym: u32) -> bool {
+    symbol == name
+        || symbol
+            .strip_prefix("0x")
+            .and_then(|hex| u32::from_str_radix(hex, 16).ok())
+            == Some(keysym)
+}
+
 fn evdev_code(map_code: u32) -> u32 {
     map_code - KEYCODE_OFFSET
 }
@@ -154,7 +162,10 @@ impl KeyTable {
     fn stroke_for_char(&self, ch: char) -> Option<Stroke> {
         let wanted = symbol_name_of(ch)?;
         self.keys.iter().find_map(|key| {
-            let level = key.symbols.iter().position(|s| *s == wanted)?;
+            let level = key
+                .symbols
+                .iter()
+                .position(|s| matches_keysym(s, &wanted, u32::from(ch)))?;
             let modifiers = match level {
                 0 => ModifierMask::NONE,
                 1 => ModifierMask::SHIFT,
@@ -168,19 +179,23 @@ impl KeyTable {
     }
 
     /// The key whose unshifted symbol is `wanted`.
-    pub(crate) fn stroke_for_named(&self, wanted: &str) -> Option<Stroke> {
+    pub(crate) fn stroke_for_named(&self, wanted: &str, keysym: u32) -> Option<Stroke> {
         self.keys.iter().find_map(|map_key| {
-            (map_key.symbols.first().map(String::as_str) == Some(wanted)).then_some(Stroke {
-                code: evdev_code(map_key.code),
-                modifiers: ModifierMask::NONE,
-            })
+            map_key
+                .symbols
+                .first()
+                .is_some_and(|s| matches_keysym(s, wanted, keysym))
+                .then_some(Stroke {
+                    code: evdev_code(map_key.code),
+                    modifiers: ModifierMask::NONE,
+                })
         })
     }
 
     /// The evdev key and shift level that produce `keysym` on this map.
     pub(crate) fn stroke_for_keysym(&self, keysym: u32) -> Option<Stroke> {
         if let Some((_, name)) = NAMED_KEYS.iter().find(|(known, _)| *known == keysym) {
-            return self.stroke_for_named(name);
+            return self.stroke_for_named(name, keysym);
         }
         char::from_u32(keysym)
             .filter(|ch| ch.is_ascii() && !ch.is_ascii_control())

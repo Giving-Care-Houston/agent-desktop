@@ -127,7 +127,9 @@ pub(crate) fn request_with(
     dir: Option<&Path>,
     start: impl FnOnce(&Path) -> Result<(), AdapterError>,
 ) -> Result<(), AdapterError> {
-    if !request_carries_input(facts) || facts.portal_grant == ServiceFact::Present {
+    if crate::system::display::session_route::portal_requirement(facts) != ServiceFact::Present
+        || facts.portal_grant == ServiceFact::Present
+    {
         return Ok(());
     }
     let dir = dir.ok_or_else(|| refusal("The portal grant has no private directory to live in"))?;
@@ -176,18 +178,6 @@ pub(crate) fn start(dir: &Path) -> Result<(), AdapterError> {
     Err(refusal(
         "The consent helper did not report that it is waiting for an answer",
     ))
-}
-
-/// Whether the portal grant is the way input reaches this session: no
-/// compositor service carries the keyboard or the pointer.
-pub(crate) fn request_carries_input(facts: &Facts) -> bool {
-    [
-        facts.remote_desktop,
-        facts.virtual_keyboard,
-        facts.virtual_pointer,
-    ]
-    .iter()
-    .all(|fact| *fact == ServiceFact::Absent)
 }
 
 /// Whether the issued token is now stored in `dir`.

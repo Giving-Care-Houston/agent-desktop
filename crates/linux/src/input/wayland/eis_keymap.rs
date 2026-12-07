@@ -32,7 +32,7 @@ fn extra_name(keysym: u32) -> Option<String> {
 /// The evdev key and shift level that give `keysym` on the device keymap.
 pub(crate) fn stroke_of(table: &KeyTable, keysym: u32) -> Option<Stroke> {
     match extra_name(keysym) {
-        Some(name) => table.stroke_for_named(&name),
+        Some(name) => table.stroke_for_named(&name, keysym),
         None => table.stroke_for_keysym(keysym),
     }
 }
@@ -42,5 +42,5 @@ pub(crate) fn is_shift_level(stroke: &Stroke) -> bool {
 }
 
 pub(crate) fn shift_code(table: &KeyTable) -> Option<u32> {
-    table.stroke_for_named("Shift_L").map(|stroke| stroke.code)
+    stroke_of(table, MODIFIER_NAMES[0].0).map(|stroke| stroke.code)
 }
