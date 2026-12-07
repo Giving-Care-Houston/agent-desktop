@@ -57,11 +57,11 @@ fn a_mapped_transient_of_the_target_is_a_dialog_and_nothing_else_is() {
     );
     assert_eq!(
         transient_dialogs(&seam.caps(), parent, deadline(5_000)),
-        ["About"]
+        [(dialog, "About".to_owned())]
     );
     assert_eq!(
         transient_dialogs(&wayland, parent, deadline(5_000)),
-        ["About"]
+        [(dialog, "About".to_owned())]
     );
     assert!(transient_dialogs(&seam.caps(), dialog, deadline(5_000)).is_empty());
 }
