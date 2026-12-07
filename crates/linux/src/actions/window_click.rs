@@ -32,7 +32,7 @@ use crate::tree::element::ancestry;
 use crate::tree::hit_test::hit_descent::{BusNodes, NodeSource, descend, same};
 use crate::tree::live_read::pointer_refusal::display_mapping;
 use crate::tree::placement::calibrate::window_point_scale;
-use crate::tree::placement::transform::{Quarter, Transform, Uncalibrated};
+use crate::tree::placement::transform::{Quarter, Uncalibrated};
 use crate::tree::properties::toolkit_trust::{ToolkitKind, kind, read_toolkit};
 use crate::tree::surfaces::window_extents::read_window_extents_async;
 use crate::tree::{AtspiElement, Extents, ReadPurpose, atspi_element, read_node_for};
@@ -202,6 +202,7 @@ fn push_unique(targets: &mut Vec<AtspiElement>, node: AtspiElement) {
 /// AT-SPI window coordinates. On scaled X11 windows, `listed` is in physical
 /// pixels while AT-SPI `frame` is in logical pixels, so the point is checked
 /// against `listed` and scaled down by the quarter step the frame fits.
+#[cfg(test)]
 fn logical_point(
     frame: Extents,
     listed: Option<Rect>,
@@ -308,18 +309,9 @@ pub(crate) fn click_window(
         crate::system::window::surface_share::read_surface_shared(bus, caps, &window, deadline)
             .ok()
             .flatten()
-            .and_then(|(_, s)| match s.placement {
-                crate::system::window::surface_state::Placement::Known {
-                    shadow,
-                    transform: Transform::Calibrated(c),
-                    ..
-                } => Some((shadow, Some(c.scale()))),
-                crate::system::window::surface_state::Placement::Known { shadow, .. } => {
-                    Some((shadow, None))
-                }
-                _ => None,
-            })
-            .unwrap_or(((0, 0, 0, 0), None));
+            .map_or(((0, 0, 0, 0), None), |(_, s)| {
+                s.placement.shadow_and_scale()
+            });
     let point = logical_point_in(
         logical_frame(frame, qt_screen),
         info.bounds,

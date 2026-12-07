@@ -57,6 +57,23 @@ pub(crate) enum Placement {
     Unknown(Uncalibrated),
 }
 
+impl Placement {
+    /// Returns the client-side shadow and calibrated scale when known.
+    pub(crate) fn shadow_and_scale(
+        self,
+    ) -> (Shadow, Option<crate::tree::placement::transform::Quarter>) {
+        match self {
+            Self::Known {
+                shadow,
+                transform: Transform::Calibrated(c),
+                ..
+            } => (shadow, Some(c.scale())),
+            Self::Known { shadow, .. } => (shadow, None),
+            Self::Unknown(_) => ((0, 0, 0, 0), None),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Stacking {
     Height(usize),
