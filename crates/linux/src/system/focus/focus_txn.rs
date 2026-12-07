@@ -21,7 +21,7 @@ use crate::system::x11::stacking::types::StackingSource;
 use crate::system::x11::{ClientList, DisplayReader, X11Read};
 use crate::system::{SharedBus, bus::window_id};
 use crate::tree::surfaces::top_level::is_dialog_role;
-use crate::tree::vocabulary::state_bits::{ACTIVE, MODAL, StateBits};
+use crate::tree::vocabulary::state_bits::{ACTIVE, MODAL, SHOWING, StateBits};
 use crate::tree::{AtspiElement, list_children, read_node};
 
 #[path = "focus_send.rs"]
@@ -219,12 +219,31 @@ impl FocusTxn<'_> {
     }
 
     pub(super) fn modal_blocker(&self, client: u32) -> Option<String> {
-        let dialog = focus_send::transient_dialogs(&self.caps, client, self.deadline)
-            .into_iter()
-            .next()?;
+        let dialogs = focus_send::transient_dialogs(&self.caps, client, self.deadline);
+        if dialogs.is_empty() {
+            return None;
+        }
         let own = self.frame.path();
-        self.any_app_frame(|path, states| path != own && StateBits::new(states).has(MODAL))
-            .then_some(dialog)
+        let modal = self.app_frames(
+            |path, states| {
+                let bits = StateBits::new(states);
+                path != own && bits.has(SHOWING) && bits.has(MODAL)
+            },
+            usize::MAX,
+        );
+        modal.iter().find_map(|frame| {
+            let (_, state) = read_surface(self.bus, &self.caps, frame, None, self.deadline)
+                .ok()
+                .flatten()?;
+            let X11Read::Ready(NativeCorrelation::UniqueBijection(window)) = state.correlation
+            else {
+                return None;
+            };
+            dialogs
+                .iter()
+                .find(|(dialog, _)| *dialog == window)
+                .map(|(_, title)| title.clone())
+        })
     }
 
     pub(super) fn lift(&self, client: u32) -> Result<Lifted, AdapterError> {

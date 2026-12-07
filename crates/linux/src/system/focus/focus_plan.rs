@@ -66,20 +66,21 @@ pub(super) fn first_client(state: &SurfaceState) -> Result<u32, AdapterError> {
     if matches!(state.owner, Owner::Replaced | Owner::Gone) {
         return Err(owner_changed());
     }
-    client_of(state).map_err(refusal)
+    let client = client_of(state).map_err(refusal)?;
+    match state.owner {
+        Owner::Same(_) => Ok(client),
+        _ => Err(owner_changed()),
+    }
 }
 
 /// The decision before every write after the first: a surface read taken
 /// after the previous write must still show the stored owner and the one
 /// client the first read named.
 pub(super) fn authorize(state: &SurfaceState, client: u32) -> Result<(), AdapterError> {
-    if !matches!(state.owner, Owner::Same(_)) {
-        return Err(owner_changed());
-    }
-    match client_of(state) {
-        Ok(now) if now == client => Ok(()),
-        Ok(_) => Err(owner_changed()),
-        Err(cause) => Err(refusal(cause)),
+    if first_client(state)? == client {
+        Ok(())
+    } else {
+        Err(owner_changed())
     }
 }
 

@@ -144,13 +144,13 @@ pub(in crate::system) fn run(
         return Err(refusal(Cause::OverviewOpen));
     }
     let view = view_of_txn(txn, client)?;
+    if let Some(dialog) = txn.modal_blocker(client) {
+        return Err(modal_refusal(&dialog));
+    }
     if may_be_active(&view, &frame, active, client)
         && (frame.active == Some(true) || txn.app_frame_active() || txn.menu_open())
     {
         return Ok(Activation::Quiet);
-    }
-    if let Some(dialog) = txn.modal_blocker(client) {
-        return Err(modal_refusal(&dialog));
     }
     let mut prior_delivery = DeliverySemantics::not_delivered();
     let outcome = (|| {
