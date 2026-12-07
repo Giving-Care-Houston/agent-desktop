@@ -73,6 +73,7 @@ fn a_wayland_clipboard_without_both_tools_is_refused_by_the_route_before_any_too
     let routed = routed(
         &wayland(),
         &tools_on(&empty),
+        "wl-paste",
         Deadline::after(1_000).expect("a deadline"),
     );
     std::fs::remove_dir_all(&empty).expect("cleanup");
@@ -93,6 +94,7 @@ fn a_wayland_clipboard_with_both_tools_goes_to_the_tools() {
     let routed = routed(
         &wayland(),
         &tools_on(&dir),
+        "wl-paste",
         Deadline::after(1_000).expect("a deadline"),
     );
     std::fs::remove_dir_all(&dir).expect("cleanup");
@@ -143,6 +145,7 @@ fn routed_over_compositor(globals: &'static [(u32, &'static str, u32)]) -> Targe
     let target = routed(
         &caps,
         &tools_on(&tools),
+        "wl-paste",
         Deadline::after(3_000).expect("a deadline"),
     )
     .expect("a route");
