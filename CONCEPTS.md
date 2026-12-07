@@ -166,6 +166,13 @@ The manifest holds the id, optional name, `created_at` / `ended_at` timestamps, 
 
 Use sessions when callers want a coordinated snapshot namespace and trace sink. Every lookup is confined to its selected namespace, so a snapshot created under a session requires that same `--session` or `AGENT_DESKTOP_SESSION` scope later. Qualified refs remain the deterministic path for pinned actions inside that namespace.
 
+### Session Capabilities
+A per-process record of what the desktop session's endpoints answer, built once for each endpoint epoch and read by every Linux route choice. It is distinct from the on-disk Session.
+
+The record holds the desktop transport (Wayland, native X11, or `BusOnly`), the X control endpoint that an Xwayland desktop exposes, and the service facts behind each route (Mutter RemoteDesktop, Mutter DisplayConfig, the portal screenshot service, the `wl-copy` and `wl-paste` tools). `BusOnly` means the accessibility bus answers and no display endpoint is discovered; the cause (not configured, missing, or refused) is kept so a command that needs a display reports why. An epoch is a set of endpoint values plus the identity of each endpoint socket file, so a changed `DISPLAY`, `WAYLAND_DISPLAY` or bus address, or a socket replaced by a new server, starts a new record. Discovery reads the socket table and never connects to a display. A service fact is `Present`, `Absent` or `Unread`; `Unread` (the read failed or ran out of time) is asked again and is never reported as available.
+
+One function chooses a route from the record, the facts and the intent of the command. It is pure, so a route is decided in one place and every refusal carries one cause.
+
 ### Trace Segment
 One append-only JSONL file per OS process under `<session>/trace/<pid>-<procStartTs>.jsonl`, written lazily with atomic lines. Each new segment opens with a `trace.meta` header (`schema`, binary version, `os`, `pid`, `proc_start_ms`, `session_id`). Older traces without meta read as schema 0. Explicit `--trace <path>` overrides to a single file.
 

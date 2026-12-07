@@ -4,7 +4,9 @@ use std::process::{Command, Stdio};
 use agent_desktop_core::system::launch_options::LaunchOptions;
 use agent_desktop_core::{AdapterError, DeliverySemantics, ErrorCode};
 
-use crate::system::display::display_env::{SESSION_ENDPOINT_VARIABLES, running_in_sandbox_guest};
+use crate::system::display::session_capabilities::{
+    SESSION_ENDPOINT_VARIABLES, running_in_sandbox_guest,
+};
 
 use super::launch_observe::Spawned;
 use super::launch_target::Plan;

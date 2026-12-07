@@ -3,7 +3,7 @@ use x11rb::protocol::randr::ConnectionExt as RandrExt;
 use x11rb::protocol::xproto::ConnectionExt as XprotoExt;
 use x11rb::rust_connection::RustConnection;
 
-use crate::system::display::display_server::{DisplayServer, session_server};
+use crate::system::display::session_capabilities::SessionCapabilities;
 use crate::system::x11::{MonitorFault, MonitorSource, X11Monitor, fault_of_connect};
 use crate::tree::Extents;
 
@@ -68,9 +68,9 @@ fn read_monitors(connection: &RustConnection, screen: usize) -> Option<Vec<X11Mo
 
 impl MonitorSource for MonitorReader {
     fn read(&self) -> Result<Vec<X11Monitor>, MonitorFault> {
-        match session_server() {
-            DisplayServer::X11(display) => monitors(&display),
-            _ => Err(MonitorFault::Unreadable),
+        match crate::system::x11::control_display::native_display(&SessionCapabilities::current()) {
+            Some(display) => monitors(&display),
+            None => Err(MonitorFault::Unreadable),
         }
     }
 }

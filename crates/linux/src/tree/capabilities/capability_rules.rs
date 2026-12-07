@@ -1,7 +1,7 @@
 use agent_desktop_core::actions::capability;
 
 use super::scroll_capability::{eligible, wheel_target};
-use crate::system::display::display_server::{DisplayServer, session_server};
+use crate::system::display::session_capabilities::SessionCapabilities;
 use crate::tree::properties::node_read::COMPONENT_INTERFACE;
 use crate::tree::vocabulary::role_numbers::{
     CHECK_BOX, CHECK_MENU_ITEM, COMBO_BOX, DIAL, ENTRY, LIST, LIST_ITEM, PAGE_TAB, PASSWORD_TEXT,
@@ -245,7 +245,12 @@ pub(crate) fn rule_tokens(facts: &Facts) -> Vec<&'static str> {
 /// The tokens a scroll target carries: `Scroll` for a node a wheel at its
 /// centre can move, on a session that has a pointer leg. The session is only
 /// probed for a node whose role and interfaces already qualify.
+#[cfg(test)]
 pub(crate) fn scroll_tokens(node: &RawNode) -> Vec<&'static str> {
+    scroll_tokens_in(node, &SessionCapabilities::current())
+}
+
+pub(crate) fn scroll_tokens_in(node: &RawNode, session: &SessionCapabilities) -> Vec<&'static str> {
     let (Some(role), Some(interfaces)) =
         (node.traits.role.present(), node.traits.interfaces.present())
     else {
@@ -254,10 +259,13 @@ pub(crate) fn scroll_tokens(node: &RawNode) -> Vec<&'static str> {
     if !wheel_target(*role, interfaces) {
         return Vec::new();
     }
-    scroll_tokens_with(node, &session_server())
+    scroll_tokens_with(node, session)
 }
 
-pub(crate) fn scroll_tokens_with(node: &RawNode, session: &DisplayServer) -> Vec<&'static str> {
+pub(crate) fn scroll_tokens_with(
+    node: &RawNode,
+    session: &SessionCapabilities,
+) -> Vec<&'static str> {
     match (node.traits.role.present(), node.traits.interfaces.present()) {
         (Some(role), Some(interfaces)) if eligible(*role, interfaces, session) => {
             vec![capability::SCROLL]

@@ -8,7 +8,6 @@ use crate::actions::select::miss_error;
 use crate::actions::select::select_index;
 use crate::actions::select::select_search::Search;
 use crate::actions::write::text_write::{editable_text_ignored, write_ignored};
-use crate::input::backend;
 use crate::input::keyboard::keysym_step::KeysymStep;
 use crate::input::physical::frame_active::window_inactive;
 use crate::input::release_state::ReleaseState;
@@ -17,10 +16,10 @@ use crate::input::wayland::keysym_send::{pointer_refusal, with_progress};
 use crate::input::wayland::layout::refuse_unreachable;
 use crate::system::capture::wayland_crop;
 use crate::system::display::backend::mutter::unknown_transform;
-use crate::system::display::display_cause::Cause;
-use crate::system::display::display_server::DisplayServer;
-use crate::system::display::display_unavailable::Unavailable;
-use crate::system::display::unreachable;
+use crate::system::display::display_error::{DisplayCause, display_cause_error};
+use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
+use crate::system::display::session_route::{Intent, input_route_with};
+use crate::system::display::session_services::Facts;
 use crate::tree::AtspiElement;
 use crate::tree::resolve::resolve_errors::no_candidate;
 
@@ -30,13 +29,6 @@ fn envelope(error: AdapterError) -> Value {
     let payload = ErrorPayload::from_app_error(&AppError::Adapter(error));
     let response = serde_json::to_value(Response::err("contract", payload)).expect("serializes");
     response["error"].clone()
-}
-
-fn not_configured() -> Unavailable {
-    Unavailable {
-        cause: Cause::NotConfigured,
-        detail: String::new(),
-    }
 }
 
 fn stopped_delivery() -> AdapterError {
@@ -66,7 +58,15 @@ fn current() -> Vec<(&'static str, AdapterError)> {
         ("monitor_transform", unknown_transform(9)),
         (
             "physical_delivery_started",
-            backend::select(DisplayServer::Unavailable(not_configured())).expect_err("no display"),
+            input_route_with(
+                &SessionCapabilities::for_test(
+                    DesktopTransport::BusOnly(DisplayCause::NotConfigured),
+                    None,
+                ),
+                &Facts::UNREAD,
+                Intent::Pointer,
+            )
+            .expect_err("no display"),
         ),
         ("raw_input_emitted", reject_standalone("key-down")),
         (
@@ -93,7 +93,10 @@ fn current() -> Vec<(&'static str, AdapterError)> {
             miss_error(&Search::<AtspiElement>::Incomplete),
         ),
         ("popup_not_observed", unseen_popup()),
-        ("display_unavailable", unreachable(not_configured())),
+        (
+            "display_unavailable",
+            display_cause_error(&DisplayCause::NotConfigured),
+        ),
     ]
 }
 

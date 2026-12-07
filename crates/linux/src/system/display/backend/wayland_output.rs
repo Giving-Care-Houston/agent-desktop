@@ -19,8 +19,7 @@ use wayland_client::{Connection, EventQueue};
 use wayland_protocols::xdg::xdg_output::zv1::client::zxdg_output_manager_v1::ZxdgOutputManagerV1;
 
 use super::LogicalMonitor;
-use crate::system::display::display_server::{DisplayServer, wayland_socket};
-use crate::system::display::{decide, display_env::DisplayEnv};
+use crate::system::display::wayland_displays;
 
 #[path = "wayland_output_state.rs"]
 mod state;
@@ -33,20 +32,15 @@ const MANAGER_VERSION: u32 = 2;
 
 /// The logical monitors the session's `wl_output` and `xdg_output` pair
 /// reports, or `None` when no compositor answers them.
-pub(super) fn displays(deadline: Deadline) -> Result<Option<Vec<DisplayInfo>>, AdapterError> {
-    let env = DisplayEnv::from_process();
-    let Some(path) = env
-        .wayland
-        .as_deref()
-        .and_then(|name| wayland_socket(&env, name))
-    else {
-        return Ok(None);
-    };
-    let Some(stream) = connect_bounded(&path, deadline)? else {
+pub(super) fn displays(
+    path: &Path,
+    deadline: Deadline,
+) -> Result<Option<Vec<DisplayInfo>>, AdapterError> {
+    let Some(stream) = connect_bounded(path, deadline)? else {
         return Ok(None);
     };
     match read_from(stream, deadline)? {
-        Some(monitors) => decide(DisplayServer::Wayland, None, Some(monitors)).map(Some),
+        Some(monitors) => Ok(Some(wayland_displays(monitors))),
         None => Ok(None),
     }
 }

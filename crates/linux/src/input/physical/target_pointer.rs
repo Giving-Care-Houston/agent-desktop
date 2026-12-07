@@ -5,7 +5,6 @@ use agent_desktop_core::{
 };
 use serde_json::json;
 
-use crate::input::backend::Backend;
 use crate::input::deliver::{ensure_budget, ensure_headed_click_policy};
 use crate::input::keyboard::keymap::Keymap;
 use crate::input::mouse::gesture::Gesture;
@@ -14,7 +13,13 @@ use crate::input::physical::target_world::{LiveWorld, PhysicalWorld};
 use crate::input::plan::Plan;
 use crate::input::step::Step;
 use crate::system::SharedBus;
+use crate::system::display::session_capabilities::SessionCapabilities;
+use crate::system::display::session_route::{Intent, Refusal, Route, input_route};
 use crate::tree::{AtspiElement, atspi_element};
+
+fn is_wayland_pointer(route: &Route) -> bool {
+    matches!(route, Route::Unavailable(Refusal::WaylandSession))
+}
 
 pub(crate) struct ClickSpec {
     pub(crate) button: MouseButton,
@@ -49,7 +54,7 @@ pub(crate) fn click_steps(
 ) -> Result<Vec<ActionStep>, AdapterError> {
     ensure_headed_click_policy(policy)?;
     ensure_budget(deadline)?;
-    if world.backend()? == Backend::Wayland {
+    if is_wayland_pointer(&world.route(Intent::Pointer, deadline)?) {
         return Err(world.pointer_refusal("click"));
     }
     let at = aim_point(world, element, spec.verified.as_ref(), deadline)?;
@@ -87,7 +92,7 @@ pub(crate) fn scroll_steps(
 ) -> Result<Vec<ActionStep>, AdapterError> {
     ensure_headed_click_policy(policy)?;
     ensure_budget(deadline)?;
-    if world.backend()? == Backend::Wayland {
+    if is_wayland_pointer(&world.route(Intent::Pointer, deadline)?) {
         return Err(world.pointer_refusal("scroll"));
     }
     let at = aim_point(world, element, None, deadline)?;
@@ -178,13 +183,15 @@ pub(crate) fn confirm_receiver(
     point: &Point,
     deadline: Deadline,
 ) -> Result<(), AdapterError> {
+    let caps = SessionCapabilities::current();
     if crate::system::tray::target_of(handle).is_some()
-        || matches!(crate::input::backend::backend(), Ok(Backend::Wayland))
+        || input_route(&caps, Intent::Pointer, deadline)
+            .is_ok_and(|route| is_wayland_pointer(&route))
     {
         return Ok(());
     }
     let element = atspi_element(handle)?;
-    super::target_world::validate_pointer_receiver(bus, element, point, deadline)
+    super::target_world::validate_pointer_receiver(&caps, bus, element, point, deadline)
 }
 
 pub(crate) fn aim_point(
@@ -238,9 +245,9 @@ pub(crate) fn click_shell(
         .ok_or_else(geometry_refusal)?;
     let displays = crate::system::list_displays(deadline)?;
     let point = super::shell_aim::aim(extents, &displays)?;
-    let world = LiveWorld { bus, lease };
-    match world.backend()? {
-        Backend::X11(_) => {
+    let world = LiveWorld::new(bus, lease);
+    match world.route(Intent::Pointer, deadline)? {
+        Route::X11(_) => {
             click_steps(
                 &world,
                 node,
@@ -253,7 +260,7 @@ pub(crate) fn click_shell(
                 deadline,
             )?;
         }
-        Backend::Wayland => {
+        _ => {
             world.validate_pointer(node, &point, deadline)?;
             crate::input::wayland::pointer_send::send(
                 &MouseEvent {

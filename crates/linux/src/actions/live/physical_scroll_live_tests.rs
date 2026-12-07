@@ -242,13 +242,8 @@ fn ref_wheel_refuses_a_covering_window_and_reaches_the_uncovered_target() {
                         });
                 }
             };
-            let world = ReceiverWorld::new(
-                LiveWorld {
-                    bus: bench.adapter().bus(),
-                    lease: &lease,
-                },
-                &await_cover,
-            );
+            let world =
+                ReceiverWorld::new(LiveWorld::new(bench.adapter().bus(), &lease), &await_cover);
             let element = crate::tree::atspi_element(&target).unwrap();
             let deltas = wheel_deltas(&direction, 21);
             let error = scroll_steps(

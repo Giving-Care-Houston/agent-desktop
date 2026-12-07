@@ -2,6 +2,7 @@ use agent_desktop_core::ErrorCode;
 
 use super::fake::*;
 use super::*;
+use crate::system::display::display_error::DisplayCause;
 use crate::system::x11::twin_tie::Twins;
 
 #[test]
@@ -101,7 +102,10 @@ fn a_tie_the_twins_cannot_break_is_refused_before_any_send() {
 #[test]
 fn wayland_no_display_and_no_manager_are_refused_before_any_send() {
     let mut wayland = World::new(Some(OTHER));
-    wayland.session = Session::Wayland;
+    wayland.caps = SessionCapabilities::for_test(
+        DesktopTransport::Wayland("/run/user/1000/wayland-0".into()),
+        None,
+    );
     let refused = failure(&wayland);
     assert_eq!(refused.code, ErrorCode::ActionNotSupported);
     assert_eq!(
@@ -113,7 +117,8 @@ fn wayland_no_display_and_no_manager_are_refused_before_any_send() {
         agent_desktop_core::DeliverySemantics::not_delivered()
     );
     let mut none = World::new(Some(OTHER));
-    none.session = Session::NoDisplay;
+    none.caps =
+        SessionCapabilities::for_test(DesktopTransport::BusOnly(DisplayCause::NotConfigured), None);
     assert_eq!(failure(&none).code, ErrorCode::PlatformNotSupported);
     let mut bare = World::new(Some(OTHER));
     bare.state = X11State::NoWindowManager;

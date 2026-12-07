@@ -241,25 +241,26 @@ pub(crate) fn walk_tree(
     limits: &WalkLimits,
     deadline: Deadline,
 ) -> Result<Walk<ObservedRead>, AdapterError> {
-    walk_tree_for(bus, root, limits, deadline, ReadPurpose::Snapshot)
+    let connection = bus.get(deadline)?;
+    walk_tree_for(&connection, root, limits, deadline, ReadPurpose::Snapshot)
 }
 
 pub(in crate::tree) fn walk_tree_for(
-    bus: &SharedBus,
+    connection: &zbus::blocking::Connection,
     root: &AtspiElement,
     limits: &WalkLimits,
     deadline: Deadline,
     purpose: ReadPurpose,
 ) -> Result<Walk<ObservedRead>, AdapterError> {
-    let connection = bus.get(deadline)?;
     let mut reader =
         LevelReader::new(connection.inner(), root, limits, deadline).for_purpose(purpose);
+    let session = crate::system::display::session_capabilities::SessionCapabilities::current();
     walk_levels(
         root.clone(),
         limits,
         deadline,
         |level| reader.expand(level),
-        super::wrapper::classify,
+        |read| super::wrapper::classify_in(read, &session),
     )
 }
 

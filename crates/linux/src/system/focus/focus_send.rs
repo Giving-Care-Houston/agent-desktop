@@ -4,7 +4,7 @@ use x11rb::protocol::xproto::{
 };
 use x11rb::rust_connection::RustConnection;
 
-use crate::system::display::display_server::{DisplayServer, session_server};
+use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
 use crate::system::x11::control::activate::first_window;
 use crate::system::x11::control::activate_error::ActivateError;
 use crate::system::x11::control_display::open;
@@ -13,11 +13,16 @@ use crate::system::x11::stacking::bounded;
 const NO_TIMESTAMP: u32 = 0;
 const FOCUS_DEPTH: usize = 8;
 
-fn connect() -> Result<(RustConnection, Window), ActivateError> {
-    let DisplayServer::X11(display) = session_server() else {
-        return Err(ActivateError::NoDisplay);
-    };
-    open(&display).ok_or(ActivateError::NoDisplay)
+fn native_display(caps: &SessionCapabilities) -> Option<String> {
+    match caps.desktop() {
+        DesktopTransport::X11Native(display) => Some(display.clone()),
+        DesktopTransport::Wayland(_) | DesktopTransport::BusOnly(_) => None,
+    }
+}
+
+fn connect(display: Option<&str>) -> Result<(RustConnection, Window), ActivateError> {
+    let display = display.ok_or(ActivateError::NoDisplay)?;
+    open(display).ok_or(ActivateError::NoDisplay)
 }
 
 fn atom(connection: &RustConnection, name: &[u8]) -> Option<Atom> {
@@ -30,13 +35,15 @@ fn atom(connection: &RustConnection, name: &[u8]) -> Option<Atom> {
 }
 
 fn send_to_root(
+    caps: &SessionCapabilities,
     window: impl FnOnce(Window) -> Window + Send + 'static,
     name: &'static [u8],
     data: [u32; 5],
     deadline: Deadline,
 ) -> Result<(), ActivateError> {
+    let display = native_display(caps);
     bounded(deadline, Err(ActivateError::SendFailed), move || {
-        let (connection, root) = connect()?;
+        let (connection, root) = connect(display.as_deref())?;
         let kind = atom(&connection, name).ok_or(ActivateError::SendFailed)?;
         let event = ClientMessageEvent::new(32, window(root), kind, data);
         if deadline.is_expired() {
@@ -55,8 +62,13 @@ fn send_to_root(
     })
 }
 
-pub(super) fn switch_desktop(desktop: u32, deadline: Deadline) -> Result<(), ActivateError> {
+pub(super) fn switch_desktop(
+    caps: &SessionCapabilities,
+    desktop: u32,
+    deadline: Deadline,
+) -> Result<(), ActivateError> {
     send_to_root(
+        caps,
         |root| root,
         b"_NET_CURRENT_DESKTOP",
         [desktop, NO_TIMESTAMP, 0, 0, 0],
@@ -88,9 +100,14 @@ fn title_of(connection: &RustConnection, window: Window) -> String {
 
 /// The title of the active window when it is a dialog transient for `client`,
 /// which is what a modal dialog of the application is.
-pub(super) fn dialog_over(client: u32, deadline: Deadline) -> Option<String> {
+pub(super) fn dialog_over(
+    caps: &SessionCapabilities,
+    client: u32,
+    deadline: Deadline,
+) -> Option<String> {
+    let display = native_display(caps);
     bounded(deadline, None, move || {
-        let (connection, root) = connect().ok()?;
+        let (connection, root) = connect(display.as_deref()).ok()?;
         let active = first_window(&connection, root, atom(&connection, b"_NET_ACTIVE_WINDOW")?)?;
         if active == client {
             return None;
@@ -102,9 +119,10 @@ pub(super) fn dialog_over(client: u32, deadline: Deadline) -> Option<String> {
 
 /// Whether the input focus lies in `client`: the focus window is the client or
 /// one of its descendants.
-pub(crate) fn input_focus_in(client: u32, deadline: Deadline) -> bool {
+pub(crate) fn input_focus_in(caps: &SessionCapabilities, client: u32, deadline: Deadline) -> bool {
+    let display = native_display(caps);
     bounded(deadline, None, move || {
-        let (connection, root) = connect().ok()?;
+        let (connection, root) = connect(display.as_deref()).ok()?;
         let mut window = connection.get_input_focus().ok()?.reply().ok()?.focus;
         for _ in 0..FOCUS_DEPTH {
             if window == client {

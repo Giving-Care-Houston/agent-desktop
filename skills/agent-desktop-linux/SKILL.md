@@ -68,8 +68,7 @@ use a private session and runtime directory for isolated work.
 - A window can precede its content. Wait for the application's observable result; an accepted AT-SPI call or a changed selected value does not prove that handlers ran. Wait for each effect before another click.
 - `mouse-click --window-id <id> --window-xy X,Y` is headless: the live window frame places the point, the element under it takes the same click as `click <ref>`, and it never moves the pointer or raises the window. A click that would show a menu or open a dialog is refused with `POLICY_DENIED` without `--headed`. Side-specific modifiers such as `lsuper`, `rsuper`, `lalt`, `ralt`, `lctrl` and `rshift` name one physical key.
 - With `WAYLAND_DISPLAY` unset and `DISPLAY` naming an Xwayland, the window listing classifies frames as on a Wayland session: the display answers the `XWAYLAND` extension, so native Wayland windows are listed and the compositor frames are not read as X11 windows. An Xwayland that does not answer is read as plain X11.
-- Wayland refuses headed pointer input; window operations can use a mapped
-  Xwayland client, but native Wayland windows lack that route.
+- Wayland refuses headed pointer input. `status` shows `data.session.routes.pointer` as `unavailable`: use a sandbox; window operations can use a mapped Xwayland client; native Wayland windows lack that route.
 - Authorized physical `type` sends a newline as `Return` on X11 too and refuses a tab and other control characters.
   On Wayland it sends a newline as `Return` and a tab as `Tab`, which can submit a form or move focus instead of inserting literal text.
 - Wayland per-window screenshots are unsupported; display capture uses a portal that can ask for consent. `list-displays` reads Mutter's DisplayConfig, then the compositor's `wl_output` and `xdg_output`; a compositor that answers neither is `PLATFORM_NOT_SUPPORTED`.

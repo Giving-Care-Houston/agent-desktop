@@ -20,7 +20,7 @@ pub(crate) fn deliver(
     lease: &InteractionLease,
 ) -> Result<ActionResult, AdapterError> {
     deliver_in(
-        &LiveWorld { bus, lease },
+        &LiveWorld::new(bus, lease),
         action,
         element,
         request,

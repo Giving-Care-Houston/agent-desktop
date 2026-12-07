@@ -1,7 +1,7 @@
 use agent_desktop_core::{DeliverySemantics, ErrorCode, InteractionPolicy, RetryDisposition};
 
 use super::super::Request;
-use super::super::fake::{Fake, dialog, window};
+use super::super::fake::{Fake, dialog, wayland_session, window};
 use super::close;
 use crate::system::process::liveness::Liveness;
 use crate::system::x11::control::ControlRead;
@@ -123,7 +123,7 @@ fn a_windowless_live_process_is_refused_with_the_resident_suggestion() {
 fn a_windowless_process_on_a_wayland_session_is_not_supported_with_its_cause() {
     let mut world = Fake::new(Liveness::Alive);
     world.windows = ControlRead::Ready(Vec::new());
-    world.wayland = true;
+    world.caps = wayland_session();
     let error = close(&world, &request()).expect_err("refused");
     assert_eq!(error.code, ErrorCode::ActionNotSupported);
     assert_eq!(error.disposition, DeliverySemantics::not_delivered());
@@ -135,7 +135,7 @@ fn a_windowless_process_on_a_wayland_session_is_not_supported_with_its_cause() {
 fn a_wayland_session_with_no_xwayland_is_not_supported_with_its_cause() {
     let mut world = Fake::new(Liveness::Alive);
     world.windows = ControlRead::NotX11;
-    world.wayland = true;
+    world.caps = wayland_session();
     let error = close(&world, &request()).expect_err("refused");
     assert_eq!(error.code, ErrorCode::ActionNotSupported);
     assert_eq!(error.details.expect("details")["cause"], "wayland_session");
@@ -146,7 +146,7 @@ fn a_wayland_session_with_no_xwayland_is_not_supported_with_its_cause() {
 fn a_wayland_session_with_no_x11_manager_keeps_the_wayland_cause() {
     let mut world = Fake::new(Liveness::Alive);
     world.windows = ControlRead::NoManager;
-    world.wayland = true;
+    world.caps = wayland_session();
     let error = close(&world, &request()).expect_err("refused");
     assert_eq!(error.code, ErrorCode::ActionNotSupported);
     assert_eq!(error.details.expect("details")["cause"], "wayland_session");
@@ -159,7 +159,7 @@ fn a_wayland_session_with_no_x11_manager_keeps_the_wayland_cause() {
 fn a_windowless_process_that_exited_on_a_wayland_session_is_ok() {
     let mut world = Fake::new(Liveness::Alive);
     world.windows = ControlRead::Ready(Vec::new());
-    world.wayland = true;
+    world.caps = wayland_session();
     world.state_after_toplevels = Some(Liveness::Gone);
     close(&world, &request()).expect("it left meanwhile");
 }
@@ -168,7 +168,7 @@ fn a_windowless_process_that_exited_on_a_wayland_session_is_ok() {
 fn a_headless_graceful_close_on_wayland_with_xwayland_windows_fails_closed() {
     let mut world = Fake::new(Liveness::Alive);
     world.windows = ControlRead::Ready(vec![window(1)]);
-    world.wayland = true;
+    world.caps = wayland_session();
     world.exits_on_close = true;
 
     let error = close(&world, &request()).expect_err("unmonitored Wayland focus must fail closed");
@@ -183,7 +183,7 @@ fn a_headless_graceful_close_on_wayland_with_xwayland_windows_fails_closed() {
 fn a_headed_graceful_close_on_wayland_with_xwayland_windows_dispatches() {
     let mut world = Fake::new(Liveness::Alive);
     world.windows = ControlRead::Ready(vec![window(1)]);
-    world.wayland = true;
+    world.caps = wayland_session();
     world.exits_on_close = true;
     let headed = Request {
         policy: InteractionPolicy::headed(),

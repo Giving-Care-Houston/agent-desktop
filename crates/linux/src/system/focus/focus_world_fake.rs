@@ -28,7 +28,7 @@ pub(super) enum Grant {
 }
 
 pub(super) struct World {
-    pub(super) session: Session,
+    pub(super) caps: SessionCapabilities,
     pub(super) lookup: Lookup,
     pub(super) minimized: Option<bool>,
     pub(super) state: X11State,
@@ -82,7 +82,7 @@ pub(super) fn x11_client(id: u32, title: &str) -> X11Client {
 impl World {
     pub(super) fn new(active: Option<u32>) -> Self {
         Self {
-            session: Session::X11,
+            caps: SessionCapabilities::for_test(DesktopTransport::X11Native(":0".into()), None),
             lookup: Lookup::Found(facts()),
             minimized: Some(false),
             state: X11State::Ready {
@@ -148,8 +148,8 @@ impl ClientWorld for World {
 }
 
 impl FocusWorld for World {
-    fn session(&self) -> Session {
-        self.session
+    fn caps(&self) -> &SessionCapabilities {
+        &self.caps
     }
 
     fn lookup(&self, _pid: u32) -> Lookup {

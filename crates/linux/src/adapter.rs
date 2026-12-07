@@ -7,6 +7,20 @@ use agent_desktop_core::{
 };
 
 use crate::system::SharedBus;
+use crate::system::display::session_capabilities::SessionCapabilities;
+use crate::system::display::session_route::{Intent, Refusal, Route, route_for};
+use crate::system::display::session_services::Facts;
+
+fn wayland_pointer_session() -> bool {
+    matches!(
+        route_for(
+            &SessionCapabilities::current(),
+            &Facts::UNREAD,
+            Intent::Pointer
+        ),
+        Route::Unavailable(Refusal::WaylandSession)
+    )
+}
 
 pub struct LinuxAdapter {
     bus: SharedBus,
@@ -42,6 +56,21 @@ impl Default for LinuxAdapter {
 }
 
 impl ObservationOps for LinuxAdapter {
+    fn session_surface(&self, deadline: agent_desktop_core::Deadline) -> Option<serde_json::Value> {
+        let caps = crate::system::display::session_capabilities::SessionCapabilities::current();
+        let facts = if caps.wayland_desktop() {
+            caps.facts(deadline)
+        } else {
+            crate::system::display::session_services::Facts::UNREAD
+        };
+        let x11_answers = crate::system::display::session_status::x11_answers(&caps, deadline);
+        Some(crate::system::display::session_status::surface(
+            &caps,
+            &facts,
+            x11_answers,
+        ))
+    }
+
     fn is_nonspatial_target(&self, handle: &NativeHandle) -> bool {
         crate::system::tray::target_of(handle).is_some()
     }
@@ -264,19 +293,12 @@ impl ObservationOps for LinuxAdapter {
 
 impl InputOps for LinuxAdapter {
     fn physical_pointer_refusal(&self) -> Option<AdapterError> {
-        match crate::input::backend::backend() {
-            Ok(crate::input::backend::Backend::Wayland) => Some(
-                crate::input::wayland::keysym_send::pointer_refusal("physical pointer input"),
-            ),
-            _ => None,
-        }
+        wayland_pointer_session()
+            .then(|| crate::input::wayland::keysym_send::pointer_refusal("physical pointer input"))
     }
 
     fn keyboard_needs_window_activation(&self) -> bool {
-        !matches!(
-            crate::input::backend::backend(),
-            Ok(crate::input::backend::Backend::Wayland)
-        )
+        !wayland_pointer_session()
     }
 
     fn mouse_event(
@@ -284,7 +306,7 @@ impl InputOps for LinuxAdapter {
         event: MouseEvent,
         lease: &InteractionLease,
     ) -> Result<OperationReport, AdapterError> {
-        crate::input::deliver::mouse_event(&event, lease)
+        crate::input::deliver::mouse_event(&SessionCapabilities::current(), &event, lease)
     }
 
     fn mouse_click_for_window(
@@ -302,7 +324,7 @@ impl InputOps for LinuxAdapter {
         params: DragParams,
         lease: &InteractionLease,
     ) -> Result<OperationReport, AdapterError> {
-        crate::input::deliver::drag(&params, lease)
+        crate::input::deliver::drag(&SessionCapabilities::current(), &params, lease)
     }
 
     fn key_event(&self, _: &KeyCombo, _: bool, _: &InteractionLease) -> Result<(), AdapterError> {
@@ -316,7 +338,11 @@ impl InputOps for LinuxAdapter {
         format: ClipboardFormat,
         deadline: Deadline,
     ) -> Result<Option<ClipboardContent>, AdapterError> {
-        crate::input::clipboard::set_clear::get_clipboard(format, deadline)
+        crate::input::clipboard::set_clear::get_clipboard(
+            &SessionCapabilities::current(),
+            format,
+            deadline,
+        )
     }
 
     fn set_clipboard_content(
@@ -324,12 +350,19 @@ impl InputOps for LinuxAdapter {
         content: &ClipboardContent,
         lease: &InteractionLease,
     ) -> Result<OperationReport, AdapterError> {
-        crate::input::clipboard::set_clear::set_clipboard(content, lease)?;
+        crate::input::clipboard::set_clear::set_clipboard(
+            &SessionCapabilities::current(),
+            content,
+            lease,
+        )?;
         Ok(OperationReport::clipboard_written("clipboard-set", false))
     }
 
     fn clear_clipboard(&self, lease: &InteractionLease) -> Result<OperationReport, AdapterError> {
-        crate::input::clipboard::set_clear::clear_clipboard(lease)?;
+        crate::input::clipboard::set_clear::clear_clipboard(
+            &SessionCapabilities::current(),
+            lease,
+        )?;
         Ok(OperationReport::clipboard_written("clipboard-clear", false))
     }
 }

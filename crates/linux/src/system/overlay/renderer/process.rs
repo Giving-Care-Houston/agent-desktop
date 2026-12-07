@@ -14,6 +14,7 @@ use super::lifecycle::{ServeEffect, ServeEvent, ServeState, step};
 use super::serve::Server;
 use super::stage::Stage;
 use crate::input::clipboard::owner::owner_spawn_spec::protect_lease_descriptor;
+use crate::system::display::session_capabilities::DISPLAY_VARIABLE;
 
 /// Marks a process started as the renderer. Its value is the protocol
 /// generation, so a renderer from another build of the wire refuses to run.
@@ -74,7 +75,7 @@ pub(crate) fn build_command(
                 .into_iter()
                 .filter_map(|name| parent_env(name).map(|value| (name, value))),
         )
-        .env("DISPLAY", display)
+        .env(DISPLAY_VARIABLE, display)
         .env(CHILD_MARKER, GENERATION)
         .env(DISPLAY_ENV, display)
         .stdin(Stdio::null())

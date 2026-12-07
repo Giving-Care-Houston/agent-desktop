@@ -6,17 +6,17 @@ use agent_desktop_core::{
     AdapterError, Deadline, DeliverySemantics, ErrorCode, MouseButton, Point, Rect,
 };
 
-use crate::input::backend::Backend;
 use crate::input::delivery::Delivery;
 use crate::input::delivery::Gate;
 use crate::input::keyboard::keymap::Keymap;
 use crate::input::keyboard::keysym_step::KeysymStep;
 use crate::input::physical::target_world::PhysicalWorld;
 use crate::input::plan::Plan;
+use crate::system::display::session_route::{Intent, Refusal, Route};
 use crate::tree::AtspiElement;
 
 pub(crate) struct FakeWorld {
-    pub(crate) backend: Backend,
+    pub(crate) route: Route,
     pub(crate) reads: RefCell<VecDeque<Option<bool>>>,
     pub(crate) focus_reads: RefCell<VecDeque<bool>>,
     pub(crate) bounds: Option<Rect>,
@@ -29,16 +29,16 @@ pub(crate) struct FakeWorld {
 
 impl FakeWorld {
     pub(crate) fn x11() -> Self {
-        Self::on(Backend::X11(":0".to_owned()))
+        Self::on(Route::X11(":0".to_owned()))
     }
 
     pub(crate) fn wayland() -> Self {
-        Self::on(Backend::Wayland)
+        Self::on(Route::MutterRemoteDesktop)
     }
 
-    fn on(backend: Backend) -> Self {
+    fn on(route: Route) -> Self {
         Self {
-            backend,
+            route,
             reads: RefCell::new(VecDeque::from([Some(true)])),
             focus_reads: RefCell::new(VecDeque::from([true])),
             bounds: Some(Rect {
@@ -118,8 +118,13 @@ impl PhysicalWorld for FakeWorld {
         })
     }
 
-    fn backend(&self) -> Result<Backend, AdapterError> {
-        Ok(self.backend.clone())
+    fn route(&self, intent: Intent, _deadline: Deadline) -> Result<Route, AdapterError> {
+        Ok(match (&self.route, intent) {
+            (Route::MutterRemoteDesktop, Intent::Keyboard) | (Route::X11(_), _) => {
+                self.route.clone()
+            }
+            _ => Route::Unavailable(Refusal::WaylandSession),
+        })
     }
 
     fn keymap(&self, _deadline: Deadline) -> Result<Keymap, AdapterError> {

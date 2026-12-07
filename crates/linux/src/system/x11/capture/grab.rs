@@ -9,7 +9,7 @@ use super::grab_error::GrabError;
 use super::grab_rect::GrabRect;
 use super::visual::format_of;
 use crate::system::capture::pixels::{MAX_PIXELS, VisualFormat};
-use crate::system::display::display_server::{DisplayServer, session_server};
+use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
 use crate::system::x11::{MonitorFault, fault_of_connect, start};
 
 const ROOT: u32 = 0;
@@ -50,12 +50,12 @@ pub(crate) fn bounded_grab<T: Send + 'static>(
         .unwrap_or(Err(GrabError::Timeout))
 }
 
-fn display_of(server: DisplayServer) -> Result<String, GrabError> {
+fn display_of(caps: &SessionCapabilities) -> Result<String, GrabError> {
     let unreachable = |what: &str| GrabError::Fault(MonitorFault::Unreachable(what.to_owned()));
-    match server {
-        DisplayServer::X11(display) => Ok(display),
-        DisplayServer::Wayland => Err(unreachable("a Wayland session")),
-        DisplayServer::Unavailable(_) => Err(unreachable("no display")),
+    match caps.desktop() {
+        DesktopTransport::X11Native(display) => Ok(display.clone()),
+        DesktopTransport::Wayland(_) => Err(unreachable("a Wayland session")),
+        DesktopTransport::BusOnly(_) => Err(unreachable("no display")),
     }
 }
 
@@ -63,7 +63,7 @@ fn on_display<T: Send + 'static>(
     deadline: Deadline,
     work: impl FnOnce(&RustConnection, usize) -> Result<T, GrabError> + Send + 'static,
 ) -> Result<T, GrabError> {
-    let display = display_of(session_server())?;
+    let display = display_of(&SessionCapabilities::current())?;
     bounded_grab(deadline, move || {
         let (connection, screen) = crate::system::x11::bounded::connect(&display)
             .map_err(|error| GrabError::Fault(fault_of_connect(&error)))?;

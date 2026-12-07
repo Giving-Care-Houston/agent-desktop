@@ -5,6 +5,7 @@ use agent_desktop_core::{
 };
 
 use super::SharedBus;
+use crate::system::display::session_capabilities::SessionCapabilities;
 use crate::system::process::process_lookup::Lookup;
 use world::{Live, World};
 
@@ -78,7 +79,9 @@ pub(crate) fn close_app(
     policy: InteractionPolicy,
 ) -> Result<OperationReport, AdapterError> {
     let pid = app.pid.get();
+    let caps = SessionCapabilities::current();
     let live = Live {
+        caps: &caps,
         bus,
         pid,
         instance: app.process_instance.as_deref().unwrap_or_default(),

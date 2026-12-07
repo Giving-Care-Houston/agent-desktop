@@ -3,11 +3,11 @@ use agent_desktop_core::{
     StepMechanism,
 };
 
-use crate::input::backend::Backend;
 use crate::input::deliver::{ensure_budget, ensure_keyboard_policy};
 use crate::input::delivery::Gate;
 use crate::input::physical::frame_active::ActiveGate;
 use crate::input::physical::target_world::PhysicalWorld;
+use crate::system::display::session_route::{Intent, Route};
 use crate::tree::AtspiElement;
 
 pub(crate) fn target_steps(
@@ -22,7 +22,7 @@ pub(crate) fn target_steps(
     }
     ensure_keyboard_policy(policy)?;
     ensure_budget(deadline)?;
-    let backend = world.backend()?;
+    let route = world.route(Intent::Keyboard, deadline)?;
     let mut active = ActiveGate::new(world, element, deadline);
     crate::input::physical::keyboard_focus::prepare(world, element, deadline)?;
     let mut gate = || {
@@ -36,13 +36,13 @@ pub(crate) fn target_steps(
     gate()?;
     let operation = match action {
         Action::TypeText(text) => {
-            match &backend {
-                Backend::X11(_) => {
+            match &route {
+                Route::X11(_) => {
                     let map = world.keymap(deadline)?;
                     let plans = crate::input::keyboard::text_plan::plan_text(&map, text)?;
                     world.send_plans(plans, &mut gate, deadline)?;
                 }
-                Backend::Wayland => {
+                _ => {
                     let chunks = crate::input::keyboard::text_plan::plan_text_keysyms(text);
                     world.send_keysyms(&chunks, &mut gate, deadline)?;
                 }
@@ -50,12 +50,12 @@ pub(crate) fn target_steps(
             "type_text"
         }
         Action::PressKey(combo) => {
-            send_combo(world, &backend, combo, &mut gate, deadline)?;
+            send_combo(world, &route, combo, &mut gate, deadline)?;
             "press_key"
         }
         _ => return Err(AdapterError::not_supported(action.name())),
     };
-    Ok(vec![physical_step(&backend, operation)])
+    Ok(vec![physical_step(&route, operation)])
 }
 
 pub(crate) fn press_key_global_steps(
@@ -64,9 +64,9 @@ pub(crate) fn press_key_global_steps(
     deadline: Deadline,
 ) -> Result<Vec<ActionStep>, AdapterError> {
     ensure_budget(deadline)?;
-    let backend = world.backend()?;
-    send_combo(world, &backend, combo, &mut || Ok(()), deadline)?;
-    Ok(vec![physical_step(&backend, "press_key")])
+    let route = world.route(Intent::Keyboard, deadline)?;
+    send_combo(world, &route, combo, &mut || Ok(()), deadline)?;
+    Ok(vec![physical_step(&route, "press_key")])
 }
 
 /// Presses a chord for one process under the caller's focus gate. The gate
@@ -81,21 +81,17 @@ pub(crate) fn press_for_process(
     deadline: Deadline,
 ) -> Result<ActionResult, AdapterError> {
     ensure_budget(deadline)?;
-    let backend = world.backend()?;
-    let mut worded_gate = || gate().map_err(|error| worded_for(error, policy, &backend));
+    let route = world.route(Intent::Keyboard, deadline)?;
+    let mut worded_gate = || gate().map_err(|error| worded_for(error, policy, &route));
     worded_gate()?;
-    send_combo(world, &backend, combo, &mut worded_gate, deadline)?;
+    send_combo(world, &route, combo, &mut worded_gate, deadline)?;
     Ok(ActionResult::from_execution(
         &Action::PressKey(combo.clone()),
-        vec![physical_step(&backend, "press_key")],
+        vec![physical_step(&route, "press_key")],
     ))
 }
 
-fn worded_for(
-    mut error: AdapterError,
-    policy: InteractionPolicy,
-    backend: &Backend,
-) -> AdapterError {
+fn worded_for(mut error: AdapterError, policy: InteractionPolicy, route: &Route) -> AdapterError {
     let focus = error
         .details
         .as_ref()
@@ -105,7 +101,7 @@ fn worded_for(
     if !focus {
         return error;
     }
-    let (message, suggestion) = if matches!(backend, Backend::Wayland) {
+    let (message, suggestion) = if !matches!(route, Route::X11(_)) {
         (
             "The target application's active window could not be confirmed, so no key was sent",
             "On Wayland, bring the target window to the front yourself, then use global press without --app, --window-id or --headed; global keys go to the focused window and automatic activation is unavailable".to_owned(),
@@ -130,18 +126,22 @@ fn worded_for(
 
 fn send_combo(
     world: &impl PhysicalWorld,
-    backend: &Backend,
+    route: &Route,
     combo: &KeyCombo,
     gate: Gate<'_>,
     deadline: Deadline,
 ) -> Result<(), AdapterError> {
-    match backend {
-        Backend::X11(_) => {
+    match route {
+        Route::X11(_) => {
             let map = world.keymap(deadline)?;
             let plan = crate::input::keyboard::key_plan::plan_combo(&map, combo)?;
             world.send_plans(vec![plan], gate, deadline)?;
         }
-        Backend::Wayland => {
+        Route::MutterRemoteDesktop
+        | Route::PortalScreenshot
+        | Route::WlClipboardTool
+        | Route::Unknown
+        | Route::Unavailable(_) => {
             let keys = crate::input::keyboard::key_plan::plan_keysyms(combo)?;
             world.send_keysyms(&[keys], gate, deadline)?;
         }
@@ -149,12 +149,27 @@ fn send_combo(
     Ok(())
 }
 
-fn physical_step(backend: &Backend, operation: &'static str) -> ActionStep {
-    let label = match (backend, operation) {
-        (Backend::X11(_), "type_text") => "XTEST.type_text",
-        (Backend::X11(_), _) => "XTEST.press_key",
-        (Backend::Wayland, "type_text") => "RemoteDesktop.type_text",
-        (Backend::Wayland, _) => "RemoteDesktop.press_key",
+fn physical_step(route: &Route, operation: &'static str) -> ActionStep {
+    let typing = operation == "type_text";
+    let label = match (route, typing) {
+        (Route::X11(_), true) => "XTEST.type_text",
+        (Route::X11(_), false) => "XTEST.press_key",
+        (
+            Route::MutterRemoteDesktop
+            | Route::PortalScreenshot
+            | Route::WlClipboardTool
+            | Route::Unknown
+            | Route::Unavailable(_),
+            true,
+        ) => "RemoteDesktop.type_text",
+        (
+            Route::MutterRemoteDesktop
+            | Route::PortalScreenshot
+            | Route::WlClipboardTool
+            | Route::Unknown
+            | Route::Unavailable(_),
+            false,
+        ) => "RemoteDesktop.press_key",
     };
     ActionStep::succeeded(label)
         .with_mechanism(StepMechanism::PhysicalSynthetic)

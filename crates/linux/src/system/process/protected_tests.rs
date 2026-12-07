@@ -147,13 +147,14 @@ fn a_husk_an_empty_tree_and_an_unreadable_tree_show_no_window() {
 
 #[test]
 fn an_unreachable_display_is_reported_as_the_display_not_as_unproven_ownership() {
-    use crate::system::display::display_cause::Cause;
-    use crate::system::display::display_unavailable::Unavailable;
-    let error = socket_of(DisplayServer::Unavailable(Unavailable {
-        cause: Cause::Missing,
-        detail: "DISPLAY=:999 names a server that is not running".to_owned(),
-    }))
-    .expect_err("no socket without a display");
+    use crate::system::display::display_error::DisplayCause;
+    let caps = SessionCapabilities::for_test(
+        DesktopTransport::BusOnly(DisplayCause::Missing {
+            address: "DISPLAY=:999 names a server that is not running".to_owned(),
+        }),
+        None,
+    );
+    let error = socket_of(&caps).expect_err("no socket without a display");
     assert_eq!(error.code, ErrorCode::PlatformNotSupported);
     assert!(error.message.contains("display server is not running"));
 }

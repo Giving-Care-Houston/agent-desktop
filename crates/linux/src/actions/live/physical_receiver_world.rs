@@ -3,12 +3,12 @@ use std::time::Duration;
 
 use agent_desktop_core::{AdapterError, Deadline, Point, Rect};
 
-use crate::input::backend::Backend;
 use crate::input::delivery::{Delivery, Gate};
 use crate::input::keyboard::keymap::Keymap;
 use crate::input::keyboard::keysym_step::KeysymStep;
 use crate::input::physical::target_world::{LiveWorld, PhysicalWorld};
 use crate::input::plan::Plan;
+use crate::system::display::session_route::{Intent, Route};
 use crate::tree::AtspiElement;
 
 pub(in crate::actions) struct ReceiverWorld<'a> {
@@ -28,8 +28,8 @@ impl<'a> ReceiverWorld<'a> {
 }
 
 impl PhysicalWorld for ReceiverWorld<'_> {
-    fn backend(&self) -> Result<Backend, AdapterError> {
-        self.live.backend()
+    fn route(&self, intent: Intent, deadline: Deadline) -> Result<Route, AdapterError> {
+        self.live.route(intent, deadline)
     }
 
     fn focus_target(&self, element: &AtspiElement, deadline: Deadline) -> Result<(), AdapterError> {

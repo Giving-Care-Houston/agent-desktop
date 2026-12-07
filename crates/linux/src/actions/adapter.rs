@@ -4,7 +4,7 @@ use agent_desktop_core::{
 
 use crate::actions::headed_focus::headed_focus_on;
 use crate::adapter::LinuxAdapter;
-use crate::system::display::display_server::session_server;
+use crate::system::display::session_capabilities::SessionCapabilities;
 
 impl LinuxAdapter {
     fn deliver(
@@ -36,6 +36,10 @@ impl LinuxAdapter {
     }
 }
 
+fn session_headed_focus(request: &ActionRequest) -> Option<agent_desktop_core::HeadedFocus> {
+    headed_focus_on(&SessionCapabilities::current(), request)
+}
+
 impl ActionOps for LinuxAdapter {
     fn headed_focus_for_ref(
         &self,
@@ -43,7 +47,7 @@ impl ActionOps for LinuxAdapter {
         request: &ActionRequest,
         _deadline: Deadline,
     ) -> Result<Option<agent_desktop_core::HeadedFocus>, AdapterError> {
-        Ok(headed_focus_on(&session_server(), request))
+        Ok(session_headed_focus(request))
     }
 
     fn headed_focus(
@@ -52,7 +56,7 @@ impl ActionOps for LinuxAdapter {
         request: &ActionRequest,
         _deadline: Deadline,
     ) -> Result<Option<agent_desktop_core::HeadedFocus>, AdapterError> {
-        Ok(headed_focus_on(&session_server(), request))
+        Ok(session_headed_focus(request))
     }
 
     fn foreground_effect(

@@ -4,9 +4,11 @@ use agent_desktop_core::{
 };
 use serde_json::json;
 
-use crate::input::backend::Backend;
 use crate::input::physical::target_keyboard::press_for_process;
 use crate::input::physical::target_world::{LiveWorld, PhysicalWorld};
+use crate::system::display::display_error::display_cause_error;
+use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
+use crate::system::display::session_route::{Intent, Route};
 use crate::system::process::process_lookup::Lookup;
 use crate::system::window::window_ops::{require_complete_frames, windows_of_process};
 use crate::system::x11::stacking::stacking_source::StackingSource;
@@ -108,14 +110,14 @@ fn not_active(process: &ProcessIdentity, cause: &'static str) -> AdapterError {
 
 fn require_active(
     world: &impl KeyWorld,
-    backend: &Backend,
+    route: &Route,
     process: &ProcessIdentity,
     window: Option<&WindowInfo>,
     deadline: Deadline,
 ) -> Result<(), AdapterError> {
     let pid = process.pid.get();
     let display_active =
-        !matches!(backend, Backend::X11(_)) || world.active_client_pid(deadline) == Some(pid);
+        !matches!(route, Route::X11(_)) || world.active_client_pid(deadline) == Some(pid);
     if !display_active {
         return Err(match window {
             Some(window) => window_not_active(window),
@@ -201,13 +203,24 @@ fn press_in(
         policy,
         deadline,
     } = request;
-    let backend = physical.backend()?;
+    let route = physical.route(Intent::Keyboard, deadline)?;
     let mut gate = || {
         require_process(keys, process)?;
-        require_active(keys, &backend, process, window, deadline)
+        require_active(keys, &route, process, window, deadline)
     };
     let result = press_for_process(physical, combo, policy, &mut gate, deadline)?;
     after_delivery(keys, process, result)
+}
+
+pub(super) fn require_display(
+    caps: &SessionCapabilities,
+    deadline: Deadline,
+) -> Result<(), AdapterError> {
+    match caps.desktop() {
+        DesktopTransport::X11Native(_) => caps.require_x11(deadline).map(|_| ()),
+        DesktopTransport::Wayland(_) => Ok(()),
+        DesktopTransport::BusOnly(cause) => Err(display_cause_error(cause)),
+    }
 }
 
 pub(crate) fn press_key_for_app(
@@ -217,10 +230,11 @@ pub(crate) fn press_key_for_app(
     policy: InteractionPolicy,
     lease: &InteractionLease,
 ) -> Result<ActionResult, AdapterError> {
-    crate::system::display::display_server::require(lease.deadline())
+    let caps = SessionCapabilities::current();
+    require_display(&caps, lease.deadline())
         .map_err(|error| error.with_disposition(DeliverySemantics::not_delivered()))?;
     press_in(Press {
-        physical: &LiveWorld { bus, lease },
+        physical: &LiveWorld::with_caps(bus, lease, caps),
         keys: &LiveKeys { bus },
         process: &process,
         window: None,
@@ -237,7 +251,8 @@ pub(crate) fn press_key_for_window(
     policy: InteractionPolicy,
     lease: &InteractionLease,
 ) -> Result<ActionResult, AdapterError> {
-    crate::system::display::display_server::require(lease.deadline())
+    let caps = SessionCapabilities::current();
+    require_display(&caps, lease.deadline())
         .map_err(|error| error.with_disposition(DeliverySemantics::not_delivered()))?;
     let instance = window
         .process_instance
@@ -245,7 +260,7 @@ pub(crate) fn press_key_for_window(
         .filter(|instance| !instance.is_empty())
         .ok_or_else(window_identity_missing)?;
     press_in(Press {
-        physical: &LiveWorld { bus, lease },
+        physical: &LiveWorld::with_caps(bus, lease, caps),
         keys: &LiveKeys { bus },
         process: &ProcessIdentity::new(window.pid, instance),
         window: Some(window),

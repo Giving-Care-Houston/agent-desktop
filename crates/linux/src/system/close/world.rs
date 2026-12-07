@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use agent_desktop_core::{AdapterError, Deadline};
 
-use crate::system::display::display_server::{DisplayServer, session_server};
+use crate::system::display::session_capabilities::SessionCapabilities;
 use crate::system::menu::nested_dialogs::NestedDialogs;
 use crate::system::menu::surfaces;
 use crate::system::process::liveness::{self, Liveness};
@@ -37,7 +37,7 @@ pub(super) trait World {
     fn request_close(&self, window: u32) -> Result<(), ControlError>;
     fn signal(&self, signal: Signal) -> Result<Sent, AdapterError>;
     fn timeout_error(&self) -> AdapterError;
-    fn on_wayland(&self) -> bool;
+    fn caps(&self) -> &SessionCapabilities;
 }
 
 pub(super) struct Live<'a> {
@@ -46,11 +46,12 @@ pub(super) struct Live<'a> {
     pub(super) instance: &'a str,
     pub(super) deadline: Deadline,
     pub(super) started: Instant,
+    pub(super) caps: &'a SessionCapabilities,
 }
 
 impl World for Live<'_> {
     fn is_protected(&self) -> Result<bool, AdapterError> {
-        protected::is_protected(self.bus, self.pid, self.instance, self.deadline)
+        protected::is_protected(self.caps, self.bus, self.pid, self.instance, self.deadline)
     }
 
     fn facts(&self) -> Lookup {
@@ -106,7 +107,7 @@ impl World for Live<'_> {
         self.deadline.timeout_error()
     }
 
-    fn on_wayland(&self) -> bool {
-        matches!(session_server(), DisplayServer::Wayland)
+    fn caps(&self) -> &SessionCapabilities {
+        self.caps
     }
 }

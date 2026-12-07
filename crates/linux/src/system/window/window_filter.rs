@@ -1,4 +1,6 @@
 use super::native_group::{self, unproven};
+use crate::system::display::display_error::display_cause_error;
+use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
 use crate::system::process::protected::{DisplayOwner, is_helper_surface};
 use crate::system::registry::listed_window;
 use crate::system::x11::X11Client;
@@ -13,14 +15,13 @@ use std::collections::{HashMap, HashSet};
 /// the compositor have no native window to prove; they are classified as on a
 /// Wayland session. `is_xwayland` is read only for an X11 display.
 fn reads_x11(
-    server: crate::system::display::display_server::DisplayServer,
+    caps: &SessionCapabilities,
     is_xwayland: impl FnOnce() -> bool,
 ) -> Result<bool, agent_desktop_core::AdapterError> {
-    use crate::system::display::display_server::DisplayServer;
-    match server {
-        DisplayServer::Wayland => Ok(false),
-        DisplayServer::X11(_) => Ok(!is_xwayland()),
-        DisplayServer::Unavailable(why) => Err(crate::system::display::unreachable(why)
+    match caps.desktop() {
+        DesktopTransport::Wayland(_) => Ok(false),
+        DesktopTransport::X11Native(_) => Ok(!is_xwayland()),
+        DesktopTransport::BusOnly(cause) => Err(display_cause_error(cause)
             .with_disposition(agent_desktop_core::DeliverySemantics::not_delivered())),
     }
 }
@@ -113,7 +114,6 @@ pub(in crate::system) fn without_helpers(
     windows: Vec<listed_window::ListedWindow>,
     deadline: agent_desktop_core::Deadline,
 ) -> Result<Vec<listed_window::ListedWindow>, agent_desktop_core::AdapterError> {
-    use crate::system::display::display_server::session_server;
     use crate::system::x11::{
         DisplayReader, X11Source, X11State, control, window::window_kind::WindowKind,
     };
@@ -121,10 +121,9 @@ pub(in crate::system) fn without_helpers(
     if windows.iter().all(|window| window.unshown) {
         return Ok(windows);
     }
-    if !reads_x11(session_server(), || {
-        crate::system::x11::control::is_xwayland(deadline)
-    })? {
-        let owner = DisplayOwner::read(deadline);
+    let caps = SessionCapabilities::current();
+    if !reads_x11(&caps, || crate::system::x11::control::is_xwayland(deadline))? {
+        let owner = DisplayOwner::read(&caps, deadline);
         return without_owner_frames(
             windows,
             |pid| owner.is_owner(pid).unwrap_or(false),
@@ -198,7 +197,7 @@ pub(in crate::system) fn without_helpers(
         &windows,
         &population,
         |pid| {
-            let owner = owner.get_or_init(|| DisplayOwner::read(deadline));
+            let owner = owner.get_or_init(|| DisplayOwner::read(&caps, deadline));
             is_helper_surface(pid, owner).unwrap_or(false)
         },
         deadline,

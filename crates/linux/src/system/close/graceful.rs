@@ -78,7 +78,7 @@ fn fan_out(
 fn request_close(world: &impl World, request: &Request<'_>) -> Result<bool, AdapterError> {
     let windows = match world.toplevels() {
         ControlRead::Ready(windows) => windows,
-        ControlRead::NotX11 | ControlRead::NoManager if world.on_wayland() => {
+        ControlRead::NotX11 | ControlRead::NoManager if world.caps().wayland_desktop() => {
             return unless_gone(world, refusal::wayland_session(request));
         }
         ControlRead::NotX11 | ControlRead::NoManager => {
@@ -97,14 +97,14 @@ fn request_close(world: &impl World, request: &Request<'_>) -> Result<bool, Adap
         Liveness::Alive => {}
     }
     if windows.is_empty() {
-        let refused = if world.on_wayland() {
+        let refused = if world.caps().wayland_desktop() {
             refusal::wayland_session(request)
         } else {
             refusal::windowless(request)
         };
         return unless_gone(world, refused);
     }
-    if world.on_wayland() && !request.policy.allow_focus_steal {
+    if world.caps().wayland_desktop() && !request.policy.allow_focus_steal {
         return Err(refusal::wayland_headless_graceful(request));
     }
     let standing = match Standing::of(world, windows) {

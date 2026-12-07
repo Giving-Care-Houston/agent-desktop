@@ -5,7 +5,6 @@ use agent_desktop_core::{
 
 use serde_json::json;
 
-use super::backend::{Backend, backend};
 use super::delivery::{Delivery, Gate};
 use super::keyboard::keysym_step::KeysymStep;
 use super::mouse::drag_plan::plan_drag;
@@ -13,30 +12,43 @@ use super::mouse::pointer_report::with_event_count;
 use super::plan::Plan;
 use super::wayland::keysym_send;
 use super::x11::{mouse_send, session};
+use crate::system::display::session_capabilities::SessionCapabilities;
+use crate::system::display::session_route::{Intent, Route, input_route};
 
 pub(crate) fn send_plans(
+    caps: &SessionCapabilities,
     plans: Vec<Plan>,
     gate: Gate<'_>,
     lease: &InteractionLease,
 ) -> Result<Delivery, AdapterError> {
-    match backend()? {
-        Backend::X11(display) => session::run(&display, plans, gate, lease),
-        Backend::Wayland => Err(keysym_send::pointer_refusal("pointer_and_chord_input")),
+    match input_route(caps, Intent::Pointer, lease.deadline())? {
+        Route::X11(display) => session::run(&display, plans, gate, lease),
+        Route::MutterRemoteDesktop
+        | Route::PortalScreenshot
+        | Route::WlClipboardTool
+        | Route::Unknown
+        | Route::Unavailable(_) => Err(keysym_send::pointer_refusal("pointer_and_chord_input")),
     }
 }
 
 pub(crate) fn send_keysyms(
+    caps: &SessionCapabilities,
     chunks: &[Vec<KeysymStep>],
     gate: Gate<'_>,
     deadline: Deadline,
 ) -> Result<Delivery, AdapterError> {
-    match backend()? {
-        Backend::X11(_) => Err(AdapterError::not_supported("x11_keysym_input")),
-        Backend::Wayland => keysym_send::send_chunks(chunks, gate, deadline),
+    match input_route(caps, Intent::Keyboard, deadline)? {
+        Route::X11(_) => Err(AdapterError::not_supported("x11_keysym_input")),
+        Route::MutterRemoteDesktop
+        | Route::PortalScreenshot
+        | Route::WlClipboardTool
+        | Route::Unknown
+        | Route::Unavailable(_) => keysym_send::send_chunks(chunks, gate, deadline),
     }
 }
 
 pub(crate) fn mouse_event(
+    caps: &SessionCapabilities,
     event: &MouseEvent,
     lease: &InteractionLease,
 ) -> Result<OperationReport, AdapterError> {
@@ -47,8 +59,8 @@ pub(crate) fn mouse_event(
         MouseEventKind::Up => return Err(super::standalone::reject_standalone("mouse_event up")),
         _ => {}
     }
-    match backend()? {
-        Backend::X11(display) => {
+    match input_route(caps, Intent::Pointer, lease.deadline())? {
+        Route::X11(display) => {
             let plans = mouse_send::plans_for(&display, event, lease)?;
             let delivery = session::run(&display, plans, &mut || Ok(()), lease)?;
             Ok(with_event_count(
@@ -56,17 +68,22 @@ pub(crate) fn mouse_event(
                 &delivery,
             ))
         }
-        Backend::Wayland => Err(keysym_send::pointer_refusal("mouse_event")),
+        Route::MutterRemoteDesktop
+        | Route::PortalScreenshot
+        | Route::WlClipboardTool
+        | Route::Unknown
+        | Route::Unavailable(_) => Err(keysym_send::pointer_refusal("mouse_event")),
     }
 }
 
 pub(crate) fn drag(
+    caps: &SessionCapabilities,
     params: &DragParams,
     lease: &InteractionLease,
 ) -> Result<OperationReport, AdapterError> {
     let deadline = lease.deadline();
-    match backend()? {
-        Backend::X11(display) => {
+    match input_route(caps, Intent::Pointer, deadline)? {
+        Route::X11(display) => {
             let plan = plan_drag(params, deadline)?;
             let delivery = session::run(&display, vec![plan], &mut || Ok(()), lease)?;
             Ok(with_event_count(
@@ -74,7 +91,11 @@ pub(crate) fn drag(
                 &delivery,
             ))
         }
-        Backend::Wayland => Err(keysym_send::pointer_refusal("drag")),
+        Route::MutterRemoteDesktop
+        | Route::PortalScreenshot
+        | Route::WlClipboardTool
+        | Route::Unknown
+        | Route::Unavailable(_) => Err(keysym_send::pointer_refusal("drag")),
     }
 }
 

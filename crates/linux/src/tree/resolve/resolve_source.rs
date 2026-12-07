@@ -18,6 +18,17 @@ use crate::tree::walk::level::Level;
 use crate::tree::walk::walker::walk_tree;
 use crate::tree::{AtspiElement, WalkLimits};
 
+fn require_display(deadline: Deadline) -> Result<(), AdapterError> {
+    use crate::system::display::display_error::display_cause_error;
+    use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
+    let caps = SessionCapabilities::current();
+    match caps.desktop() {
+        DesktopTransport::BusOnly(cause) => Err(display_cause_error(cause)),
+        DesktopTransport::X11Native(_) => caps.require_x11(deadline).map(|_| ()),
+        DesktopTransport::Wayland(_) => Ok(()),
+    }
+}
+
 fn unanswered() -> AdapterError {
     AdapterError::timeout("The accessible object did not answer in time")
 }
@@ -33,7 +44,7 @@ pub(crate) struct BusSource<'a> {
 
 impl<'a> BusSource<'a> {
     pub(crate) fn open(bus: &'a SharedBus, deadline: Deadline) -> Result<Self, AdapterError> {
-        crate::system::display::display_server::require(deadline)?;
+        require_display(deadline)?;
         let connection = bus.get(deadline)?.inner().clone();
         Ok(Self {
             bus,

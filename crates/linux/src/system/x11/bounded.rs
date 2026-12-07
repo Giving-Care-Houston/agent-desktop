@@ -203,11 +203,23 @@ fn attempt_with_reset_retry<T>(
 /// server answers again once it is done reinitialising. The display is
 /// resolved before the first attempt, so no retry repeats hostname resolution.
 pub(crate) fn connect(display: &str) -> Result<(RustConnection, usize), ConnectError> {
-    connect_with(display, |host, port| {
-        (host, port)
-            .to_socket_addrs()
-            .map(|addresses| addresses.collect())
+    connect_noting(display, || {
+        crate::system::display::session_capabilities::SessionCapabilities::current()
+            .forget_x11_answer()
     })
+}
+
+pub(super) fn connect_noting(
+    display: &str,
+    lost: impl FnOnce(),
+) -> Result<(RustConnection, usize), ConnectError> {
+    let result = connect_with(display, |host, port| {
+        (host, port).to_socket_addrs().map(Iterator::collect)
+    });
+    if matches!(result, Err(ConnectError::IoError(_))) {
+        lost();
+    }
+    result
 }
 
 fn connect_with(

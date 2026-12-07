@@ -11,6 +11,7 @@ use zbus::{AsyncDrop, Connection, MatchRule, MessageStream, connection::Builder}
 
 use super::wake_state::WakeState;
 use crate::system::bus::classify;
+use crate::system::context::cached_connection::Endpoints;
 use crate::system::{SharedBus, within};
 
 type Relevant = Box<dyn Fn(&zbus::Message) -> bool + Send>;
@@ -105,9 +106,9 @@ async fn read(
     .await;
 }
 
-fn session(deadline: Deadline) -> Result<Connection, AdapterError> {
+fn session(endpoints: &Endpoints, deadline: Deadline) -> Result<Connection, AdapterError> {
     within(deadline, async {
-        Builder::session()
+        Builder::address(endpoints.session_address())
             .map_err(|error| classify(&error))?
             .build()
             .await
@@ -168,7 +169,13 @@ impl Subscription {
         relevant: Relevant,
         deadline: Deadline,
     ) -> Result<Self, AdapterError> {
-        Self::listen(&session(deadline)?, rule, keep, relevant, deadline)
+        Self::listen(
+            &session(&Endpoints::current(), deadline)?,
+            rule,
+            keep,
+            relevant,
+            deadline,
+        )
     }
 
     /// The signals held since the last call.
@@ -196,7 +203,7 @@ impl Subscription {
             }
             None => Vec::new(),
         };
-        let session = session(deadline)?;
+        let session = session(&Endpoints::current(), deadline)?;
         let connection = within(deadline, async {
             let reply = session
                 .call_method(
@@ -285,3 +292,7 @@ impl Drop for Subscription {
 #[cfg(test)]
 #[path = "subscription_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "subscription_endpoint_tests.rs"]
+mod endpoint_tests;

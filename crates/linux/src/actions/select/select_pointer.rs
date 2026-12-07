@@ -29,10 +29,7 @@ pub(crate) struct LivePointer<'a> {
 
 impl LivePointer<'_> {
     fn world(&self) -> LiveWorld<'_> {
-        LiveWorld {
-            bus: self.bus,
-            lease: self.lease,
-        }
+        LiveWorld::new(self.bus, self.lease)
     }
 }
 

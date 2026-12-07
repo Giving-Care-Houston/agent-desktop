@@ -92,10 +92,6 @@ fn manager_hint(manager: &str) -> String {
         format!(
             "{manager} lists minimized windows in the client list menu on a middle click of the desktop; choose the window there, then retry"
         )
-    } else if lower.contains("gnome") || lower.contains("mutter") {
-        format!(
-            "{manager} shows minimized windows in the Activities Overview; choose the window there, then retry"
-        )
     } else {
         format!(
             "{manager} did not bring the window back; bring it back through {manager}, then retry"

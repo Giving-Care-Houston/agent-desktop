@@ -6,22 +6,21 @@ use x11rb::rust_connection::RustConnection;
 use super::control::ControlRead;
 use super::control::activate_error::ActivateError;
 use super::stacking::bounded;
-use crate::system::display::display_server::{DisplayServer, session_server};
+use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
 
 /// The display window control reaches: the X11 session's own, or on a
 /// Wayland session the display of its Xwayland, which `DISPLAY` names.
 pub(super) fn x11_display() -> Option<String> {
-    match session_server() {
-        DisplayServer::X11(display) => Some(display),
-        DisplayServer::Wayland => xwayland_display(),
-        DisplayServer::Unavailable(..) => None,
-    }
+    SessionCapabilities::current()
+        .x11_control()
+        .map(str::to_owned)
 }
 
-fn xwayland_display() -> Option<String> {
-    std::env::var("DISPLAY")
-        .ok()
-        .filter(|display| !display.is_empty())
+pub(super) fn native_display(caps: &SessionCapabilities) -> Option<String> {
+    match caps.desktop() {
+        DesktopTransport::X11Native(display) => Some(display.clone()),
+        _ => None,
+    }
 }
 
 pub(super) fn connect() -> Result<(RustConnection, u32), ActivateError> {
@@ -36,27 +35,28 @@ pub(super) fn route<T: Send + 'static>(
     deadline: Deadline,
     read: impl FnOnce(String) -> ControlRead<T> + Send + 'static,
 ) -> ControlRead<T> {
-    route_for(session_server(), xwayland_display(), deadline, read)
+    route_for(&SessionCapabilities::current(), deadline, read)
 }
 
 pub(super) fn route_for<T: Send + 'static>(
-    server: DisplayServer,
-    xwayland: Option<String>,
+    caps: &SessionCapabilities,
     deadline: Deadline,
     read: impl FnOnce(String) -> ControlRead<T> + Send + 'static,
 ) -> ControlRead<T> {
-    match (server, xwayland) {
-        (DisplayServer::X11(display), _) => {
+    match (caps.desktop(), caps.xwayland()) {
+        (DesktopTransport::X11Native(display), _) => {
+            let display = display.clone();
             bounded(deadline, ControlRead::Unavailable, move || read(display))
         }
-        (DisplayServer::Wayland, Some(display)) => {
+        (DesktopTransport::Wayland(_), Some(display)) => {
+            let display = display.to_owned();
             match bounded(deadline, ControlRead::Unavailable, move || read(display)) {
                 ControlRead::Unavailable => ControlRead::NotX11,
                 answered => answered,
             }
         }
-        (DisplayServer::Wayland, None) => ControlRead::NotX11,
-        (DisplayServer::Unavailable(..), _) => ControlRead::Unavailable,
+        (DesktopTransport::Wayland(_), None) => ControlRead::NotX11,
+        (DesktopTransport::BusOnly(_), _) => ControlRead::Unavailable,
     }
 }
 

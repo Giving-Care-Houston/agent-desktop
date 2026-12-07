@@ -4,7 +4,8 @@ use agent_desktop_core::{AdapterError, Deadline, ErrorCode, PermissionReport, Pe
 
 use crate::system::SharedBus;
 use crate::system::bus::probe_registry;
-use crate::system::display::route::{Route, current};
+use crate::system::display::session_capabilities::SessionCapabilities;
+use crate::system::display::session_route::{Route, capture_route};
 use crate::system::x11::capture::grab::{DisplayGrabber, Grabber};
 
 const CAPTURE_PROBE_SLICE: Duration = Duration::from_millis(1_000);
@@ -15,7 +16,7 @@ pub(crate) fn report(
 ) -> Result<PermissionReport, AdapterError> {
     crate::input::x11::stale_release::sweep();
     let capture = capture_availability(
-        current(),
+        capture_route(&SessionCapabilities::current()),
         &DisplayGrabber,
         deadline.capped(CAPTURE_PROBE_SLICE),
     );

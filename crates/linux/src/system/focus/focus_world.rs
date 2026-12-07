@@ -1,10 +1,10 @@
-use std::{cell::RefCell, time::Duration};
+use std::{cell::RefCell, sync::Arc, time::Duration};
 
 use agent_desktop_core::{AdapterError, Deadline, SignalFilter, WaitWakeup, WindowInfo};
 
-use super::focus_window::{FocusWorld, Session};
+use super::focus_window::FocusWorld;
 use crate::system::bus::bus_deadline::within;
-use crate::system::display::display_server::{DisplayServer, session_server};
+use crate::system::display::session_capabilities::SessionCapabilities;
 use crate::system::focus::focus_frame_view::FrameView;
 use crate::system::focus::restore_minimized::{self, Lifted};
 use crate::system::menu::menu_focus;
@@ -45,6 +45,7 @@ pub(in crate::system) struct LiveWorld<'a> {
     frame: AtspiElement,
     owner: agent_desktop_core::ProcessIdentity,
     deadline: Deadline,
+    caps: Arc<SessionCapabilities>,
     wake: RefCell<Option<crate::system::signal::subscription::Subscription>>,
 }
 
@@ -52,6 +53,7 @@ impl<'a> LiveWorld<'a> {
     pub(in crate::system) fn new(
         bus: &'a SharedBus,
         win: &WindowInfo,
+        caps: Arc<SessionCapabilities>,
         deadline: Deadline,
     ) -> Result<Self, AdapterError> {
         let (bus_name, path) = window_id::decode(&win.id)?;
@@ -63,6 +65,7 @@ impl<'a> LiveWorld<'a> {
                 win.process_instance.clone().unwrap_or_default(),
             ),
             deadline,
+            caps,
             wake: RefCell::new(None),
         })
     }
@@ -97,12 +100,8 @@ impl FocusWorld for LiveWorld<'_> {
         std::thread::sleep(deadline.remaining());
     }
 
-    fn session(&self) -> Session {
-        match session_server() {
-            DisplayServer::X11(_) => Session::X11,
-            DisplayServer::Wayland => Session::Wayland,
-            DisplayServer::Unavailable(..) => Session::NoDisplay,
-        }
+    fn caps(&self) -> &SessionCapabilities {
+        &self.caps
     }
 
     fn lookup(&self, pid: u32) -> Lookup {
@@ -148,11 +147,11 @@ impl FocusWorld for LiveWorld<'_> {
     }
 
     fn switch_desktop(&self, desktop: u32) -> Result<(), ActivateError> {
-        focus_send::switch_desktop(desktop, self.deadline)
+        focus_send::switch_desktop(&self.caps, desktop, self.deadline)
     }
 
     fn input_focus_in(&self, client: u32) -> bool {
-        focus_send::input_focus_in(client, self.deadline)
+        focus_send::input_focus_in(&self.caps, client, self.deadline)
     }
 
     fn menu_open(&self) -> bool {
@@ -201,7 +200,7 @@ impl FocusWorld for LiveWorld<'_> {
     }
 
     fn modal_over(&self, client: u32) -> Option<String> {
-        focus_send::dialog_over(client, self.deadline)
+        focus_send::dialog_over(&self.caps, client, self.deadline)
     }
 
     fn lift(&self, client: u32) -> Result<Lifted, AdapterError> {

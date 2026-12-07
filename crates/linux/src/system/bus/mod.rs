@@ -12,7 +12,7 @@ use crate::system::bus::bus_fault::BusFault;
 use crate::system::bus::bus_stage::Stage;
 use crate::system::bus::client_lifecycle::{ClientEvent, ClientState, next};
 use crate::system::bus::opening::{connect, connect_probe};
-use crate::system::context::cached_connection::{self, CachedConnection, SlotState};
+use crate::system::context::cached_connection::{self, CachedConnection, Endpoints, SlotState};
 use crate::system::context::service_owner::ServiceOwner;
 
 pub(crate) const REGISTRY_SERVICE: &str = "org.a11y.atspi.Registry";
@@ -152,9 +152,43 @@ impl SharedBus {
             .and_then(|cached| cached.connection.clone().map(Into::into))
     }
 
+    fn identity(&self) -> usize {
+        std::ptr::from_ref(self) as usize
+    }
+
+    /// Runs `body` as one observation on this thread: the first connection
+    /// `get` returns inside it is the connection every later `get` returns
+    /// until it closes. A closed pin fails `get` with the bus-lost error and
+    /// the next command takes a fresh connection, so the token read, the walk,
+    /// the placement and the toolkit reads of one snapshot cannot span two bus
+    /// epochs.
+    pub(crate) fn observing<T>(&self, body: impl FnOnce() -> T) -> T {
+        let _scope = observation_pin::enter(self.identity());
+        body()
+    }
+
     pub(crate) fn get(&self, deadline: Deadline) -> Result<Connection, AdapterError> {
-        cached_connection::get(&self.slot, deadline, |reconnect| {
-            connect(self, deadline, reconnect)
+        if let Some(held) = observation_pin::held(self.identity()) {
+            return if held.inner().is_closed() {
+                Err(lost_bus_error(
+                    true,
+                    AdapterError::new(
+                        ErrorCode::PlatformNotSupported,
+                        "The observation's accessibility connection closed",
+                    ),
+                ))
+            } else {
+                Ok(held)
+            };
+        }
+        let connection = self.take(deadline)?;
+        observation_pin::hold(self.identity(), &connection);
+        Ok(connection)
+    }
+
+    fn take(&self, deadline: Deadline) -> Result<Connection, AdapterError> {
+        cached_connection::get(&self.slot, deadline, |endpoints, reconnect| {
+            connect(self, endpoints, deadline, reconnect)
                 .map(|connection| connection.inner().clone())
                 .map_err(|error| lost_bus_error(reconnect, error))
         })
@@ -197,12 +231,12 @@ impl SharedBus {
     /// if the bus is still gone.
     pub(crate) fn probe(&self, deadline: Deadline) -> Result<Connection, AdapterError> {
         deadline.ensure_remaining()?;
-        match cached_connection::state(&self.slot) {
+        let endpoints = Endpoints::current();
+        match cached_connection::state(&self.slot, &endpoints) {
             SlotState::Live(connection) => Ok(connection.into()),
-            SlotState::NeverOpened => connect_probe(self, deadline, false),
-            SlotState::Lost => {
-                connect_probe(self, deadline, true).map_err(|error| lost_bus_error(true, error))
-            }
+            SlotState::NeverOpened => connect_probe(self, &endpoints, deadline, false),
+            SlotState::Lost => connect_probe(self, &endpoints, deadline, true)
+                .map_err(|error| lost_bus_error(true, error)),
         }
     }
 
@@ -296,6 +330,7 @@ pub(super) mod bus_deadline {
 }
 pub(super) mod bus_fault;
 pub(crate) mod client_lifecycle;
+pub(super) mod observation_pin;
 pub(super) mod opening;
 pub(super) mod bus_process {
     use agent_desktop_core::AdapterError;
