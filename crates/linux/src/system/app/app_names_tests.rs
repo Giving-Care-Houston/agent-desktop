@@ -1,10 +1,11 @@
 use super::{RuntimeTextStore, named_stem};
 
 fn store(name: &str) -> (RuntimeTextStore, std::path::PathBuf) {
-    let dir =
+    let path =
         crate::system::test_support::scratch_dir::ScratchDir::new(&format!("ad-names-{name}"))
-            .into_path();
-    (RuntimeTextStore::at(dir.clone()), dir)
+            .into_path()
+            .join("store");
+    (RuntimeTextStore::at(path.clone()), path)
 }
 
 #[test]

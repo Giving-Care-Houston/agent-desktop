@@ -22,7 +22,9 @@ fn restore(logged: &Logged) -> KeymapEdit {
 }
 
 fn scratch(name: &str) -> std::path::PathBuf {
-    crate::system::test_support::scratch_dir::ScratchDir::new(&format!("ad-{name}")).into_path()
+    crate::system::test_support::scratch_dir::ScratchDir::new(&format!("ad-{name}"))
+        .into_path()
+        .join("journal")
 }
 
 #[test]
