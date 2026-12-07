@@ -6,7 +6,7 @@ use crate::system::context::cached_connection::Endpoints;
 
 #[test]
 fn the_overview_read_connects_to_the_sampled_endpoint_whatever_the_environment_says() {
-    let directory = std::env::temp_dir().join(format!("ad-ovr-{}", std::process::id()));
+    let directory = crate::system::test_support::scratch_dir::ScratchDir::new("ad-ovr").into_path();
     std::fs::create_dir_all(&directory).unwrap();
     let path = directory.join("bus");
     let listener = UnixListener::bind(&path).unwrap();

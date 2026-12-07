@@ -48,6 +48,9 @@ pub fn resolve_saved_ref(
         Err(error) if is_dead_element_token(&error) => {
             let mut tokenless = entry.clone();
             tokenless.identity.retained_object = None;
+            if FullPredicate::of_entry(&tokenless).mask() == 0 {
+                return Err(error);
+            }
             resolve_by_proof(adapter, &tokenless, deadline, lease)
         }
         Err(error) => Err(error),
@@ -366,11 +369,9 @@ fn unique_live_match(entry: &RefEntry, observed: &ObservedTree) -> Result<usize,
     match_in_scope(observed, scope, &FullPredicate::of_entry(entry))
         .map_err(|miss| miss.into_error(entry))
 }
-
 #[cfg(test)]
 #[path = "resolve_saved_ref_tests.rs"]
 mod tests;
-
 #[cfg(test)]
 #[path = "resolve_saved_ref_window_tests.rs"]
 mod window_tests;
@@ -390,7 +391,6 @@ mod scope_find_tests;
 #[cfg(test)]
 #[path = "resolve_saved_ref_label_tests.rs"]
 mod label_tests;
-
 #[cfg(test)]
 #[path = "saved_ref_token_tests.rs"]
 mod token_tests;

@@ -198,11 +198,6 @@ REGISTRY: tuple[Leg, ...] = (
     Leg('batch_contract.entry_failure_and_stop_on_error', 'A failed batch entry reports its own STALE_REF and later entries still run; --stop-on-error halts with stopped.reason and the failing index; the display shows exactly the entries that ran', 'Calculator', ('x11-openbox', 'x11-mutter'), ('headless',), ('atspi',), 'asserted-refusal', 'the failing entry answers STALE_REF inside an ok batch envelope; stopped.reason stop_on_error at index 1; display 78 without the flag and 7 with it'),
 )
 
-REGISTRY += (
-    Leg('sandbox.x11_isolated_click', 'A headed click inside a Linux x11 sandbox lands in the guest app and leaves the host pointer, focus and windows untouched, and stop leaves no member process', 'Zoo GTK3 in a sandbox', ('x11-openbox',), ('headed',), ('x11', 'proc', 'applog'), 'pass', ''),
-    Leg('sandbox.stalled_display_never_running', 'A guest display server that stops answering after the sandbox ran reads working then broken and never running again, and no guest app runs', 'sandbox Xvfb', ('x11-openbox',), ('headless',), ('proc',), 'asserted-refusal', 'status never reads running while the display server is stopped; exec is refused'),
-)
-
 RESTORED_MUTTER_EVENTS = (
     'gaps.event_window-opened_scoped_success.mutter_owner',
     'gaps.event_window-opened_scoped_quiet.mutter_owner',

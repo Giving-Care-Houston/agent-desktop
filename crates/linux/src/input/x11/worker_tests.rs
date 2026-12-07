@@ -127,7 +127,8 @@ fn a_failed_first_dispatch_is_uncertain_and_unsafe_to_retry() {
     assert_eq!(error.suggestion.as_deref(), Some(super::ABORT_SUGGESTION));
 
     let dir =
-        std::env::temp_dir().join(format!("ad-worker-blocked-journal-{}", std::process::id()));
+        crate::system::test_support::scratch_dir::ScratchDir::new("ad-worker-blocked-journal")
+            .into_path();
     let _ = std::fs::remove_file(&dir);
     std::fs::write(&dir, "not a directory").unwrap();
     let refused = FakeSink::new();
@@ -168,7 +169,8 @@ fn failed_stale_recovery_blocks_the_next_plan_and_keeps_the_record() {
     use crate::input::held_input::HeldInput;
     use crate::input::x11::{held_journal::HeldJournal, session, worker_slot::WorkerSlot};
     for pid in [4_000_000_000, std::process::id()] {
-        let dir = std::env::temp_dir().join(format!("ad-stale-block-{}-{pid}", std::process::id()));
+        let dir =
+            crate::system::test_support::scratch_dir::ScratchDir::new("ad-stale-block").into_path();
         let _ = std::fs::remove_dir_all(&dir);
         HeldJournal::at(dir.clone(), ":7", pid)
             .record(

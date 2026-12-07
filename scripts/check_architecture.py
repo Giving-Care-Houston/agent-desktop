@@ -214,8 +214,33 @@ HOST_MARKER_ALLOWLIST = {"crates/macos/src/system/process/legacy_host.rs"}
 # U5b +0/+119: one-scope bus slot and toolkit key. U6 -3/-8: probe sites read the record; route.rs, input/backend.rs, display_server.rs and the shims are gone.
 # U7 +1/+88: status readiness reducer over route_for.
 # PR3 554/58811, -3/+938 over PR2: the SessionCapabilities record, its one route chooser and the status reducer (U5a to U7); the restack cut -0/-21.
-LINUX_RUNTIME_FILE_BUDGET = 554
-LINUX_RUNTIME_LINE_BUDGET = 58811
+LINUX_RUNTIME_FILE_BUDGET = 551
+LINUX_RUNTIME_LINE_BUDGET = 58241
+
+KILL_ALLOWED = {
+    "crates/linux/src/system/process/signal.rs",
+    "crates/linux/src/system/process/bounded_command.rs",
+    "crates/linux/src/system/process/interrupt_forwarding.rs",
+}
+KILL_CALL = re.compile(r"(?<![A-Za-z0-9_])libc\s*::\s*kill\s*\(|rustix\s*::\s*process\s*::\s*kill_process[A-Za-z_]*\s*\(")
+CONTROL_HOME = "crates/linux/src/system/x11/control/control_send.rs"
+CONTROL_CALLERS = ("crates/linux/src/system/window/window_op", "crates/linux/src/system/focus/")
+CONTROL_CALL = re.compile(r"(?<![A-Za-z0-9_])(?:write_window|activate_window)\s*\(")
+DELIVER_PLAN = "crates/linux/src/input/deliver.rs"
+DISPATCH_PLAN = "crates/linux/src/actions/dispatch.rs"
+CONSENT_ENTRY_POINTS = (
+    (DELIVER_PLAN, ("mouse_event", "drag")),
+    (DISPATCH_PLAN, ()),
+    ("crates/linux/src/actions/window_click.rs", ()),
+    ("crates/linux/src/system/focus/key_dispatch.rs", ()),
+    ("crates/linux/src/system/focus/escape_popup.rs", ()),
+    ("crates/linux/src/system/shell/open.rs", ()),
+)
+OWNER_DATA_CONTROL = "crates/linux/src/input/clipboard/owner/owner_data_control.rs"
+OWNER_SPAWN = re.compile(r"(?:std\s*::\s*)?thread\s*::\s*spawn\s*\(")
+PREDICTABLE_TEMP = re.compile(r"std::env\s*::\s*temp_dir\s*\(\s*\)[\s\S]{0,200}?std::process\s*::\s*id\s*\(\s*\)")
+ATOMIC_PRIVATE_DIR = re.compile(r"DirBuilder[\s\S]{0,80}mode\s*\(\s*0o700\s*\)[\s\S]{0,40}create\s*\(")
+RESOLVE_SAVED_REF = "crates/core/src/refs/resolve_saved_ref.rs"
 TEST_FILE = re.compile(r"(^|/)tests/|_tests\.rs$|test_support")
 TEST_MODULE = re.compile(r"#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]\s*(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+\w+\s*\{")
 
@@ -701,6 +726,7 @@ def check(repo):
                        f"{LINUX_RUNTIME_FILE_BUDGET}/{LINUX_RUNTIME_LINE_BUDGET}; lower the budget to "
                        f"{measured_files}/{measured_lines}")
     linux_session_checks(repo, sources, linux_reached, err)
+    linux_invariant_checks(repo, sources, linux_reached, declared, err)
     linux_shape_checks(repo, sources, linux_reached, err)
     return errors
 
@@ -841,6 +867,98 @@ def passthrough_fns(code):
         if cm and cm.group("args").split(",") == names and not PASSTHROUGH_NOT_CALLEE.fullmatch(cm.group("callee")):
             found.append(m.group(1))
     return found
+
+
+def linux_invariant_checks(repo, sources, reached, declared, err):
+    """G20-G24: the Linux state machines and security invariants, read off the real sources."""
+    def rel_of(f):
+        return os.path.relpath(f, repo).replace(os.sep, "/")
+
+    def body_of(code, name):
+        m = re.search(rf"(?<![A-Za-z0-9_])fn\s+{name}\s*[<(]", code)
+        if not m:
+            return None
+        brace = code.find("{", m.end())
+        return code[m.start():balanced(code, brace)] if brace >= 0 else None
+
+    def match_arm(code, arrow):
+        i = arrow + 2
+        while i < len(code) and code[i] in " \t\n:":
+            i += 1
+        if i < len(code) and code[i] == "{":
+            return code[i:balanced(code, i)]
+        depth, j = 0, i
+        while j < len(code):
+            ch = code[j]
+            if ch in "([{":
+                depth += 1
+            elif ch in ")]}":
+                if depth == 0:
+                    break
+                depth -= 1
+            elif ch == "," and depth == 0:
+                break
+            j += 1
+        return code[i:j]
+
+    for f in sorted(reached):
+        rel = rel_of(f)
+        code = sources[f].code
+        for m in KILL_CALL.finditer(code):
+            if rel not in KILL_ALLOWED:
+                err("G20", f"{rel} signals a process outside the process-control home "
+                           f"{sorted(KILL_ALLOWED)}; a start-time or identity check must not be bypassed")
+        if rel != CONTROL_HOME:
+            for m in CONTROL_CALL.finditer(code):
+                if not rel.startswith(CONTROL_CALLERS):
+                    err("G21", f"{rel} calls {m.group(0).strip()} outside {CONTROL_CALLERS}; "
+                               "the surface-read transaction owns the window write")
+
+    consent = os.path.join(repo, "crates/linux/src/system/process/consent_surface.rs")
+    if consent in sources:
+        for rel, named in CONSENT_ENTRY_POINTS:
+            full = os.path.join(repo, rel)
+            if full not in sources:
+                continue
+            code = sources[full].code
+            if "consent_surface" not in code:
+                err("G22", f"{rel} never reaches consent_surface; every input and action entry point must refuse consent dialogs")
+            for name in named:
+                body = body_of(code, name)
+                if body is None or "consent_surface" not in body:
+                    err("G22", f"{rel}::{name} does not reach consent_surface before delivery")
+
+    owner = os.path.join(repo, OWNER_DATA_CONTROL)
+    if owner in sources:
+        for m in OWNER_SPAWN.finditer(sources[owner].code):
+            err("G22", f"{OWNER_DATA_CONTROL} spawns a thread for the owner write; the bound must be polled in-line, "
+                       "not handed to a thread (Finding #53)")
+
+    for f in sorted(sources):
+        rel = rel_of(f)
+        if not rel.startswith("crates/linux/src/"):
+            continue
+        decl = declared.get(os.path.normpath(f))
+        test_like = rel.endswith("_tests.rs") or "/test_support/" in rel or (decl is not None and decl[1])
+        if test_like and PREDICTABLE_TEMP.search(sources[f].code) and not ATOMIC_PRIVATE_DIR.search(sources[f].code):
+            err("G23", f"{rel} builds a shared temp path from the process id; another user can precreate it. "
+                       "Use the private ScratchDir helper")
+
+    resolve = os.path.join(repo, RESOLVE_SAVED_REF)
+    if resolve in sources:
+        code = sources[resolve].code
+        if "FullPredicate" not in code:
+            err("G24", f"{RESOLVE_SAVED_REF} judges a saved ref without FullPredicate")
+        for m in re.finditer(r"(?<![A-Za-z0-9_])is_dead_element_token\s*\(", code):
+            guard_end = code.find("=>", m.end())
+            if guard_end < 0 or ";" in code[m.end():guard_end]:
+                continue
+            arm = match_arm(code, guard_end)
+            if arm is not None and "FullPredicate" not in arm:
+                err("G24", f"{RESOLVE_SAVED_REF} falls back on a dead token without FullPredicate in the "
+                           "is_dead_element_token arm; resolve_by_proof alone re-lands on the predicate"
+                           "\'s twin (Finding #55)")
+
 
 
 def linux_shape_checks(repo, sources, reached, err):
@@ -1003,8 +1121,6 @@ PLANTS = {
 }
 PLANTS["G12"] = [
     ("providers/macos/provider.sh", "#!/bin/sh\nsocat TCP-LISTEN:9000,fork EXEC:sh\n"),
-    ("providers/linux/provider.sh", "#!/bin/sh\nsocat TCP-LISTEN:9000,fork EXEC:sh\n"),
-    ("providers/linux/session.sh", "#!/bin/sh\nsocat UNIX-LISTEN:/tmp/s.sock,fork EXEC:sh\n"),
     ("providers/macos/vmhost.swift", "import Network\nlet l = try NWListener(using: .tcp)\n"),
     ("providers/macos/vmhost.swift", "let d = VZVirtioSocketDeviceConfiguration()\n"),
     ("providers/macos/guestagent.swift", "let fd = socket(AF_INET, SOCK_STREAM, 0)\n"),
@@ -1055,6 +1171,38 @@ DECLARE_INPUT_LEAK = {"crates/linux/src/input/mod.rs": "mod adapter;\nmod leak;\
 SUPPORT = {"G13": DECLARE_INPUT_LEAK, "G14": DECLARE_INPUT_LEAK, "G15": DECLARE_INPUT_LEAK, "G16": DECLARE_LEAK, "G17": DECLARE_LEAK, "G19": {"crates/linux/src/tree/mod.rs": "mod adapter;\nmod extra;\n"},
            "G2": {"crates/core/custom.rs": "fn main() {}\n"},
            "G8": {"crates/linux/src/input/real_tests.rs": "impl SystemOps for crate::adapter::A {}\n"}}
+
+
+PLANTS.update({
+    "G20": [("crates/linux/src/system/kill.rs", "fn f() { unsafe { libc::kill(-1, 9); } }\n")],
+    "G21": [("crates/linux/src/input/leak.rs", "fn f() { activate_window(caps, 1); }\n")],
+    "G22": [("crates/linux/src/input/deliver.rs", "fn mouse_event() {}\nfn drag() {}\n"),
+            ("crates/linux/src/actions/dispatch.rs", "fn f() {}\n"),
+            ("crates/linux/src/actions/window_click.rs", "fn f() {}\n"),
+            ("crates/linux/src/system/focus/key_dispatch.rs", "fn f() {}\n"),
+            ("crates/linux/src/system/focus/escape_popup.rs", "fn f() {}\n"),
+            ("crates/linux/src/system/shell/open.rs", "fn f() {}\n"),
+            ("crates/linux/src/input/clipboard/owner/owner_data_control.rs",
+             "fn f() { std::thread::spawn(move || write_bounded(fd, &bytes)); }\n")],
+    "G23": [("crates/linux/src/tree/temp_tests.rs",
+             'fn f() { let d = std::env::temp_dir().join(format!("ad-{}", std::process::id())); std::fs::create_dir_all(&d).unwrap(); }\n')],
+    "G24": [("crates/core/src/refs/resolve_saved_ref.rs",
+             "use x::FullPredicate;\nfn resolve_saved_ref_landing() {\n"
+             "    match go(e) {\n"
+             "        Err(error) if is_dead_element_token(&error) => { resolve_by_proof(adapter, &tokenless, deadline, lease) }\n"
+             "        Err(error) => Err(error),\n"
+             "    }\n}\n")],
+})
+
+SUPPORT.update({
+    "G20": {"crates/linux/src/system/mod.rs": "mod adapter;\nmod kill;\n"},
+    "G21": {"crates/linux/src/input/mod.rs": "mod adapter;\nmod leak;\n"},
+    "G22": {"crates/linux/src/input/mod.rs": "mod adapter;\nmod deliver;\n",
+            "crates/linux/src/actions/mod.rs": "mod adapter;\nmod dispatch;\n",
+            "crates/linux/src/system/mod.rs": "mod adapter;\nmod process;\n",
+            "crates/linux/src/system/process/mod.rs": "mod consent_surface;\n",
+            "crates/linux/src/system/process/consent_surface.rs": "fn refuse_at() {}\n"},
+})
 
 
 def self_test():
@@ -1225,6 +1373,47 @@ def self_test():
         build({})
         if not [e for e in check(tmp) if e.startswith("G12:") and "no longer opens a socket" in e]:
             raise SystemExit("self-test: a stale PROVIDERS_SOCKET_ALLOWLIST entry was not reported")
+        build({"crates/linux/src/system/mod.rs": "mod adapter;\nmod process;\n",
+               "crates/linux/src/system/process/mod.rs": "mod bounded_command;\n",
+               "crates/linux/src/system/process/bounded_command.rs": "fn f() { unsafe { libc::kill(-1, 9); } }\n"})
+        if fires("G20"):
+            raise SystemExit("self-test: G20 fired inside an allowed process-control home")
+        build({"crates/linux/src/system/mod.rs": "mod adapter;\nmod window;\n",
+               "crates/linux/src/system/window/mod.rs": "mod window_op;\n",
+               "crates/linux/src/system/window/window_op.rs": "fn f() { write_window(caps, 1); }\n"})
+        if fires("G21"):
+            raise SystemExit("self-test: G21 fired inside the surface-read transaction")
+        build({**SUPPORT["G22"],
+               "crates/linux/src/input/deliver.rs":
+               "fn mouse_event() { consent_surface::refuse_at(); }\nfn drag() { consent_surface::refuse_at(); }\n"})
+        if fires("G22"):
+            raise SystemExit("self-test: G22 fired for a delivery plan that refuses consent surfaces")
+        build({**SUPPORT["G22"],
+               "crates/linux/src/input/clipboard/owner/owner_data_control.rs":
+               "fn f() { loop { if write_bounded(fd, &bytes) { break; } } }\n"})
+        if fires("G22"):
+            raise SystemExit("self-test: G22 fired for a spawn-free bounded owner write")
+        build({**SUPPORT["G22"],
+               "crates/linux/src/system/focus/key_dispatch.rs":
+               "fn f() { consent_surface::refuse_consent_surface(pid, deadline); }\n"})
+        if fires("G22"):
+            raise SystemExit("self-test: G22 fired for a key dispatch that refuses consent surfaces")
+        build({"crates/linux/src/tree/temp_tests.rs":
+               'fn f() { let d = std::env::temp_dir().join("x"); DirBuilder::new().mode(0o700).create(&d).unwrap(); }\n'})
+        if fires("G23"):
+            raise SystemExit("self-test: G23 fired for an atomically created 0700 directory")
+        build({"crates/core/src/refs/resolve_saved_ref.rs":
+               "use x::FullPredicate;\nfn resolve_saved_ref_landing() {\n"
+               "    match go(e) {\n"
+               "        Err(error) if is_dead_element_token(&error) => {\n"
+               "            if FullPredicate::of_entry(entry).mask() == 0 { return Err(error); }\n"
+               "            resolve_by_proof(adapter, &tokenless, deadline, lease)\n"
+               "        }\n"
+               "        Err(error) => Err(error),\n"
+               "    }\n}\n"})
+        if fires("G24"):
+            raise SystemExit("self-test: G24 fired for a dead-token arm that checks FullPredicate")
+
     finally:
         SINGLE_IMPL_TRAIT_ALLOWLIST, PASSTHROUGH_ALLOWLIST = saved_shape
         CORE_OS_ALLOWLIST = saved

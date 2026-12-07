@@ -1,7 +1,7 @@
 use super::AppNames;
 
-fn store(name: &str) -> (AppNames, std::path::PathBuf) {
-    let dir = std::env::temp_dir().join(format!("ad-names-{name}-{}", std::process::id()));
+fn store(_name: &str) -> (AppNames, std::path::PathBuf) {
+    let dir = crate::system::test_support::scratch_dir::ScratchDir::new("ad-names").into_path();
     let _ = std::fs::remove_dir_all(&dir);
     (AppNames { dir: dir.clone() }, dir)
 }

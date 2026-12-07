@@ -149,26 +149,32 @@ A thin accessibility tree does not prove an empty window or folder.
 
 ## Sandboxes
 
-A sandbox is a desktop a provider manages on your machine. Providers: `macos`, a macOS VM on an Apple Silicon Mac running macOS 13 or later, and `linux`, a private X11 desktop on a Linux host. Windows has no provider; to run agent-desktop in a container you manage yourself, follow `agent-browser.dev/desktop/guides/docker-container`.
+A sandbox is a desktop a provider manages on your machine. The provider is `macos`: a macOS VM on an Apple Silicon Mac running macOS 13 or later. Linux and Windows have no provider; to run agent-desktop in a container you manage yourself there, follow `agent-browser.dev/desktop/guides/docker-container`.
 
 ```sh
-agent-desktop sandbox install macos                    # compile and sign the VM host and guest agent; `install` alone reports every provider
+agent-desktop sandbox install                          # report the provider's state
+agent-desktop sandbox install macos                    # compile and sign the VM host and guest agent, then report ready
+```
+
+```sh
 agent-desktop sandbox create demo --provider macos --set from=base   # clone a set-up sandbox; or --set ipsw=latest to install
-agent-desktop sandbox start demo                       # start it headless; macOS only: --window shows its desktop
+agent-desktop sandbox start demo                       # start it headless; add --window to show its desktop
 agent-desktop sandbox status demo                      # state, message and next command
 agent-desktop sandbox list                             # every sandbox and its state
-agent-desktop sandbox exec demo -- status              # run an agent-desktop command in the guest
+agent-desktop sandbox exec demo -- status              # run a command in the guest
 agent-desktop sandbox stop demo                        # stop the sandbox
 agent-desktop sandbox rm demo                          # remove it
 ```
 
-Names are 1-32 lowercase letters, digits or hyphens, starting with a letter or digit. `exec` runs the guest's agent-desktop with the arguments after `--`, never a shell, and returns its envelope and exit status; a provider failure returns a host error. `rm` refuses a `running` sandbox; stop it first. Wait for `status` to report `running` before `exec`. `macos` `create` needs exactly one source: `--set from=<sandbox>`, `--set ipsw=latest` or `--set ipsw=<path>`.
+Names are 1–32 lowercase letters, digits or hyphens, starting with a letter or digit. `exec` runs the guest's `~/.local/bin/agent-desktop` through `agent-desktop-guest` with the arguments after `--`; the agent does not run a shell. It returns the guest's envelope and exit status; a provider failure returns a host error. `rm` refuses a sandbox reported as `running`; stop it first. `create` needs exactly one source: `--set from=<sandbox>`, `--set ipsw=latest` or `--set ipsw=<path>`. `start` answers `working`, or `needs_setup` when the guest agent is not answering; wait for `status` to report `running` before `exec`.
 
-Read `data.state`, `message` and optional `next`; `ok: true` alone does not mean the sandbox is ready. `unavailable`: meet `message`. `missing`: install. `ready`: create. `working`: repeat `next`. `needs_setup`: a person completes guest setup. `running`: exec, or stop before `rm`. `stopped`: start or remove. `broken`: follow `next`.
+Read `state`, `message` and optional `next`; `ok: true` alone does not mean the sandbox is ready.
 
-A sandbox separates the desktop, not the network or the host: sandboxes on one host share a network and a guest can reach the host's network services, so keep one trust level per host. macOS: the host reaches the guest only over the VM's socket device, `agent-desktop-guest` refuses any other caller, and the host talks only to the agent whose key it recorded at setup. In a macOS guest, Accessibility belongs to `agent-desktop-guest`. Cloning a configured macOS VM is tested end to end; installing the first VM from an image is experimental. See `agent-browser.dev/desktop/sandboxes/macos`.
+- `unavailable`: meet `message`. `missing`: install. `ready`: create. `working`: repeat `next`. `needs_setup`: a person completes guest setup. `running`: exec, or stop before `rm`. `stopped`: start or remove. `broken`: follow `next`.
 
-Linux: `sandbox install linux` reports `ready`, or `missing` with the absent programs (`Xvfb`, `openbox`, `dbus-daemon`, `dbus-update-activation-environment`, `at-spi-bus-launcher`, `timeout`, `xdpyinfo`, `xprop`, `gdbus`, `setsid`, `grep`, `find`). Use `create dev --provider linux --set display=x11` (`size=WIDTHxHEIGHT` is optional); `display=wayland` and `start --window` are refused. The sandbox has its own X display, window manager, session bus, accessibility bus, runtime directory and state root, so headed input, focus, capture and clipboard never reach the host session. It does not isolate the kernel, file system or user account, and host apps are unreachable: start the sandbox's own with `exec dev -- launch <program>`.
+A sandbox separates the desktop, not the network or the host. Sandboxes on one host share a virtual network, and a guest can reach the host's network services; keep one trust level per host. The host reaches the guest over the virtual machine's own socket device: only the process that runs the VM can open that connection, and `agent-desktop-guest` refuses any caller that is not the host. The host sends commands only to the agent whose key it recorded at setup, so another guest account cannot answer in its place. The agent runs the guest's `agent-desktop` with the arguments after `--` and never a shell. In the guest, Accessibility belongs to `agent-desktop-guest`.
+
+Cloning a configured macOS VM has been tested end to end. Installing the first VM from a macOS image is experimental and has not been verified end to end. Provider setup steps and limits are in the docs: `agent-browser.dev/desktop/sandboxes/macos`.
 
 ## Delivery and damage prevention
 
