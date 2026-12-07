@@ -159,6 +159,9 @@ impl<'a> Projector<'a> {
         if let Some(context) = menu {
             stamp_retained_object(context, &payload, &mut evidence);
         }
+        if inherits_click(&payload, &children) {
+            inherit_click_capability(&mut evidence);
+        }
         let children: Vec<ObservedSubtree> = children
             .into_iter()
             .map(|child| self.subtree(child, menu, visibility))
@@ -166,6 +169,37 @@ impl<'a> Projector<'a> {
         ObservedSubtree::new(evidence, children, !truncated, child_count)
             .with_source_child_index(source_index)
             .with_wrapper(wrapper)
+    }
+}
+
+/// Whether a container button's own empty action list is answered by a child
+/// toggle that advertises a click.
+fn inherits_click(parent: &ObservedRead, children: &[WalkedNode<ObservedRead>]) -> bool {
+    let container = crate::tree::capabilities::inner_toggle::is_container(
+        parent.node.traits.role.present().copied(),
+        &parent.node.actions,
+    );
+    container
+        && children
+            .iter()
+            .take(crate::tree::capabilities::inner_toggle::INNER_TOGGLE_SCAN)
+            .any(|child| {
+                let node = &child.payload.node;
+                crate::tree::capabilities::inner_toggle::is_inner_toggle(
+                    node.traits.role.present().copied(),
+                    &node.actions,
+                )
+            })
+}
+
+/// Records the click a container button inherits from its child toggle, so a
+/// ref to the container advertises the action its click performs.
+fn inherit_click_capability(evidence: &mut LocatorEvidence) {
+    let LocatorField::Known(actions) = &mut evidence.ref_evidence.available_actions else {
+        return;
+    };
+    if actions.is_empty() {
+        actions.push(agent_desktop_core::actions::capability::CLICK.to_owned());
     }
 }
 

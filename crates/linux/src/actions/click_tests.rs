@@ -5,7 +5,7 @@ use agent_desktop_core::{Action, Deadline, DeliveryObservation, DeliverySemantic
 use super::*;
 use crate::adapter::LinuxAdapter;
 use crate::tree::atspi_element;
-use crate::tree::vocabulary::role_numbers::PUSH_BUTTON;
+use crate::tree::vocabulary::role_numbers::{PUSH_BUTTON, SWITCH, TOGGLE_BUTTON};
 
 #[test]
 fn a_delivered_write_is_judged_by_the_observed_change() {
@@ -44,7 +44,9 @@ fn a_refused_write_is_passed_through_and_reads_nothing() {
 #[test]
 fn only_a_toggle_child_with_a_verb_is_the_menu_button_inner() {
     assert!(is_inner_toggle(Some(TOGGLE_BUTTON), true));
-    assert!(!is_inner_toggle(Some(TOGGLE_BUTTON), false));
+    assert!(is_inner_toggle(Some(SWITCH), true));
+    assert!(!is_inner_toggle(Some(SWITCH), false));
+    assert!(!is_inner_toggle(Some(PUSH_BUTTON), true));
     assert!(!is_inner_toggle(Some(PUSH_BUTTON), true));
     assert!(!is_inner_toggle(None, true));
 }

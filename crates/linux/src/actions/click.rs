@@ -15,8 +15,8 @@ use crate::actions::call::run_semantic_chain;
 use crate::system::within;
 use crate::tree::capabilities::action_names::{click_verbs, toggle_verbs, verbs_for};
 use crate::tree::capabilities::action_read::{NodeView, read_node_view};
+use crate::tree::vocabulary::role_numbers::TABLE_CELL;
 use crate::tree::vocabulary::role_numbers::carries_checked;
-use crate::tree::vocabulary::role_numbers::{TABLE_CELL, TOGGLE_BUTTON};
 use crate::tree::vocabulary::states::{HAS_POPUP, SELECTABLE};
 use crate::tree::{AtspiElement, element::ancestry, list_children};
 
@@ -113,7 +113,7 @@ pub(super) fn run_single_rung(
 }
 
 fn is_inner_toggle(role: Option<u32>, has_verb: bool) -> bool {
-    role == Some(TOGGLE_BUTTON) && has_verb
+    role.is_some_and(carries_checked) && has_verb
 }
 
 pub(super) fn popup_inner(
