@@ -179,11 +179,11 @@ fn assert_group_dies_with_host(label: &str, script: &str) {
     unsafe { libc::kill(host.id() as i32, libc::SIGTERM) };
     host.wait().unwrap();
 
-    let survived = group_has_running_member(group);
-    if survived {
+    let ended = group_ends(group);
+    if !ended {
         unsafe { libc::kill(-group, libc::SIGKILL) };
     }
-    assert!(!survived, "the group outlived its interrupted host");
+    assert!(ended, "the group outlived its interrupted host");
 }
 
 #[test]

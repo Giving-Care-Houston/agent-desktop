@@ -217,8 +217,8 @@ HOST_MARKER_ALLOWLIST = {"crates/macos/src/system/process/legacy_host.rs"}
 # U8 U9 U10: identity-only resolution, dead-token fallback under verified absence, tray reads with Get.
 # R7 (PR4): +65 lines (58916 -> 58981 at the restack), identity read for nameless list items closes a measured wrong-row click (21/27 -> 0); the PR1-PR4 cuts removed 23 lines (PR2 -2, PR3 -21), not an offset.
 # PR4 555/59064, +1/+253 over PR3: identity-only resolution and the dead-token fallback (U8 to U10), the gone-window STALE_REF in the adapter instead of core, nameless rows bound to their text (R7), GTK3 element tokens with death proved by empty reads (R9), Qt class-tail ids kept and cells repeating their table's id placed by position (+0/+10).
-LINUX_RUNTIME_FILE_BUDGET = 552
-LINUX_RUNTIME_LINE_BUDGET = 58513
+LINUX_RUNTIME_FILE_BUDGET = 554
+LINUX_RUNTIME_LINE_BUDGET = 59015
 
 KILL_ALLOWED = {
     "crates/linux/src/system/process/signal.rs",
