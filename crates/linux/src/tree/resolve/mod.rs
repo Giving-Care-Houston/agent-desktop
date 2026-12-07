@@ -101,7 +101,7 @@ pub(super) fn settle_outcome<S: Source>(
 pub(super) mod landing;
 pub(super) mod path_descent;
 pub(super) mod resolve_anchor;
-pub(super) mod resolve_errors;
+pub(crate) mod resolve_errors;
 #[cfg(test)]
 pub(super) mod resolve_fake;
 pub(super) mod resolve_gate;

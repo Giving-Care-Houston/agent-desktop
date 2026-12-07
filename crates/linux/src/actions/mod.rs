@@ -8,10 +8,11 @@ pub(crate) mod dispatch;
 pub(crate) mod focus;
 pub(crate) mod foreground;
 pub(crate) mod headed_focus;
+#[cfg(test)]
 pub(crate) mod live;
 pub(crate) mod native_menu;
 pub(crate) mod physical_target;
-mod popup_verify;
+pub(crate) mod popup_verify;
 pub(crate) mod process_check;
 pub(crate) mod scroll;
 pub(crate) mod select;

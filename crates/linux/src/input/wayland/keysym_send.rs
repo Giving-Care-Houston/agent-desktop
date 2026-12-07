@@ -28,7 +28,7 @@ fn with_fields(error: AdapterError, fields: serde_json::Value) -> AdapterError {
     error.with_details(details)
 }
 
-fn with_progress(mut error: AdapterError, delivered_events: u32) -> AdapterError {
+pub(crate) fn with_progress(mut error: AdapterError, delivered_events: u32) -> AdapterError {
     if delivered_events > 0 || error.disposition == DeliverySemantics::uncertain() {
         error.message = if delivered_events == 0 {
             "A keyboard event was attempted but its delivery could not be confirmed".to_owned()

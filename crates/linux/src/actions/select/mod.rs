@@ -280,7 +280,7 @@ pub(super) fn no_route() -> AdapterError {
     )
 }
 
-pub(super) fn miss_error(miss: &Search<AtspiElement>) -> AdapterError {
+pub(crate) fn miss_error(miss: &Search<AtspiElement>) -> AdapterError {
     match miss {
         Search::Found(_) => AdapterError::internal("a found item is not a miss"),
         Search::Ambiguous => {
@@ -366,7 +366,7 @@ pub(crate) fn select(
 
 pub(crate) mod select_exclusive;
 pub(super) mod select_identity;
-pub(super) mod select_index;
+pub(crate) mod select_index;
 pub(crate) mod select_parent;
 pub(crate) mod select_pointer;
 pub(super) mod select_pointer_combo;

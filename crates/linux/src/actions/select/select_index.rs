@@ -175,7 +175,7 @@ pub(crate) fn write(
     lookup.select(resolve(lookup, item)?)
 }
 
-fn unproven() -> AdapterError {
+pub(crate) fn unproven() -> AdapterError {
     AdapterError::new(
         ErrorCode::ActionNotSupported,
         "The container's selection indices cannot be mapped to accessible rows safely",

@@ -106,7 +106,7 @@ fn desktop_size(
     ))
 }
 
-fn unknown_transform(transform: u32) -> AdapterError {
+pub(crate) fn unknown_transform(transform: u32) -> AdapterError {
     AdapterError::new(
         ErrorCode::PlatformNotSupported,
         format!("The compositor reports monitor transform {transform}, which this tool cannot turn"),

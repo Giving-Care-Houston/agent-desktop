@@ -180,7 +180,7 @@ pub(crate) fn list_displays(deadline: Deadline) -> Result<Vec<DisplayInfo>, Adap
 #[path = "display_tests.rs"]
 mod tests;
 
-pub(super) mod backend;
+pub(crate) mod backend;
 pub(crate) mod display_cause;
 pub(crate) mod display_env;
 pub(super) mod display_error;

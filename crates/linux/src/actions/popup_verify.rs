@@ -63,7 +63,7 @@ pub(super) fn name_open_overview(mut error: AdapterError, overview: Option<bool>
 /// `popup_not_observed`. A failure with no popup on screen reads the Overview
 /// once: an open Overview explains a popup that never appeared, not one that
 /// stayed open or one that could not be read.
-fn confirm(
+pub(crate) fn confirm(
     result: ActionResult,
     wanted: Option<bool>,
     before: &[AtspiElement],

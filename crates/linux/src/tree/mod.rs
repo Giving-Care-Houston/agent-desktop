@@ -7,7 +7,7 @@ pub(crate) mod menu;
 pub(crate) mod observe;
 pub(crate) mod placement;
 pub(crate) mod properties;
-mod resolve;
+pub(crate) mod resolve;
 pub(crate) mod surfaces;
 #[cfg(test)]
 pub(crate) mod test_support;

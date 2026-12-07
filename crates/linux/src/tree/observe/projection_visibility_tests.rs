@@ -224,13 +224,7 @@ fn snapshot_and_live_agree_when_a_shown_node_is_beyond_every_display() {
             max_depth: 1,
             counts: WalkCounts::default(),
         };
-        let (subtree, stats) = project_with(
-            walk,
-            &WalkLimits::default(),
-            &mut crate::tree::observe::decorate::Plain,
-            displays,
-            "",
-        );
+        let (subtree, stats) = project_with(walk, &WalkLimits::default(), None, displays, "");
         let window = agent_desktop_core::WindowInfo {
             id: "w-1.1-p".into(),
             title: "frame".into(),

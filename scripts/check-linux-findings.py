@@ -7,10 +7,12 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from linux_probe_gate import KNOWN_PROBES  # noqa: E402
 STACKS = {"dbus", "gi-atspi", "tool"}
 SCOPES = {"api-contract", "app", "box"}
 VERDICT = re.compile(r"(CONFIRMS|CONTRADICTS|NEW-EDGE|DEFERRED)(?: \([^()]*\))?")
-ROW = re.compile(r"^\|\s*(L\d+-\d+)\s*\|")
+ROW = re.compile(r"^\|\s*((?:L\d+-\d+)|(?:P\d+-\d+))\s*\|")
 SEPARATOR = re.compile(r"^\|[\s:|-]*-[\s:|-]*\|?\s*$")
 CLOSURE = re.compile(r"closure:\s*3\.(?:1[0-5]|[0-9])(?:\.\d+)?(?!\d)")
 IDENTITY = [
@@ -71,7 +73,7 @@ def table_rows(text):
         elif match := ROW.match(line):
             rows.append((match.group(1), split_cells(line)))
         else:
-            invalid.append((f"line {number}", "findings row without a valid L<n>-<n> id"))
+            invalid.append((f"line {number}", "findings row without a valid L<n>-<n> or P<n>-<n> id"))
     return rows, invalid
 
 
@@ -103,6 +105,8 @@ def main():
         if row_id in seen:
             violations.append((row_id, "duplicate id"))
         seen.add(row_id)
+        if row_id.startswith("P") and row_id.split("-")[0] not in KNOWN_PROBES:
+            violations.append((row_id, "probe id is not mapped in linux_probe_gate.py"))
         violations += [(row_id, p) for p in check_row(cells)]
     violations += [(args.ledger.name, p) for p in identity_problems(text)]
     for where, problem in violations:

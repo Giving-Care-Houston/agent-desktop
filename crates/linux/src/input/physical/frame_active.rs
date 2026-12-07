@@ -113,7 +113,7 @@ impl<'a, W: PhysicalWorld> ActiveGate<'a, W> {
     }
 }
 
-fn window_inactive(read: Option<bool>) -> AdapterError {
+pub(crate) fn window_inactive(read: Option<bool>) -> AdapterError {
     let cause = match read {
         Some(_) => "not_active",
         None => "unreadable",
