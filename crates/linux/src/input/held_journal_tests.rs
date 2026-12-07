@@ -28,6 +28,7 @@ fn hold(sink: &mut XtestSink, keys: &[u8], buttons: &[u8]) {
 pub(super) fn scratch(name: &str) -> PathBuf {
     crate::system::test_support::scratch_dir::ScratchDir::new(&format!("ad-journal-{name}"))
         .into_path()
+        .join("journal")
 }
 
 pub(super) fn held(keys: &[u8], buttons: &[u8]) -> HeldInput {

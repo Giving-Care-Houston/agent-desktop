@@ -265,7 +265,7 @@ fn a_ref_pointer_on_a_native_wayland_surface_is_refused_unless_the_frame_maps_to
             .suggestion
             .as_deref()
             .unwrap_or_default()
-            .contains("sandbox")
+            .contains("private session or container")
     );
     let measured = Placement {
         transform: Some(Transform::Uncalibrated(Uncalibrated::RatioUnmatched)),

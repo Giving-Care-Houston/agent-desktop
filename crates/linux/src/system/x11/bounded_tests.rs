@@ -246,16 +246,21 @@ fn saturated_readers_wait_for_capacity_and_all_finish() {
     let mut first = Vec::new();
     for index in 0..2usize {
         let (release, blocked) = channel::<()>();
+        let (entered, started) = channel();
         releases.push(release);
         let running = running.clone();
         let peak = peak.clone();
         first.push(POOL.start(move || {
             let now = running.fetch_add(1, Ordering::SeqCst) + 1;
             peak.fetch_max(now, Ordering::SeqCst);
+            entered.send(()).expect("reader entered");
             blocked.recv().expect("release the reader");
             running.fetch_sub(1, Ordering::SeqCst);
             index
         }));
+        started
+            .recv_timeout(Duration::from_secs(2))
+            .expect("reader blocked");
     }
     let mut later = Vec::new();
     for index in 2..4usize {
