@@ -275,33 +275,7 @@ fn observed_of(client: &X11Client, space: Space) -> Option<Extents> {
     }
 }
 
-fn fitted_screen_scale(client: &X11Client, bounds: Extents, frame: Extents) -> Option<Quarter> {
-    let decorated = client.extents.and_then(|extents| {
-        let left = i32::try_from(extents.left).ok()?;
-        let right = i32::try_from(extents.right).ok()?;
-        let top = i32::try_from(extents.top).ok()?;
-        let bottom = i32::try_from(extents.bottom).ok()?;
-        Some(Extents {
-            x: bounds.x.checked_sub(left)?,
-            y: bounds.y.checked_sub(top)?,
-            width: bounds.width.checked_add(left)?.checked_add(right)?,
-            height: bounds.height.checked_add(top)?.checked_add(bottom)?,
-        })
-    });
-    let bare = fitted_scale(bounds, frame);
-    let outer = decorated.and_then(|rect| {
-        let scale = fitted_scale(rect, frame)?;
-        let scaled = scale.scale_rect(frame)?;
-        (holds_within_tolerance(scaled, rect) && holds_within_tolerance(rect, scaled))
-            .then_some(scale)
-    });
-    match (bare, outer) {
-        (Some(a), Some(b)) if a != b => None,
-        _ => bare.or(outer),
-    }
-}
-
-fn holds_within_tolerance(outer: Extents, inner: Extents) -> bool {
+pub(super) fn holds_within_tolerance(outer: Extents, inner: Extents) -> bool {
     let slack = TOLERANCE_PIXELS;
     let end = |origin: i32, size: i32| i64::from(origin) + i64::from(size);
     i64::from(inner.x) >= i64::from(outer.x) - slack
@@ -346,7 +320,7 @@ pub(crate) fn measure(input: MeasureInput<'_>) -> Transform {
             return refuse(Uncalibrated::NoNativeEvidence);
         };
         let fitted = match input.space {
-            Space::Screen => fitted_screen_scale(client, observed, frame),
+            Space::Screen => super::calibrate::fitted_screen_scale(client, observed, frame),
             Space::Window => fitted_scale(observed, frame),
         };
         match (scale, fitted) {
