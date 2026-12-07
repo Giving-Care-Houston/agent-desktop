@@ -1,6 +1,6 @@
 # Linux specs
 
-Checked with TLC from tla2tools 1.8.0 (`TLC2 Version 2026.12.03.193208`, pinned by sha256 in `scripts/check-specs.sh`).
+Checked with TLC from tla2tools 1.7.4 (`TLC 2.19, 8 August 2024`, pinned by sha256 in `scripts/check-specs.sh`).
 Run everything: `bash scripts/check-specs.sh` (about 5 s; needs `java` on PATH). The script runs every `specs/linux/*.cfg`.
 The first line of a config says what TLC must report: `\* expect: pass` or `\* expect: violate <Name>`.
 Run one: `cd specs/linux && java -cp <jar> tlc2.TLC -config ProviderLifecycleFixed.cfg ProviderLifecycle.tla`.
