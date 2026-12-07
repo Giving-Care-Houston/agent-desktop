@@ -1,11 +1,11 @@
 use super::tests::place_windows;
 use super::*;
 use crate::system::process::process_facts::ProcessFacts;
-use crate::system::process::toolkit_id::ToolkitId;
 use crate::system::registry::registry_app::assemble;
 use crate::system::window::native_correlation::NativeCorrelation;
 use crate::system::window::window_listing::collect;
 use crate::system::x11::protocol::Desktops;
+use crate::tree::properties::toolkit_id::ToolkitId;
 use crate::tree::test_support::helpers::{read_of, words, x11_client};
 use crate::tree::{AtspiElement, Field};
 use agent_desktop_core::Rect;
@@ -17,7 +17,7 @@ fn twin_windows(active: &[bool]) -> Vec<ListedWindow> {
             executable: None,
             comm: "x".to_owned(),
             exe_basename: Some("x".to_owned()),
-            instance: "boot:42".to_owned(),
+            instance: "0123456789abcdef0123456789abcdef:42".to_owned(),
         },
         Some(Some("App".to_owned())),
         ToolkitId {
@@ -53,7 +53,7 @@ fn windows(toolkit: (&str, &str)) -> Vec<ListedWindow> {
             executable: None,
             comm: "x".to_owned(),
             exe_basename: Some("x".to_owned()),
-            instance: "boot:42".to_owned(),
+            instance: "0123456789abcdef0123456789abcdef:42".to_owned(),
         },
         Some(Some("App".to_owned())),
         ToolkitId {

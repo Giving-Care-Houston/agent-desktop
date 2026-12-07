@@ -5,12 +5,12 @@ use agent_desktop_core::AdapterError;
 
 use super::{chosen_apps, gather, pass_over, pass_over_with_menu};
 use crate::system::process::process_facts::ProcessFacts;
-use crate::system::process::toolkit_id::ToolkitId;
 use crate::system::registry::Registry;
-use crate::system::registry::frame_read::FrameRead;
 use crate::system::registry::listed_window::ListedWindow;
 use crate::system::registry::registry_app::{RegistryApp, assemble};
+use crate::system::registry::registry_frames::FrameRead;
 use crate::system::x11::{ClientList, X11Read};
+use crate::tree::properties::toolkit_id::ToolkitId;
 use crate::tree::test_support::helpers::{read_of, words};
 use crate::tree::{AtspiElement, Field, RawNode};
 
@@ -21,7 +21,7 @@ fn app(bus: &str, pid: u32, exe: &str, answered: bool) -> RegistryApp {
             executable: None,
             comm: exe.to_owned(),
             exe_basename: Some(exe.to_owned()),
-            instance: "boot:1".to_owned(),
+            instance: "0123456789abcdef0123456789abcdef:1".to_owned(),
         },
         answered.then(|| Some(exe.to_owned())),
         ToolkitId::default(),

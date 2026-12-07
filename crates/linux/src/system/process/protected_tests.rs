@@ -1,6 +1,31 @@
 use agent_desktop_core::{WindowInfo, WindowState};
 
 use super::*;
+
+fn silent_ownership_is_protected(
+    launched: impl FnOnce() -> Result<bool, AdapterError>,
+    windowed: impl FnOnce() -> bool,
+    named: impl FnOnce() -> Result<bool, AdapterError>,
+) -> Result<bool, AdapterError> {
+    Ok(silent_app_ownership(launched, windowed, named)? == Ownership::Protected)
+}
+
+#[test]
+fn a_silent_process_with_no_evidence_of_either_side_is_unproven_not_owned() {
+    assert_eq!(
+        silent_app_ownership(no, || false, no).unwrap(),
+        Ownership::Unproven
+    );
+    assert_eq!(
+        silent_app_ownership(yes, || false, no).unwrap(),
+        Ownership::Proven
+    );
+    assert_eq!(
+        silent_app_ownership(no, || true, no).unwrap(),
+        Ownership::Proven
+    );
+}
+
 use crate::system::x11::FrameFacts;
 use std::os::unix::net::UnixListener;
 
@@ -32,9 +57,9 @@ fn yes() -> Result<bool, AdapterError> {
 
 #[test]
 fn a_silent_process_is_protected_by_a_session_bus_name_unless_a_launch_started_it() {
-    assert!(silent_app_is_session_service(no, || false, yes).unwrap());
-    assert!(!silent_app_is_session_service(no, || false, no).unwrap());
-    assert!(!silent_app_is_session_service(yes, || false, yes).unwrap());
+    assert!(silent_ownership_is_protected(no, || false, yes).unwrap());
+    assert!(!silent_ownership_is_protected(no, || false, no).unwrap());
+    assert!(!silent_ownership_is_protected(yes, || false, yes).unwrap());
 }
 
 #[test]
@@ -44,7 +69,7 @@ fn a_launched_silent_process_is_cleared_without_reading_the_session_bus() {
         reads.set(reads.get() + 1);
         yes()
     };
-    assert!(!silent_app_is_session_service(yes, || false, named).unwrap());
+    assert!(!silent_ownership_is_protected(yes, || false, named).unwrap());
     assert_eq!(reads.get(), 0);
 }
 
@@ -55,7 +80,7 @@ fn a_silent_process_with_a_managed_window_is_cleared_without_reading_the_session
         reads.set(reads.get() + 1);
         yes()
     };
-    assert!(!silent_app_is_session_service(no, || true, named).unwrap());
+    assert!(!silent_ownership_is_protected(no, || true, named).unwrap());
     assert_eq!(reads.get(), 0);
 }
 
@@ -76,7 +101,7 @@ fn the_measured_session_processes_that_do_not_answer_keep_their_protection_by_th
     ];
     for (label, launched, has_window, owns_name, protected) in measured {
         let verdict =
-            silent_app_is_session_service(|| Ok(launched), || has_window, || Ok(owns_name))
+            silent_ownership_is_protected(|| Ok(launched), || has_window, || Ok(owns_name))
                 .unwrap();
         assert_eq!(verdict, protected, "{label}");
     }
@@ -86,7 +111,7 @@ fn the_measured_session_processes_that_do_not_answer_keep_their_protection_by_th
 fn a_launch_marker_that_cannot_be_read_refuses_instead_of_protecting_by_name() {
     let unreadable = || Err(unknown());
     let error =
-        silent_app_is_session_service(unreadable, || false, yes).expect_err("unproven origin");
+        silent_ownership_is_protected(unreadable, || false, yes).expect_err("unproven origin");
     assert_eq!(error.code, ErrorCode::ActionNotSupported);
 }
 

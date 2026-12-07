@@ -10,6 +10,10 @@ use crate::system::SharedBus;
 use crate::system::display::session_capabilities::SessionCapabilities;
 use crate::system::display::session_route::{Intent, Refusal, Route, route_for};
 use crate::system::display::session_services::Facts;
+use crate::system::target::Target;
+use crate::tree::{
+    get_element_bounds, get_live_actions, get_live_element, get_live_state, hit_test,
+};
 
 fn wayland_pointer_session() -> bool {
     matches!(
@@ -24,10 +28,6 @@ fn wayland_pointer_session() -> bool {
 
 pub struct LinuxAdapter {
     bus: SharedBus,
-}
-
-fn caps() -> std::sync::Arc<SessionCapabilities> {
-    SessionCapabilities::current()
 }
 
 impl LinuxAdapter {
@@ -53,6 +53,10 @@ impl Drop for LinuxAdapter {
     }
 }
 
+fn caps() -> std::sync::Arc<SessionCapabilities> {
+    SessionCapabilities::current()
+}
+
 impl Default for LinuxAdapter {
     fn default() -> Self {
         Self::new()
@@ -61,22 +65,19 @@ impl Default for LinuxAdapter {
 
 impl ObservationOps for LinuxAdapter {
     fn session_surface(&self, deadline: agent_desktop_core::Deadline) -> Option<serde_json::Value> {
-        let caps = crate::system::display::session_capabilities::SessionCapabilities::current();
+        let caps = caps();
         let facts = if caps.wayland_desktop() {
             caps.facts(deadline)
         } else {
             crate::system::display::session_services::Facts::UNREAD
         };
         let x11_answers = crate::system::display::session_status::x11_answers(&caps, deadline);
-        Some(crate::system::display::session_status::surface(
-            &caps,
-            &facts,
-            x11_answers,
-        ))
+        let surface = crate::system::display::session_status::surface(&caps, &facts, x11_answers);
+        Some(crate::system::shell::with_support(self.bus(), surface))
     }
 
     fn is_nonspatial_target(&self, handle: &NativeHandle) -> bool {
-        crate::system::tray::target_of(handle).is_some()
+        matches!(Target::of(handle), Target::Tray(_))
     }
 
     fn observe_tree(
@@ -85,9 +86,9 @@ impl ObservationOps for LinuxAdapter {
         request: &ObservationRequest,
     ) -> Result<ObservedTree, AdapterError> {
         if let ObservationRoot::Element { handle, .. } = &root
-            && let Some(target) = crate::system::tray::target_of(handle)
+            && let Target::Tray(target) = Target::of(handle)
         {
-            return crate::system::tray::observe::observe(target, root, request.deadline);
+            return crate::system::tray::observe(target, root, request.deadline);
         }
         crate::tree::observe_tree(self.bus(), &caps(), root, request)
     }
@@ -146,10 +147,10 @@ impl ObservationOps for LinuxAdapter {
         handle: &NativeHandle,
         deadline: Deadline,
     ) -> Result<Option<ElementState>, AdapterError> {
-        if let Some(target) = crate::system::tray::target_of(handle) {
-            return crate::system::tray::live_state(target, deadline);
+        match Target::of(handle) {
+            Target::Tray(target) => crate::system::tray::live_state(target, deadline),
+            _ => get_live_state(self.bus(), &caps(), handle, deadline),
         }
-        crate::tree::get_live_state(self.bus(), &caps(), handle, deadline)
     }
 
     fn get_live_actions(
@@ -157,10 +158,10 @@ impl ObservationOps for LinuxAdapter {
         handle: &NativeHandle,
         deadline: Deadline,
     ) -> Result<Option<Vec<String>>, AdapterError> {
-        if let Some(target) = crate::system::tray::target_of(handle) {
-            return crate::system::tray::live_actions(target, deadline);
+        match Target::of(handle) {
+            Target::Tray(target) => crate::system::tray::live_actions(target, deadline),
+            _ => get_live_actions(self.bus(), &caps(), handle, deadline),
         }
-        crate::tree::get_live_actions(self.bus(), &caps(), handle, deadline)
     }
 
     fn get_live_element(
@@ -168,10 +169,10 @@ impl ObservationOps for LinuxAdapter {
         handle: &NativeHandle,
         deadline: Deadline,
     ) -> Result<LiveElement, AdapterError> {
-        if let Some(target) = crate::system::tray::target_of(handle) {
-            return crate::system::tray::live_element(target, deadline);
+        match Target::of(handle) {
+            Target::Tray(target) => crate::system::tray::live_element(target, deadline),
+            _ => get_live_element(self.bus(), &caps(), handle, deadline),
         }
-        crate::tree::get_live_element(self.bus(), &caps(), handle, deadline)
     }
 
     fn get_element_bounds(
@@ -179,10 +180,10 @@ impl ObservationOps for LinuxAdapter {
         handle: &NativeHandle,
         deadline: Deadline,
     ) -> Result<Option<Rect>, AdapterError> {
-        if let Some(target) = crate::system::tray::target_of(handle) {
-            return crate::system::tray::bounds(target, deadline);
+        match Target::of(handle) {
+            Target::Tray(target) => crate::system::tray::bounds(target, deadline),
+            _ => get_element_bounds(self.bus(), &caps(), handle, deadline),
         }
-        crate::tree::get_element_bounds(self.bus(), &caps(), handle, deadline)
     }
 
     fn get_insertion_caret(
@@ -198,14 +199,16 @@ impl ObservationOps for LinuxAdapter {
         handle: &NativeHandle,
         deadline: Deadline,
     ) -> Result<agent_desktop_core::PointerObservation, AdapterError> {
-        if crate::system::tray::target_of(handle).is_some() {
-            let bounds = self.get_element_bounds(handle, deadline)?;
-            let states = self
-                .get_live_state(handle, deadline)?
-                .map_or_else(Vec::new, |state| state.states);
-            return Ok(agent_desktop_core::PointerObservation { bounds, states });
+        match Target::of(handle) {
+            Target::Tray(_) => {
+                let bounds = self.get_element_bounds(handle, deadline)?;
+                let states = self
+                    .get_live_state(handle, deadline)?
+                    .map_or_else(Vec::new, |state| state.states);
+                Ok(agent_desktop_core::PointerObservation { bounds, states })
+            }
+            _ => crate::tree::live_read::observe_pointer(self.bus(), &caps(), handle, deadline),
         }
-        crate::tree::live_read::observe_pointer(self.bus(), &caps(), handle, deadline)
     }
 
     fn pointer_position_refusal(
@@ -213,15 +216,15 @@ impl ObservationOps for LinuxAdapter {
         handle: &NativeHandle,
         deadline: Deadline,
     ) -> Option<AdapterError> {
-        if crate::system::tray::target_of(handle).is_some() {
-            return None;
+        match Target::of(handle) {
+            Target::Tray(_) => None,
+            _ => crate::tree::live_read::pointer_refusal::pointer_position_refusal(
+                self.bus(),
+                &caps(),
+                handle,
+                deadline,
+            ),
         }
-        crate::tree::live_read::pointer_refusal::pointer_position_refusal(
-            self.bus(),
-            &caps(),
-            handle,
-            deadline,
-        )
     }
 
     fn get_text_selection(
@@ -238,10 +241,13 @@ impl ObservationOps for LinuxAdapter {
         point: Point,
         deadline: Deadline,
     ) -> Result<HitTestResult, AdapterError> {
-        if let Some(target) = crate::system::tray::target_of(handle) {
-            return crate::system::tray::hit_test(target, point, deadline);
+        match Target::classified(handle) {
+            Target::Tray(target) => crate::system::tray::hit_test(target, point, deadline),
+            Target::Shell(element) => {
+                crate::system::shell::hit::hit_test(self.bus(), element, point, deadline)
+            }
+            Target::Element(_) => hit_test(self.bus(), &caps(), handle, point, deadline),
         }
-        crate::tree::hit_test(self.bus(), &caps(), handle, point, deadline)
     }
 
     fn confirm_pointer_receiver(
@@ -263,12 +269,7 @@ impl ObservationOps for LinuxAdapter {
         filter: &WindowFilter,
         deadline: Deadline,
     ) -> Result<Vec<WindowInfo>, AdapterError> {
-        crate::system::list_windows(
-            self.bus(),
-            &SessionCapabilities::current(),
-            filter,
-            deadline,
-        )
+        crate::system::list_windows(self.bus(), &caps(), filter, deadline)
     }
 
     fn query_app_inventory(

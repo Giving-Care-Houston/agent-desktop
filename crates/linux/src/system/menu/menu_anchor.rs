@@ -1,7 +1,7 @@
 use crate::system::display::session_capabilities::SessionCapabilities;
 use agent_desktop_core::{AdapterError, Deadline, ProcessIdentity, WindowInfo};
 
-use super::inventory_reader::Inventory;
+use super::inventory::Inventory;
 use super::menu_surface::{PopupReader, find_popups, vanished};
 use crate::system::SharedBus;
 use crate::system::bus::window_id;

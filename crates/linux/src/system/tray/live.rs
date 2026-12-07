@@ -1,13 +1,14 @@
-use agent_desktop_core::{
-    AdapterError, Deadline, ElementState, LiveElement, LiveIdentity, LocatorField, Rect,
-};
-
 use super::menu_layout::LayoutEntry;
 use super::node_evidence::{ITEM_ROLE, identifiers, item_states, name_field};
-use super::{TrayTarget, call, capability, item, menu_layout, menu_nodes, menu_resolve};
+use super::{TrayTarget, call, item, menu_layout, node_evidence};
+use agent_desktop_core::{
+    AdapterError, Deadline, ElementState, LiveElement, LiveIdentity, LocatorEvidence, LocatorField,
+    LocatorRefEvidence, LocatorStats, ObservationRoot, ObservationSource, ObservedSubtree,
+    ObservedTree, Rect,
+};
 
 pub(super) fn entry_state(entry: &LayoutEntry, role: &str, passive: bool) -> ElementState {
-    let states = item_states(passive, menu_nodes::states_of(entry));
+    let states = item_states(passive, node_evidence::states_of(entry));
     ElementState {
         role: role.to_owned(),
         states,
@@ -27,11 +28,11 @@ pub(crate) fn element(
     let evidence = item::read(&connection, target, deadline)?;
     let (name, element_state, actions) = if let Some(menu) = target.menu_path.as_deref() {
         let layout = menu_layout::read(&connection, &target.owner, menu, deadline)?;
-        let entry = menu_resolve::find(&layout, target)?;
+        let entry = menu_layout::find(&layout, target)?;
         (
             entry.label.clone(),
-            entry_state(entry, menu_nodes::role_of(entry), evidence.passive),
-            capability::entry_actions(entry),
+            entry_state(entry, node_evidence::role_of(entry), evidence.passive),
+            node_evidence::entry_actions(entry),
         )
     } else {
         (
@@ -44,7 +45,7 @@ pub(crate) fn element(
                 hidden: Some(evidence.passive),
                 offscreen: None,
             },
-            capability::actions(&evidence.methods),
+            node_evidence::actions(&evidence.methods),
         )
     };
     Ok(LiveElement {
@@ -81,6 +82,46 @@ pub(crate) fn bounds(
     element(target, deadline).map(|element| element.bounds)
 }
 
+pub(super) fn evidence_of(live: &LiveElement) -> LocatorEvidence {
+    LocatorEvidence {
+        role: LocatorField::Known(live.state.role.clone()),
+        name: live.identity.name.clone(),
+        description: live.identity.description.clone(),
+        value: LocatorField::Absent,
+        identifiers: live.identity.identifiers.clone(),
+        states: LocatorField::Known(live.state.states.clone()),
+        ref_evidence: LocatorRefEvidence {
+            bounds: live
+                .bounds
+                .map_or(LocatorField::Absent, LocatorField::Known),
+            window_bounds: LocatorField::Absent,
+            available_actions: LocatorField::Known(live.available_actions.clone()),
+            descriptors: Default::default(),
+        },
+    }
+}
+
+/// The tree rooted at one tray item or menu entry: that node alone, read live
+/// and carrying the identity that names it. A locator that selected the node
+/// is hydrated from it.
+pub(crate) fn observe(
+    target: &TrayTarget,
+    root: ObservationRoot<'_>,
+    deadline: Deadline,
+) -> Result<ObservedTree, AdapterError> {
+    let element = element(target, deadline)?;
+    let subtree = ObservedSubtree::new(evidence_of(&element), Vec::new(), true, None);
+    ObservedTree::from_roots(
+        vec![subtree],
+        ObservationSource::from_root(&root, root.surface()),
+        LocatorStats::default(),
+        true,
+    )
+}
+
+#[cfg(test)]
+#[path = "observe_tests.rs"]
+mod observe_tests;
 #[cfg(test)]
 #[path = "live_state_tests.rs"]
 mod tests;

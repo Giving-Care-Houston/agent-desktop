@@ -19,7 +19,7 @@ use crate::system::display::session_capabilities::DISPLAY_VARIABLE;
 /// Marks a process started as the renderer. Its value is the protocol
 /// generation, so a renderer from another build of the wire refuses to run.
 const CHILD_MARKER: &str = "AGENT_DESKTOP_CURSOR_OVERLAY_CHILD";
-const GENERATION: &str = "x11-1";
+const GENERATION: &str = "x11-2";
 const CHILD_ARGUMENT: &str = "--cursor-overlay-child";
 const DISPLAY_ENV: &str = "AGENT_DESKTOP_CURSOR_OVERLAY_DISPLAY";
 const INHERITED: [&str; 6] = [

@@ -1,11 +1,11 @@
+use super::toolkit_id::ToolkitId;
+use super::web_family::WebFamily;
 use agent_desktop_core::AdapterError;
 use futures_util::future::join;
 use zbus::Connection;
 use zbus::zvariant::OwnedValue;
 
 use super::node_read::call;
-use crate::system::process::toolkit_id::ToolkitId;
-use crate::system::process::web_family::WebFamily;
 use crate::system::{PROPERTIES_INTERFACE, REGISTRY_ROOT_PATH};
 use crate::tree::AtspiElement;
 use crate::tree::capabilities::text_units::LengthUnit;

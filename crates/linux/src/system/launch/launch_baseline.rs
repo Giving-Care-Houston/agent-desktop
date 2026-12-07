@@ -1,6 +1,7 @@
 use crate::system::display::session_capabilities::SessionCapabilities;
 use std::collections::HashSet;
 
+use crate::system::process::process_instance::same_run;
 use agent_desktop_core::{AdapterError, Deadline, ProcessIdentity};
 
 use super::Running;
@@ -56,7 +57,7 @@ pub(super) fn prepare(
 }
 
 fn owns(owner: &Running, app: &RegistryApp) -> bool {
-    app.root.pid() == owner.pid && app.facts.instance == owner.instance
+    app.root.pid() == owner.pid && same_run(&app.facts.instance, &owner.instance)
 }
 
 fn ids_of(

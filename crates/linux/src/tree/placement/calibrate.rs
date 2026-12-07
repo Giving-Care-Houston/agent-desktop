@@ -1,6 +1,6 @@
 use super::extents::is_sentinel;
-use crate::system::process::toolkit_id::ToolkitId;
 use crate::tree::Extents;
+use crate::tree::properties::toolkit_id::ToolkitId;
 use crate::tree::properties::toolkit_trust::reports_global_position;
 
 const ORIGIN_TOLERANCE: i64 = 1;

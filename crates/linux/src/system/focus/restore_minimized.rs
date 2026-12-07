@@ -1,4 +1,4 @@
-use agent_desktop_core::{AdapterError, Deadline, DeliverySemantics, ErrorCode};
+use agent_desktop_core::{AdapterError, Deadline, DeliverySemantics, ErrorCode, ProcessIdentity};
 use serde_json::json;
 
 use crate::system::display::session_capabilities::SessionCapabilities;
@@ -9,7 +9,7 @@ use crate::system::x11::X11Read;
 use crate::system::x11::control::ControlError;
 use crate::system::x11::control::control_send::activate_window;
 use crate::system::x11::control::manager_name;
-use crate::system::x11::control::window_facts::{WindowFacts, read_facts};
+use crate::system::x11::control::window_facts::read_facts;
 
 const UNNAMED_MANAGER: &str = "the window manager";
 
@@ -18,33 +18,6 @@ const UNNAMED_MANAGER: &str = "the window manager";
 pub(crate) enum Lifted {
     Cleared,
     StillHidden { manager: String },
-}
-
-/// What a lift sends and reads, so the judgement can be driven by a fixed
-/// desktop.
-trait LiftWorld {
-    fn activate(&self, client: u32, deadline: Deadline) -> Result<(), ControlError>;
-    fn facts(&self, client: u32, deadline: Deadline) -> X11Read<WindowFacts>;
-    fn manager(&self, deadline: Deadline) -> Option<String>;
-}
-
-struct Live<'a>(
-    &'a agent_desktop_core::ProcessIdentity,
-    &'a SessionCapabilities,
-);
-
-impl LiftWorld for Live<'_> {
-    fn activate(&self, client: u32, deadline: Deadline) -> Result<(), ControlError> {
-        activate_window(self.1, client, self.0, deadline, false)
-    }
-
-    fn facts(&self, client: u32, deadline: Deadline) -> X11Read<WindowFacts> {
-        read_facts(self.1, client, self.0, deadline)
-    }
-
-    fn manager(&self, deadline: Deadline) -> Option<String> {
-        manager_name(self.1, deadline)
-    }
 }
 
 /// The refusal of a window the manager left hidden after the request. While
@@ -71,7 +44,7 @@ pub(in crate::system) fn still_hidden(manager: &str, overview_open: bool) -> Ada
     .with_disposition(DeliverySemantics::delivered_unverified())
 }
 
-fn activation_failed(error: ControlError) -> AdapterError {
+pub(super) fn activation_failed(error: ControlError) -> AdapterError {
     if error == ControlError::SendFailed {
         return AdapterError::new(
             ErrorCode::ActionFailed,
@@ -112,18 +85,34 @@ fn unreadable() -> AdapterError {
     .with_disposition(DeliverySemantics::delivered_unverified())
 }
 
-fn lift_via(
-    world: &impl LiftWorld,
+/// What a lift that never saw the hidden flag clear reports: unknown when the
+/// window was never read back, the manager's refusal when it was.
+pub(super) fn settled(
+    read_once: bool,
+    manager: impl FnOnce() -> Option<String>,
+) -> Result<Lifted, AdapterError> {
+    if !read_once {
+        return Err(unreadable());
+    }
+    Ok(Lifted::StillHidden {
+        manager: manager().unwrap_or_else(|| UNNAMED_MANAGER.to_owned()),
+    })
+}
+
+/// Asks the window manager to show a hidden window and reports whether the
+/// hidden flag cleared inside the settle budget. The request is
+/// judged by the flag, never by having been sent.
+pub(crate) fn lift(
+    caps: &SessionCapabilities,
     client: u32,
+    owner: &ProcessIdentity,
     deadline: Deadline,
 ) -> Result<Lifted, AdapterError> {
-    world
-        .activate(client, deadline)
-        .map_err(activation_failed)?;
+    activate_window(caps, client, owner, deadline, false).map_err(activation_failed)?;
     let settle = deadline.capped(SETTLE_BUDGET);
     let mut read_once = false;
     loop {
-        if let X11Read::Ready(facts) = world.facts(client, deadline) {
+        if let X11Read::Ready(facts) = read_facts(caps, client, owner, deadline) {
             read_once = true;
             if !facts.hidden {
                 return Ok(Lifted::Cleared);
@@ -134,25 +123,7 @@ fn lift_via(
         }
         std::thread::sleep(POLL.min(settle.remaining()));
     }
-    if !read_once {
-        return Err(unreadable());
-    }
-    let manager = world
-        .manager(deadline)
-        .unwrap_or_else(|| UNNAMED_MANAGER.to_owned());
-    Ok(Lifted::StillHidden { manager })
-}
-
-/// Asks the window manager to show a hidden window and reports whether the
-/// hidden flag cleared inside the settle budget. The request is
-/// judged by the flag, never by having been sent.
-pub(crate) fn lift(
-    caps: &SessionCapabilities,
-    client: u32,
-    owner: &agent_desktop_core::ProcessIdentity,
-    deadline: Deadline,
-) -> Result<Lifted, AdapterError> {
-    lift_via(&Live(owner, caps), client, deadline)
+    settled(read_once, || manager_name(caps, deadline))
 }
 
 #[cfg(test)]

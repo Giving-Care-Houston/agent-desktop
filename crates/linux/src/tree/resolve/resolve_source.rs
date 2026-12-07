@@ -55,7 +55,7 @@ impl Source for BusSource<'_> {
         let frame = window.frame();
         if shell::is_shell_element(&frame) {
             if let Some(id) = entry.source.source_window_id.as_deref() {
-                shell::window_gate::verify(self.bus, id, self.deadline)?;
+                shell::hit::verify(self.bus, id, self.deadline)?;
             }
         }
         let connection = &self.connection;

@@ -1,7 +1,10 @@
+use crate::system::process::process_instance::{contradicts_run, same_run};
 use agent_desktop_core::refs::resolve_errors::identity_unknown_error;
 use agent_desktop_core::{AdapterError, RefEntry};
 
-use super::resolve_errors::{app_exited, owner_unreachable, window_replaced, window_unverifiable};
+use super::resolve_errors::{
+    app_exited, owner_unreachable, process_identity_unproven, window_replaced, window_unverifiable,
+};
 use crate::system::bus::window_id;
 use crate::system::process::process_lookup::Lookup;
 use crate::tree::AtspiElement;
@@ -71,8 +74,11 @@ impl StoredWindow {
         match live {
             Lookup::Gone => Err(app_exited()),
             Lookup::Unreadable => Err(identity_unknown_error(entry)),
-            Lookup::Found(facts) if facts.instance == self.instance => Ok(()),
-            Lookup::Found(_) => Err(window_replaced()),
+            Lookup::Found(facts) if same_run(&facts.instance, &self.instance) => Ok(()),
+            Lookup::Found(facts) if contradicts_run(&facts.instance, &self.instance) => {
+                Err(window_replaced())
+            }
+            Lookup::Found(_) => Err(process_identity_unproven()),
         }
     }
 

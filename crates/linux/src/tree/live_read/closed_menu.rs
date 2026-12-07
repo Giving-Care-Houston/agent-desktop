@@ -1,8 +1,8 @@
 use agent_desktop_core::{LiveElement, tree::state};
 
 use super::BusReader;
-use crate::system::process::toolkit_id::ToolkitId;
 use crate::tree::element::ancestry::Ancestry;
+use crate::tree::properties::toolkit_id::ToolkitId;
 use crate::tree::properties::toolkit_trust::{ToolkitKind, kind};
 use crate::tree::vocabulary::role_numbers::is_menu_item;
 use crate::tree::vocabulary::state_bits::{SHOWING, StateBits, VISIBLE};

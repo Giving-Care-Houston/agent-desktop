@@ -2,13 +2,13 @@ use agent_desktop_core::{AdapterError, Deadline, Rect, WindowInfo, WindowState};
 use zbus::Connection;
 
 use crate::system::bus::bus_slice::within_slice;
-use crate::system::registry::frame_read::FrameRead;
 use crate::system::registry::registry_frames::CHILDREN_SLICE;
+use crate::system::registry::registry_frames::FrameRead;
 use crate::system::{ACCESSIBLE_INTERFACE, SharedBus, within};
 
 use super::surface_mapping::{clients_of, display_hidden};
 use super::surface_state::{Mapping, Placement, SurfaceState, frame_state};
-use crate::system::app::runtime_store::{instance_stem, runtime_subdir, write_private_atomically};
+use crate::system::app::app_names::{instance_stem, runtime_subdir, write_private_atomically};
 use crate::system::bus::window_id;
 use crate::system::registry::Registry;
 use crate::system::registry::listed_window::ListedWindow;

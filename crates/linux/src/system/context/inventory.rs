@@ -5,10 +5,10 @@ use agent_desktop_core::{AdapterError, AppInventory, AppInventoryQuery, Deadline
 
 use crate::system::SharedBus;
 use crate::system::app::app_ops::{info, one_entry_per_process, scoped_outcome};
-use crate::system::process::unresponsive::{settle_matches, stopped_target};
+use crate::system::process::process_state::{settle_matches, stopped_target};
 use crate::system::process::{proc_scan::find_running, proc_stat};
-use crate::system::registry::app_outcome::AppOutcome;
 use crate::system::registry::registry_app::RegistryApp;
+use crate::system::registry::registry_frames::AppOutcome;
 use crate::system::registry::registry_frames::RootRead;
 use crate::system::registry::{Registry, read_registry_query};
 use crate::system::signal::signal_inventory::read_selected;
@@ -25,7 +25,7 @@ pub(crate) fn query(
 ) -> Result<AppInventory, AdapterError> {
     let mut registry = read_registry_query(
         bus,
-        &crate::system::registry::app_query::AppQuery {
+        &crate::system::registry::registry_app::AppQuery {
             pid: None,
             select: &|app| matches(query, app),
             enrich: true,

@@ -136,7 +136,7 @@ impl SystemOps for LinuxAdapter {
         port: u16,
         deadline: Deadline,
     ) -> Result<bool, AdapterError> {
-        crate::system::process::tcp_listener::owns_listener(&process, port, deadline)
+        crate::system::process::proc_scan::owns_listener(&process, port, deadline)
     }
 
     fn process_state(
@@ -275,21 +275,8 @@ impl SystemOps for LinuxAdapter {
         surfaces
     }
 
-    /// An application surface needs no probe. A kind that no shell surface
-    /// can be is refused without the shell probe, which takes up to its
-    /// budget on a session whose shell tree answers slowly.
     fn check_surface_support(&self, requested: SnapshotSurface) -> Result<(), AdapterError> {
-        if app_surfaces().contains(&requested) {
-            return Ok(());
-        }
-        let supported = match shell::kinds::kind_of(requested) {
-            Some(_) => self.supported_surfaces(),
-            None => answering_app_surfaces(self.bus()),
-        };
-        if supported.contains(&requested) {
-            return Ok(());
-        }
-        Err(requested.unavailable_error(&supported))
+        check_surface(requested, || self.supported_surfaces())
     }
 
     fn open_session(
@@ -348,6 +335,23 @@ impl SystemOps for LinuxAdapter {
     }
 }
 
+/// An application surface needs no probe. Any other kind is checked against
+/// the surfaces that work now, the list `status` reports, and a refusal names
+/// that whole list, shell surfaces included.
+fn check_surface(
+    requested: SnapshotSurface,
+    supported: impl FnOnce() -> Vec<SnapshotSurface>,
+) -> Result<(), AdapterError> {
+    if app_surfaces().contains(&requested) {
+        return Ok(());
+    }
+    let supported = supported();
+    if supported.contains(&requested) {
+        return Ok(());
+    }
+    Err(requested.unavailable_error(&supported))
+}
+
 /// The application surfaces, or none when the session's accessibility bus
 /// does not answer.
 fn answering_app_surfaces(bus: &crate::system::SharedBus) -> Vec<SnapshotSurface> {
@@ -367,3 +371,7 @@ fn app_surfaces() -> Vec<SnapshotSurface> {
     surfaces.extend(menu_surface::supported());
     surfaces
 }
+
+#[cfg(test)]
+#[path = "adapter_surface_tests.rs"]
+mod surface_tests;

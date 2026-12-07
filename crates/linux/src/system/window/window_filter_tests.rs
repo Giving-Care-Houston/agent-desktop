@@ -180,7 +180,7 @@ fn listed(
             title: frame.title.clone(),
             app: "app".into(),
             pid: frame.pid.into(),
-            process_instance: Some("boot:1".into()),
+            process_instance: Some("0123456789abcdef0123456789abcdef:1".into()),
             bounds: None,
             state: WindowState {
                 visible: Some(true),

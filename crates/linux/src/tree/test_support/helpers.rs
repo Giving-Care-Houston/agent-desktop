@@ -10,6 +10,10 @@ use crate::tree::{
     AtspiElement, Extents, Field, NodeProperties, NodeTraits, ObservedRead, RawNode,
 };
 
+pub(crate) fn deadline(ms: u64) -> agent_desktop_core::Deadline {
+    agent_desktop_core::Deadline::after(ms).expect("a deadline builds")
+}
+
 pub(crate) fn rect(x: i32, y: i32, width: i32, height: i32) -> Extents {
     Extents {
         x,

@@ -1,13 +1,13 @@
+use super::inventory::Inventory;
+pub(crate) use super::menu_popup::MenuFamily;
+use super::menu_popup::{self, Node};
+use crate::system::SharedBus;
+use crate::system::bus::window_id;
+use crate::tree::AtspiElement;
+use crate::tree::menu::menu_context::MenuContext;
 use agent_desktop_core::{
     AdapterError, Deadline, ErrorCode, SnapshotSurface, SurfaceInfo, WindowInfo,
 };
-
-use super::inventory_reader::Inventory;
-pub(crate) use super::menu_popup::MenuFamily;
-use super::menu_popup::{self, Node};
-use crate::system::{SharedBus, bus::window_id};
-use crate::tree::AtspiElement;
-use crate::tree::menu::menu_context::MenuContext;
 
 pub(crate) struct MenuPopup {
     pub(crate) root: AtspiElement,
@@ -29,7 +29,7 @@ pub(crate) fn supported() -> Vec<SnapshotSurface> {
     vec![SnapshotSurface::Menu]
 }
 
-fn popup_of(found: crate::system::menu::menu_found::Found<'_>) -> MenuPopup {
+fn popup_of(found: crate::system::menu::menu_surface::Found<'_>) -> MenuPopup {
     MenuPopup {
         root: found.root.payload.node.element.clone(),
         family: found.family,
@@ -157,10 +157,6 @@ fn entries_across(
     Ok(listed)
 }
 
-#[cfg(test)]
-#[path = "menu_surface_tests.rs"]
-mod tests;
-
 pub(crate) fn roots_below(
     bus: &SharedBus,
     opener: &AtspiElement,
@@ -198,3 +194,33 @@ pub(super) fn popup_read_complete(node: &Node) -> bool {
         && !node.payload.node.children.is_failed()
         && node.children.iter().all(popup_read_complete)
 }
+
+pub(in crate::system) struct Found<'a> {
+    pub(in crate::system) root: &'a Node,
+    pub(in crate::system) family: MenuFamily,
+    pub(in crate::system) items: usize,
+}
+
+/// A dialog drawn inside the tree of the window at `window`: the id is the
+/// dialog's own address, which no window shares.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Nested {
+    pub(crate) window: usize,
+    pub(crate) id: String,
+    pub(crate) title: Option<String>,
+}
+
+/// The dialogs a scan of one application's windows found drawn inside them,
+/// as titles, and whether every window was read to the end. An incomplete
+/// scan still reports what it found: a dialog seen is present, and only a
+/// scan that found nothing leaves the presence of a dialog unproven. A blank
+/// title is an empty string.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::system) struct NestedDialogs {
+    pub(in crate::system) titles: Vec<String>,
+    pub(in crate::system) complete: bool,
+}
+
+#[cfg(test)]
+#[path = "menu_surface_tests.rs"]
+mod tests;

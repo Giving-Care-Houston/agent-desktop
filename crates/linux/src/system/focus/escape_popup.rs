@@ -36,10 +36,10 @@ use crate::tree::vocabulary::role_numbers::{
 use crate::tree::vocabulary::state_bits::{HAS_POPUP, SHOWING, StateBits};
 use crate::tree::{AtspiElement, ObservedRead, WalkedNode};
 
-#[path = "escape_popup_world.rs"]
-mod world;
+#[path = "escape_popup_txn.rs"]
+mod txn;
 
-use world::{BusWorld, PopupWorld};
+use txn::PopupTxn;
 
 const CLOSE_SETTLE: Duration = Duration::from_millis(1000);
 const CLOSE_STEP: Duration = Duration::from_millis(50);
@@ -180,7 +180,8 @@ fn verify_element_owner(
 }
 
 fn frames_of(
-    world: &impl PopupWorld,
+    txn: &PopupTxn,
+    live: &dyn Fn(u32) -> Lookup,
     process: &ProcessIdentity,
     window: Option<&WindowInfo>,
     deadline: Deadline,
@@ -188,8 +189,8 @@ fn frames_of(
     let windows = match window {
         Some(window) => vec![window.clone()],
         None => {
-            let windows = world.windows(process.pid.get(), deadline)?;
-            verify_live_process(process, &world.live(process.pid.get()))?;
+            let windows = txn.windows(process.pid.get(), deadline)?;
+            verify_live_process(process, &live(process.pid.get()))?;
             for window in &windows {
                 verify_window_identity(process, window)?;
             }
@@ -245,25 +246,31 @@ pub(crate) fn close_transient_surface(
     _policy: InteractionPolicy,
     lease: &InteractionLease,
 ) -> Result<Option<ActionResult>, AdapterError> {
-    close_popup_with(&BusWorld { bus, caps }, process, window, lease.deadline())
+    close_popup_with(
+        &PopupTxn { bus, caps },
+        &process_facts::lookup,
+        process,
+        window,
+        lease.deadline(),
+    )
 }
 
 fn close_popup_with(
-    world: &impl PopupWorld,
+    txn: &PopupTxn,
+    live: &dyn Fn(u32) -> Lookup,
     process: &ProcessIdentity,
     window: Option<&WindowInfo>,
     deadline: Deadline,
 ) -> Result<Option<ActionResult>, AdapterError> {
-    verify_live_process(process, &world.live(process.pid.get()))?;
+    verify_live_process(process, &live(process.pid.get()))?;
     if let Some(window) = window {
         verify_window_identity(process, window)?;
     }
     let mut best: Option<(usize, AtspiElement, Option<u32>)> = None;
-    for frame in frames_of(world, process, window, deadline).map_err(not_delivered)? {
-        world
-            .verify_owner(process, &frame, deadline)
+    for frame in frames_of(txn, live, process, window, deadline).map_err(not_delivered)? {
+        txn.verify_owner(process, &frame, deadline)
             .map_err(not_delivered)?;
-        let walk = world.walk(&frame, deadline).map_err(not_delivered)?;
+        let walk = txn.walk(&frame, deadline).map_err(not_delivered)?;
         let mut found = None;
         deepest_open_owner(&walk, 0, &mut found);
         if let Some((depth, node)) = found
@@ -275,25 +282,23 @@ fn close_popup_with(
     let Some((_, owner, owner_role)) = best else {
         return Ok(None);
     };
-    world
-        .verify_owner(process, &owner, deadline)
+    txn.verify_owner(process, &owner, deadline)
         .map_err(not_delivered)?;
-    let (names, verbs) = world
+    let (names, verbs) = txn
         .verbs(&owner, owner_role, deadline)
         .map_err(not_delivered)?;
     if resolve_verb(&names, verbs).is_none() {
         return Ok(None);
     }
     let run = || {
-        world
-            .verify_owner(process, &owner, deadline)
+        txn.verify_owner(process, &owner, deadline)
             .map_err(not_delivered)?;
-        let reply = world.dismiss(&owner, &names, verbs, deadline)?;
+        let reply = txn.dismiss(&owner, &names, verbs, deadline)?;
         Ok(popup_outcome(reply, || {
             deadline.poll_until(
                 CLOSE_SETTLE,
                 CLOSE_STEP,
-                || world.popup_still_open(&owner, deadline).map(|open| !open),
+                || txn.popup_still_open(&owner, deadline).map(|open| !open),
                 |closed| *closed == Some(true),
             )
         }))

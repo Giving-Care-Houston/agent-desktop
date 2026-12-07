@@ -1,9 +1,8 @@
-use serde_json::{Value, json};
-
 use crate::system::app::app_name::{aliases_of, app_name, desktop_id};
 use crate::system::process::process_facts::ProcessFacts;
-use crate::system::process::toolkit_id::ToolkitId;
 use crate::tree::AtspiElement;
+use crate::tree::properties::toolkit_id::ToolkitId;
+use serde_json::{Value, json};
 
 /// One application on the accessibility registry. `answered` is false when
 /// the application's own root did not reply in time; it is still an
@@ -98,6 +97,12 @@ pub(crate) fn skipped(bus: &str, pid: Option<u32>, reason: &str, confirmed_gone:
         record["confirmed_gone"] = json!(true);
     }
     record
+}
+
+pub(crate) struct AppQuery<'a> {
+    pub(crate) pid: Option<u32>,
+    pub(crate) select: &'a dyn Fn(&RegistryApp) -> bool,
+    pub(crate) enrich: bool,
 }
 
 #[cfg(test)]

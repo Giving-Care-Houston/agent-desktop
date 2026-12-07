@@ -6,6 +6,7 @@ use agent_desktop_core::{
 use crate::actions::headed_focus::headed_focus_on;
 use crate::adapter::LinuxAdapter;
 use crate::system::display::session_capabilities::SessionCapabilities;
+use crate::system::target::Target;
 
 impl LinuxAdapter {
     fn deliver(
@@ -14,36 +15,48 @@ impl LinuxAdapter {
         request: ActionRequest,
         lease: &InteractionLease,
     ) -> Result<ActionResult, AdapterError> {
-        let caps = SessionCapabilities::current();
         let target = crate::tree::atspi_element(handle)
             .ok()
             .map(|element| element.pid());
-        let result = match crate::system::tray::target_of(handle) {
-            Some(target) => crate::system::tray::execute(target, request, lease),
-            None => {
-                let outcome = crate::tree::atspi_element(handle)
-                    .ok()
-                    .filter(|element| crate::system::shell::is_shell_element(element))
-                    .and_then(|element| {
-                        crate::system::shell::deliver::deliver(self.bus(), element, &request, lease)
-                    });
-                match outcome {
-                    Some(result) => result,
-                    None => crate::tree::menu::menu_resolve::require_mapped_popup(
-                        self.bus(),
-                        &caps,
-                        handle,
-                        lease.deadline(),
-                    )
-                    .map_err(|error| error.with_disposition(DeliverySemantics::not_delivered()))
-                    .and_then(|()| {
-                        crate::actions::execute_action(self.bus(), &caps, handle, request, lease)
-                    }),
-                }
+        let result = match Target::classified(handle) {
+            Target::Tray(tray) => crate::system::tray::execute(tray, request, lease),
+            target @ (Target::Shell(_) | Target::Element(_)) => {
+                self.deliver_to_element(target, handle, request, lease)
             }
         };
         crate::system::interaction::action_clock::mark_outcome(target, &result);
         result
+    }
+}
+
+impl LinuxAdapter {
+    fn deliver_to_element(
+        &self,
+        target: Target<'_>,
+        handle: &NativeHandle,
+        request: ActionRequest,
+        lease: &InteractionLease,
+    ) -> Result<ActionResult, AdapterError> {
+        let caps = SessionCapabilities::current();
+        let shell_outcome = match target {
+            Target::Shell(element) => {
+                crate::system::shell::open::deliver(self.bus(), element, &request, lease)
+            }
+            Target::Tray(_) | Target::Element(_) => None,
+        };
+        match shell_outcome {
+            Some(result) => result,
+            None => crate::tree::menu::menu_resolve::require_mapped_popup(
+                self.bus(),
+                &caps,
+                handle,
+                lease.deadline(),
+            )
+            .map_err(|error| error.with_disposition(DeliverySemantics::not_delivered()))
+            .and_then(|()| {
+                crate::actions::execute_action(self.bus(), &caps, handle, request, lease)
+            }),
+        }
     }
 }
 

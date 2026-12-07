@@ -12,7 +12,7 @@ fn scratch(label: &str) -> PathBuf {
 }
 
 fn token(pid: u32) -> Option<String> {
-    Some(format!("boot:{pid}"))
+    Some(format!("0123456789abcdef0123456789abcdef:{pid}"))
 }
 
 #[test]
@@ -65,7 +65,7 @@ fn the_store_is_private_and_a_write_prunes_what_is_gone_or_old() {
     let mode = |path: &PathBuf| std::fs::metadata(path).expect("meta").permissions().mode() & 0o777;
     assert_eq!(mode(&dir), 0o700);
     assert_eq!(mode(&dir.join("7")), 0o600);
-    let only_nine = |pid: u32| (pid == 9).then(|| "boot:9".to_owned());
+    let only_nine = |pid: u32| (pid == 9).then(|| "0123456789abcdef0123456789abcdef:9".to_owned());
     record_in(&dir, 11, 10_200, &only_nine);
     assert!(!dir.join("7").exists(), "an entry of a process that left");
     assert!(dir.join("9").exists());

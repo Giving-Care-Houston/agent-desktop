@@ -1,4 +1,7 @@
 use crate::system::process::running_app::Running;
+use std::collections::HashSet;
+use std::process::ExitStatus;
+
 /// What a launch does about the applications already running.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Decision {
@@ -115,6 +118,25 @@ fn decide_by(
         [one] => Decision::Attach((*one).clone()),
         _ => Decision::Ambiguous(pids()),
     }
+}
+
+/// What one look at the registry shows about a launch.
+pub(crate) struct Sample<'a> {
+    pub(crate) child_pid: u32,
+    pub(crate) child: Option<ExitStatus>,
+    pub(crate) apps: &'a [Running],
+    pub(crate) before: &'a HashSet<agent_desktop_core::ProcessIdentity>,
+    pub(crate) identity:
+        &'a Option<crate::system::process::executable_identity::ExecutableIdentity>,
+    pub(crate) settled: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Step {
+    Wait,
+    Owner(Running),
+    Ambiguous(Vec<u32>),
+    Failed(ExitStatus),
 }
 
 #[cfg(test)]

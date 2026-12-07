@@ -1,22 +1,22 @@
 use std::sync::Arc;
 
 use crate::system::display::session_capabilities::SessionCapabilities;
-use crate::system::registry::app_outcome::AppOutcome;
+use crate::system::registry::registry_frames::AppOutcome;
 use agent_desktop_core::{AdapterError, Deadline, WindowInfo};
 
 use crate::system::focus::decide_focus;
-use crate::system::focus::focus_world::focus_send;
+use crate::system::focus::focus_txn::focus_send;
 use crate::system::registry::Registry;
-use crate::system::registry::frame_read::FrameRead;
 use crate::system::registry::listed_window::ListedWindow;
 use crate::system::registry::registry_app::RegistryApp;
+use crate::system::registry::registry_frames::FrameRead;
 use crate::system::window::frame_match::match_client;
 use crate::system::window::native_correlation::evidence;
 use crate::system::window::surface_read::{SurfaceRead, read_frames_of, read_surfaces};
 use crate::system::window::surface_state::SurfaceState;
 use crate::system::window::window_listing::collect;
 use crate::system::x11::{ClientList, FrameFacts, X11Evidence, X11Read};
-use crate::system::{SharedBus, menu::menu_focus};
+use crate::system::{SharedBus, menu::menu_wait};
 use crate::tree::AtspiElement;
 
 /// One coherent read of the selected applications: their windows, how each
@@ -245,7 +245,7 @@ pub(in crate::system) fn run_pass_with(
         outcomes,
         recovered,
         &native,
-        |window| menu_focus::open_for_window(bus, window, deadline),
+        |window| menu_wait::open_for_window(bus, window, deadline),
         |client| focus_send::input_focus_in(caps, client, deadline),
     );
     Ok((pass, states, native))

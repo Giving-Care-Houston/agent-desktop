@@ -1,11 +1,11 @@
 use agent_desktop_core::LiveElement;
 
 use super::{closed_qt_item, entry_showing, mark_reachable, reachable_while_closed};
-use crate::system::process::toolkit_id::ToolkitId;
 use crate::tree::element::ancestry;
 use crate::tree::live_read::live_project::live_element;
 use crate::tree::observe::node_evidence::evidence_for;
 use crate::tree::placement::Placement;
+use crate::tree::properties::toolkit_id::ToolkitId;
 use crate::tree::test_support::helpers::{read_of, words};
 use crate::tree::vocabulary::role_numbers::{MENU_BAR, MENU_ITEM, POPUP_MENU};
 use crate::tree::vocabulary::state_bits::{SHOWING, VISIBLE};

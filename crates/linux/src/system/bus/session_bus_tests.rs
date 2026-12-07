@@ -22,3 +22,18 @@ fn session_bus_errors_keep_their_platform_and_retry_meaning() {
     let refused = zbus::Error::Failure("no".into());
     assert!(!is_transport_failure(&refused));
 }
+
+#[test]
+fn the_session_bus_connects_to_the_sampled_endpoint_whatever_the_environment_says() {
+    let directory = std::env::temp_dir().join(format!("ad-sbus-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let path = directory.join("bus");
+    let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let sampled = Endpoints::for_session(&format!("unix:path={}", path.display()));
+    let deadline = Deadline::after(300).unwrap();
+    let _ = open(&sampled, deadline);
+    let accepted = listener.accept().is_ok();
+    let _ = std::fs::remove_dir_all(&directory);
+    assert!(accepted);
+}

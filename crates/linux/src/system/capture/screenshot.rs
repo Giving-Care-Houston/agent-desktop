@@ -5,17 +5,12 @@ use agent_desktop_core::{
 use std::sync::Arc;
 
 use crate::system::SharedBus;
-use crate::system::capture::capture_env::CaptureEnv;
 use crate::system::capture::wayland_portal::capture_wayland;
-use crate::system::capture::window_context::real_decode;
-use crate::system::capture::window_xid::read_window;
-use crate::system::capture::{display, png_encode::encode_png, window};
-use crate::system::display::list_displays_in;
+use crate::system::capture::window::Capturer;
+use crate::system::capture::{display, window};
 use crate::system::display::session_capabilities::SessionCapabilities;
 use crate::system::display::session_route::{Route, capture_route};
 use crate::system::overlay::cursor_overlay;
-use crate::system::x11::DisplayReader;
-use crate::system::x11::capture::grab::DisplayGrabber;
 
 /// How long a person has to answer the portal's first-use dialog. The command's
 /// own budget is for calls that need no person; a person has to read the
@@ -45,31 +40,18 @@ fn wayland_window() -> AdapterError {
 /// Captures `target` by the session's route. A window is only ever captured on
 /// X11; every Wayland window request is refused before any X11 call.
 pub(crate) fn capture_with(
-    env: &CaptureEnv,
+    cx: &Capturer,
     route: &Route,
     target: ScreenshotTarget,
     deadline: Deadline,
-) -> Result<ImageBuffer, AdapterError> {
-    capture_through(env, route, target, deadline, &capture_wayland)
-}
-
-pub(crate) type PortalCapture<'a> =
-    &'a dyn Fn(&ScreenshotTarget, Deadline) -> Result<ImageBuffer, AdapterError>;
-
-pub(crate) fn capture_through(
-    env: &CaptureEnv,
-    route: &Route,
-    target: ScreenshotTarget,
-    deadline: Deadline,
-    portal: PortalCapture<'_>,
 ) -> Result<ImageBuffer, AdapterError> {
     match (route, target) {
         (Route::PortalScreenshot, ScreenshotTarget::ExactWindow(_)) => Err(wayland_window()),
-        (Route::PortalScreenshot, target) => portal(&target, consent_deadline(deadline)?),
+        (Route::PortalScreenshot, target) => capture_wayland(&target, consent_deadline(deadline)?),
         (Route::X11(_), ScreenshotTarget::ExactWindow(window)) => {
-            window::capture(env, &window, false, deadline)
+            window::capture(cx, &window, false, deadline)
         }
-        (Route::X11(_), target) => display::capture(env, &target, deadline),
+        (Route::X11(_), target) => display::capture(cx, &target, deadline),
         (
             Route::MutterRemoteDesktop
             | Route::WlClipboardTool
@@ -84,13 +66,13 @@ pub(crate) fn capture_through(
 /// Captures the window for the debug frame, refusing a window whose drawables
 /// match no reported bounds rather than returning an image core would reject.
 pub(crate) fn capture_frame_with(
-    env: &CaptureEnv,
+    cx: &Capturer,
     route: &Route,
     window: &WindowInfo,
     deadline: Deadline,
 ) -> Result<ImageBuffer, AdapterError> {
     match route {
-        Route::X11(_) => window::capture(env, window, true, deadline),
+        Route::X11(_) => window::capture(cx, window, true, deadline),
         Route::MutterRemoteDesktop
         | Route::PortalScreenshot
         | Route::WlClipboardTool
@@ -100,29 +82,21 @@ pub(crate) fn capture_frame_with(
     .map_err(AdapterError::unsent)
 }
 
-fn with_env<T>(
+fn with_capturer<T>(
     caps: &Arc<SessionCapabilities>,
     bus: &SharedBus,
     route: &Route,
     deadline: Deadline,
-    run: impl FnOnce(&CaptureEnv) -> Result<T, AdapterError>,
+    run: impl FnOnce(&Capturer) -> Result<T, AdapterError>,
 ) -> Result<T, AdapterError> {
-    let env = CaptureEnv {
-        grabber: &DisplayGrabber::new(caps),
-        stacking: &DisplayReader::new(caps),
-        read_window: Box::new(|window, deadline| read_window(bus, caps, window, deadline)),
-        read_displays: Box::new(|deadline| list_displays_in(caps, deadline)),
-        decode: real_decode,
-        encode: encode_png,
-        stopped: crate::system::process::proc_stat::is_stopped,
-    };
+    let cx = Capturer::new(caps, bus);
     match route {
-        Route::X11(display) => cursor_overlay::with_hidden(display, deadline, || run(&env)),
+        Route::X11(display) => cursor_overlay::with_hidden(display, deadline, || run(&cx)),
         Route::MutterRemoteDesktop
         | Route::PortalScreenshot
         | Route::WlClipboardTool
         | Route::Unknown
-        | Route::Unavailable(_) => run(&env),
+        | Route::Unavailable(_) => run(&cx),
     }
 }
 
@@ -133,8 +107,8 @@ pub(crate) fn screenshot(
 ) -> Result<ImageBuffer, AdapterError> {
     let caps = SessionCapabilities::current();
     let route = capture_route(&caps).map_err(AdapterError::unsent)?;
-    with_env(&caps, bus, &route, deadline, |env| {
-        capture_with(env, &route, target, deadline)
+    with_capturer(&caps, bus, &route, deadline, |cx| {
+        capture_with(cx, &route, target, deadline)
     })
     .map_err(AdapterError::unsent)
 }
@@ -146,8 +120,8 @@ pub(crate) fn screenshot_window_frame(
 ) -> Result<ImageBuffer, AdapterError> {
     let caps = SessionCapabilities::current();
     let route = capture_route(&caps).map_err(AdapterError::unsent)?;
-    with_env(&caps, bus, &route, deadline, |env| {
-        capture_frame_with(env, &route, window, deadline)
+    with_capturer(&caps, bus, &route, deadline, |cx| {
+        capture_frame_with(cx, &route, window, deadline)
     })
     .map_err(AdapterError::unsent)
 }

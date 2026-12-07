@@ -1,5 +1,4 @@
-use std::cell::{Cell, RefCell};
-use std::collections::VecDeque;
+use std::cell::Cell;
 
 use agent_desktop_core::{
     DeliverySemantics, ErrorCode, InteractionPolicy, KeyCombo, ProcessId, ProcessIdentity,
@@ -11,18 +10,7 @@ use crate::system::process::process_facts::ProcessFacts;
 
 const PID: u32 = 4242;
 const OTHER: u32 = 99;
-const INSTANCE: &str = "boot:100";
-
-struct Keys<'a> {
-    physical: &'a FakeWorld,
-    focused: RefCell<VecDeque<Result<Option<WindowInfo>, AdapterError>>>,
-    active: Option<u32>,
-    lookup: Lookup,
-    changes_after_send: bool,
-    reads: RefCell<Vec<&'static str>>,
-    lookups: Cell<u32>,
-    stopped: bool,
-}
+const INSTANCE: &str = "0123456789abcdef0123456789abcdef:100";
 
 fn facts(instance: &str) -> ProcessFacts {
     ProcessFacts {
@@ -30,66 +18,6 @@ fn facts(instance: &str) -> ProcessFacts {
         comm: "app".to_owned(),
         exe_basename: None,
         instance: instance.to_owned(),
-    }
-}
-
-impl<'a> Keys<'a> {
-    fn owning(physical: &'a FakeWorld) -> Self {
-        Self {
-            physical,
-            focused: RefCell::new(VecDeque::from([Ok(Some(window(PID, "target")))])),
-            active: Some(PID),
-            lookup: Lookup::Found(facts(INSTANCE)),
-            changes_after_send: false,
-            reads: RefCell::new(Vec::new()),
-            lookups: Cell::new(0),
-            stopped: false,
-        }
-    }
-
-    fn set_focused(&self, pid: Option<u32>) {
-        *self.focused.borrow_mut() = VecDeque::from([Ok(pid.map(|pid| window(pid, "target")))]);
-    }
-
-    fn read_count(&self, name: &str) -> usize {
-        self.reads
-            .borrow()
-            .iter()
-            .filter(|read| **read == name)
-            .count()
-    }
-}
-
-impl KeyWorld for Keys<'_> {
-    fn stopped(&self, _pid: u32) -> bool {
-        self.stopped
-    }
-
-    fn lookup(&self, _pid: u32) -> Lookup {
-        self.lookups.set(self.lookups.get() + 1);
-        if self.changes_after_send && self.physical.count("sent") > 0 {
-            return Lookup::Found(facts("boot:other"));
-        }
-        self.lookup.clone()
-    }
-
-    fn focused_window(
-        &self,
-        _pid: u32,
-        _deadline: Deadline,
-    ) -> Result<Option<WindowInfo>, AdapterError> {
-        self.reads.borrow_mut().push("focused");
-        let mut reads = self.focused.borrow_mut();
-        if reads.len() > 1 {
-            reads.pop_front().unwrap()
-        } else {
-            reads.front().unwrap().clone()
-        }
-    }
-
-    fn active_client_pid(&self, _deadline: Deadline) -> Option<u32> {
-        self.reads.borrow_mut().push("active");
-        self.active
     }
 }
 
@@ -116,28 +44,40 @@ fn combo() -> KeyCombo {
     }
 }
 
+fn cause_of(error: &AdapterError) -> Option<&str> {
+    error.details.as_ref()?["cause"].as_str()
+}
+
 fn press(
     physical: &FakeWorld,
-    keys: &Keys<'_>,
     policy: InteractionPolicy,
+    check: &dyn Fn(&Route) -> Result<(), AdapterError>,
+    settled: &dyn Fn() -> Result<(), AdapterError>,
 ) -> Result<ActionResult, AdapterError> {
     press_in(Press {
         physical,
-        keys,
         process: &process(),
-        window: None,
         combo: &combo(),
         policy,
         deadline: deadline(),
+        check,
+        settled,
     })
+}
+
+fn open(_: &Route) -> Result<(), AdapterError> {
+    Ok(())
+}
+
+fn settled() -> Result<(), AdapterError> {
+    Ok(())
 }
 
 #[test]
 fn the_active_owner_gets_one_synthesis_under_headless_and_headed_policy() {
     for policy in [InteractionPolicy::headless(), InteractionPolicy::headed()] {
         let physical = FakeWorld::x11();
-        let keys = Keys::owning(&physical);
-        let result = press(&physical, &keys, policy).expect("the owner of the active window");
+        let result = press(&physical, policy, &open, &settled).expect("the owner");
         assert_eq!(physical.count("sent"), 1);
         assert_eq!(
             result.disposition(),
@@ -149,74 +89,35 @@ fn the_active_owner_gets_one_synthesis_under_headless_and_headed_policy() {
 }
 
 #[test]
-fn a_popup_grab_in_another_app_leaves_the_frame_inactive_and_nothing_is_sent() {
-    let physical = FakeWorld::x11();
-    let keys = Keys::owning(&physical);
-    keys.set_focused(None);
-    let error = press(&physical, &keys, InteractionPolicy::headed()).unwrap_err();
-    assert_eq!(check_of(&error).as_deref(), Some("window_active"));
-    assert!(not_delivered(&error));
-    assert!(physical.sent_nothing());
-}
-
-#[test]
-fn another_application_owning_either_active_measure_gets_no_keys() {
-    for (focused, active, cause) in [
-        (Some(OTHER), Some(PID), "other_application"),
-        (Some(PID), Some(OTHER), "display_active_window"),
-    ] {
-        let physical = FakeWorld::x11();
-        let mut keys = Keys::owning(&physical);
-        keys.set_focused(focused);
-        keys.active = active;
-        let error = press(&physical, &keys, InteractionPolicy::headed()).unwrap_err();
+fn a_gate_that_refuses_sends_nothing_on_either_session() {
+    for physical in [FakeWorld::x11(), FakeWorld::wayland()] {
+        let refuse = |_: &Route| focus_verdict(Ok(None), &process(), None);
+        let error = press(&physical, InteractionPolicy::headed(), &refuse, &settled).unwrap_err();
         assert_eq!(check_of(&error).as_deref(), Some("window_active"));
-        assert_eq!(error.details.as_ref().unwrap()["cause"], cause);
+        assert_eq!(cause_of(&error), Some("frame_not_active"));
         assert!(not_delivered(&error));
         assert!(physical.sent_nothing());
     }
 }
 
 #[test]
-fn a_window_with_no_known_owner_on_the_display_is_not_the_target() {
-    let physical = FakeWorld::x11();
-    let mut keys = Keys::owning(&physical);
-    keys.active = None;
-    let error = press(&physical, &keys, InteractionPolicy::headed()).unwrap_err();
-    assert_eq!(check_of(&error).as_deref(), Some("window_active"));
-    assert_eq!(
-        error.details.as_ref().unwrap()["cause"],
-        "display_active_window"
-    );
-    assert!(not_delivered(&error));
-    assert!(physical.sent_nothing());
-}
-
-#[test]
-fn on_wayland_the_gate_is_the_frame_alone() {
+fn on_wayland_the_gate_is_the_frame_alone_and_the_press_goes_through_remote_desktop() {
     let physical = FakeWorld::wayland();
-    let mut keys = Keys::owning(&physical);
-    keys.active = None;
-    let result = press(&physical, &keys, InteractionPolicy::headless()).expect("frame active");
+    let result = press(&physical, InteractionPolicy::headless(), &open, &settled).expect("sent");
     assert_eq!(result.steps[0].label(), "RemoteDesktop.press_key");
-    assert_eq!(keys.read_count("active"), 0);
-    assert_eq!(physical.count("sent"), 1);
-
-    let inactive = FakeWorld::wayland();
-    let keys = Keys::owning(&inactive);
-    keys.set_focused(Some(OTHER));
-    press(&inactive, &keys, InteractionPolicy::headed()).unwrap_err();
-    assert!(inactive.sent_nothing());
+    assert!(display_active(&Route::PortalScreenshot, None, PID));
+    assert!(!display_active(&Route::X11(":0".into()), None, PID));
+    assert!(!display_active(&Route::X11(":0".into()), Some(OTHER), PID));
+    assert!(display_active(&Route::X11(":0".into()), Some(PID), PID));
 }
 
 #[test]
 fn an_inactive_wayland_press_offers_manual_focus_then_a_supported_retry() {
     let physical = FakeWorld::wayland();
-    let keys = Keys::owning(&physical);
-    keys.set_focused(None);
-    let error = press(&physical, &keys, InteractionPolicy::headless()).unwrap_err();
+    let refuse = |_: &Route| focus_verdict(Ok(None), &process(), None);
+    let error = press(&physical, InteractionPolicy::headless(), &refuse, &settled).unwrap_err();
     assert_eq!(error.code, ErrorCode::ActionFailed);
-    assert_eq!(error.details.as_ref().unwrap()["cause"], "frame_not_active");
+    assert_eq!(cause_of(&error), Some("frame_not_active"));
     assert_eq!(error.disposition, DeliverySemantics::not_delivered());
     assert!(physical.sent_nothing());
     let hint = error.suggestion.as_deref().unwrap();
@@ -228,7 +129,6 @@ fn an_inactive_wayland_press_offers_manual_focus_then_a_supported_retry() {
         hint.contains("global press without --app, --window-id or --headed"),
         "{hint}"
     );
-
     crate::input::physical::target_keyboard::press_key_global_steps(
         &physical,
         &combo(),
@@ -239,67 +139,53 @@ fn an_inactive_wayland_press_offers_manual_focus_then_a_supported_retry() {
 }
 
 #[test]
-fn a_background_target_fails_by_policy_and_neither_case_calls_synthesis() {
-    for policy in [InteractionPolicy::headed(), InteractionPolicy::headless()] {
-        let physical = FakeWorld::x11();
-        let mut keys = Keys::owning(&physical);
-        keys.set_focused(Some(OTHER));
-        keys.active = Some(OTHER);
-        let error = press(&physical, &keys, policy).unwrap_err();
-        assert_eq!(error.code, ErrorCode::ActionFailed);
-        assert_eq!(check_of(&error).as_deref(), Some("window_active"));
-        assert_eq!(
-            error.details.as_ref().unwrap()["cause"],
-            "display_active_window"
-        );
-        assert!(not_delivered(&error));
-        assert!(physical.sent_nothing());
-    }
+fn another_application_owning_either_active_measure_gets_no_keys() {
+    let other = focus_verdict(Ok(Some(window(OTHER, "target"))), &process(), None).unwrap_err();
+    assert_eq!(check_of(&other).as_deref(), Some("window_active"));
+    assert_eq!(cause_of(&other), Some("other_application"));
+    assert!(not_delivered(&other));
+    let display = inactive(&process(), None);
+    assert_eq!(check_of(&display).as_deref(), Some("window_active"));
+    assert_eq!(cause_of(&display), Some("display_active_window"));
+    assert!(not_delivered(&display));
+    assert!(focus_verdict(Ok(Some(window(PID, "target"))), &process(), None).is_ok());
 }
 
 #[test]
-fn a_token_that_changed_before_synthesis_is_refused_with_nothing_read_or_sent() {
+fn a_target_whose_process_changed_is_refused_not_delivered_whatever_the_lookup() {
     for lookup in [Lookup::Found(facts("boot:other")), Lookup::Gone] {
-        let physical = FakeWorld::x11();
-        let mut keys = Keys::owning(&physical);
-        keys.lookup = lookup;
-        let error = press(&physical, &keys, InteractionPolicy::headed()).unwrap_err();
+        let error = process_verdict(lookup, false, &process()).unwrap_err();
         assert_eq!(error.code, ErrorCode::AppUnresponsive);
         assert!(not_delivered(&error));
-        assert!(physical.sent_nothing());
-        assert_eq!(keys.read_count("focused"), 0);
     }
+    assert!(process_verdict(Lookup::Unreadable, false, &process()).is_ok());
+    assert!(process_verdict(Lookup::Found(facts(INSTANCE)), false, &process()).is_ok());
+}
+
+#[test]
+fn a_stopped_target_is_unresponsive_and_nothing_is_synthesised() {
+    let error =
+        process_verdict(Lookup::Found(facts(INSTANCE)), true, &process()).expect_err("stopped");
+    assert_eq!(error.code, ErrorCode::AppUnresponsive);
+    assert_eq!(error.disposition, DeliverySemantics::not_delivered());
+    let physical = FakeWorld::x11();
+    let refuse = |_: &Route| process_verdict(Lookup::Found(facts(INSTANCE)), true, &process());
+    press(&physical, InteractionPolicy::headed(), &refuse, &settled).expect_err("stopped");
+    assert!(physical.sent_nothing());
 }
 
 #[test]
 fn a_token_that_changed_after_synthesis_is_a_delivered_unverified_error() {
     let physical = FakeWorld::x11();
-    let mut keys = Keys::owning(&physical);
-    keys.changes_after_send = true;
-    let error = press(&physical, &keys, InteractionPolicy::headed()).unwrap_err();
+    let after = || process_verdict(Lookup::Found(facts("boot:other")), false, &process());
+    let error = press(&physical, InteractionPolicy::headed(), &open, &after).unwrap_err();
     assert_eq!(error.code, ErrorCode::AppUnresponsive);
     assert_eq!(error.disposition, DeliverySemantics::delivered_unverified());
+    assert_eq!(
+        error.details.as_ref().unwrap()["physical_delivery_started"],
+        true
+    );
     assert_eq!(physical.count("sent"), 1);
-}
-
-#[test]
-fn an_unreadable_process_does_not_end_the_press() {
-    let physical = FakeWorld::x11();
-    let mut keys = Keys::owning(&physical);
-    keys.lookup = Lookup::Unreadable;
-    press(&physical, &keys, InteractionPolicy::headed()).expect("unreadable is not changed");
-    assert_eq!(physical.count("sent"), 1);
-}
-
-#[test]
-fn a_stopped_target_is_unresponsive_and_nothing_is_synthesised() {
-    let physical = FakeWorld::x11();
-    let mut keys = Keys::owning(&physical);
-    keys.stopped = true;
-    let error = press(&physical, &keys, InteractionPolicy::headed()).expect_err("stopped");
-    assert_eq!(error.code, ErrorCode::AppUnresponsive);
-    assert_eq!(error.disposition, DeliverySemantics::not_delivered());
-    assert_eq!(physical.count("sent"), 0);
 }
 
 #[test]
@@ -311,22 +197,18 @@ fn window_scoped_press_rechecks_exact_focus_before_synthesis() {
             } else {
                 FakeWorld::x11()
             };
-            let keys = Keys::owning(&physical);
-            if changed {
-                *keys.focused.borrow_mut() = VecDeque::from([
-                    Ok(Some(window(PID, "target"))),
-                    Ok(Some(window(PID, "sibling"))),
-                ]);
-            }
-            let result = press_in(Press {
-                physical: &physical,
-                keys: &keys,
-                process: &process(),
-                window: Some(&window(PID, "target")),
-                combo: &combo(),
-                policy: InteractionPolicy::headless(),
-                deadline: deadline(),
-            });
+            let target = window(PID, "target");
+            let calls = Cell::new(0);
+            let check = |_: &Route| {
+                calls.set(calls.get() + 1);
+                let focused = if changed && calls.get() > 1 {
+                    window(PID, "sibling")
+                } else {
+                    target.clone()
+                };
+                focus_verdict(Ok(Some(focused)), &process(), Some(&target))
+            };
+            let result = press(&physical, InteractionPolicy::headless(), &check, &settled);
             if changed {
                 let error = result.unwrap_err();
                 assert_eq!(error.code, ErrorCode::ActionFailed);
@@ -348,9 +230,10 @@ fn window_scoped_press_rechecks_exact_focus_before_synthesis() {
 }
 
 #[test]
-fn window_scoped_press_refuses_unknown_or_mismatched_focus_without_synthesis() {
+fn window_scoped_press_refuses_unknown_or_mismatched_focus() {
     let mut recycled = window(PID, "target");
     recycled.process_instance = Some("recycled".into());
+    let target = window(PID, "target");
     for focus in [
         Err(AdapterError::not_supported("focused_window")),
         Ok(None),
@@ -358,22 +241,10 @@ fn window_scoped_press_refuses_unknown_or_mismatched_focus_without_synthesis() {
         Ok(Some(window(OTHER, "target"))),
         Ok(Some(recycled)),
     ] {
-        let physical = FakeWorld::x11();
-        let keys = Keys::owning(&physical);
-        *keys.focused.borrow_mut() = VecDeque::from([focus]);
-        let error = press_in(Press {
-            physical: &physical,
-            keys: &keys,
-            process: &process(),
-            window: Some(&window(PID, "target")),
-            combo: &combo(),
-            policy: InteractionPolicy::headless(),
-            deadline: deadline(),
-        })
-        .unwrap_err();
+        let error = focus_verdict(focus, &process(), Some(&target)).unwrap_err();
         assert_eq!(error.code, ErrorCode::ActionFailed);
         assert_eq!(check_of(&error).as_deref(), Some("window_active"));
+        assert_eq!(cause_of(&error), Some("exact_window_focus_unconfirmed"));
         assert!(not_delivered(&error));
-        assert!(physical.sent_nothing());
     }
 }

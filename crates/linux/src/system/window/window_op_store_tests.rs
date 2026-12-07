@@ -2,7 +2,7 @@ use std::os::unix::fs::PermissionsExt;
 
 use super::*;
 
-const INSTANCE: &str = "abcd1234:99";
+const INSTANCE: &str = "0123456789abcdef0123456789abcdef:99";
 
 fn place() -> Extents {
     Extents {

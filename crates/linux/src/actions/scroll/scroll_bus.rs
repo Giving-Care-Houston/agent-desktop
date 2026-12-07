@@ -13,12 +13,12 @@ use super::scroll_plan::{Axis, BarRange};
 use crate::actions::context::Target;
 use crate::actions::write::mutation::{WriteKind, WriteReply};
 use crate::actions::write::write_call::{Call, invoke};
-use crate::system::process::toolkit_id::ToolkitId;
 use crate::system::window::surface_state::frame_state;
 use crate::system::x11::stacking::types::StackingSource;
 use crate::system::x11::{ClientList, DisplayReader, X11Client, X11Read};
 use crate::system::{PROPERTIES_INTERFACE, SharedBus, within};
 use crate::tree::live_read::live_offscreen::toolkit_of;
+use crate::tree::properties::toolkit_id::ToolkitId;
 use crate::tree::surfaces::window_extents::read_window_extents;
 use crate::tree::vocabulary::role_numbers::SCROLL_BAR;
 use crate::tree::{

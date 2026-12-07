@@ -18,7 +18,7 @@ fn window(id: &str, sheet: bool) -> ListedWindow {
             title: "App".to_owned(),
             app: "app".to_owned(),
             pid: 7.into(),
-            process_instance: Some("boot:7".to_owned()),
+            process_instance: Some("0123456789abcdef0123456789abcdef:7".to_owned()),
             bounds: None,
             state: WindowState::default(),
         },

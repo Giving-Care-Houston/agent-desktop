@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use super::window_op::{CONFIRM_PAUSE, NUDGE, WindowTxn, apply};
 use super::window_op_verdict::{POSITION_TOLERANCE, refused, unreadable};
-use crate::system::app::runtime_store::{instance_stem, runtime_subdir, write_private_atomically};
+use crate::system::app::app_names::{instance_stem, runtime_subdir, write_private_atomically};
 use crate::system::focus::restore_minimized::{Lifted, still_hidden};
 use crate::system::x11::X11Read;
 use crate::system::x11::control::control_send::WindowWrite;

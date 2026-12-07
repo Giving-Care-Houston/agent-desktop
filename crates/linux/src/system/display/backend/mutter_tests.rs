@@ -101,21 +101,23 @@ fn a_transform_this_tool_cannot_turn_is_refused() {
 }
 
 #[test]
-fn a_probe_that_spent_its_slice_is_no_answer_and_a_bad_transform_stays_an_error() {
-    assert!(matches!(decided(None), Ok(None)));
+fn a_bad_transform_stays_an_error_and_a_known_one_yields_its_monitors() {
     let reply = state(
         1,
         vec![panel("eDP-1", 1920, 1080)],
         vec![monitor(0, 0, 1.0, 8, true, "eDP-1")],
     );
-    let error = decided(Some(assemble(reply))).expect_err("a transform Wayland does not define");
+    let error = Some(assemble(reply))
+        .transpose()
+        .expect_err("a transform Wayland does not define");
     assert_eq!(error.code, ErrorCode::PlatformNotSupported);
     let reply = state(
         1,
         vec![panel("eDP-1", 1920, 1080)],
         vec![monitor(0, 0, 1.0, 1, true, "eDP-1")],
     );
-    let monitors = decided(Some(assemble(reply)))
+    let monitors = Some(assemble(reply))
+        .transpose()
         .expect("a transform this tool knows")
         .expect("one monitor");
     assert_eq!(monitors.len(), 1);

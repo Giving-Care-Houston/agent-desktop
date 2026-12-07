@@ -171,7 +171,7 @@ impl Listener {
 
 #[test]
 fn a_registry_owner_change_invalidates_the_read_and_registers_the_replacement() {
-    use crate::system::context::read_view::ReadView;
+    use crate::system::context::cached_connection::ReadView;
     use std::sync::{
         Arc,
         atomic::{AtomicU32, AtomicUsize, Ordering},

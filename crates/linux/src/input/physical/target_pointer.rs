@@ -189,9 +189,11 @@ pub(crate) fn confirm_receiver(
     deadline: Deadline,
 ) -> Result<(), AdapterError> {
     let caps = SessionCapabilities::current();
-    if crate::system::tray::target_of(handle).is_some()
-        || input_route(&caps, Intent::Pointer, deadline)
-            .is_ok_and(|route| is_wayland_pointer(&route))
+    if matches!(
+        crate::system::target::Target::of(handle),
+        crate::system::target::Target::Tray(_)
+    ) || input_route(&caps, Intent::Pointer, deadline)
+        .is_ok_and(|route| is_wayland_pointer(&route))
     {
         return Ok(());
     }

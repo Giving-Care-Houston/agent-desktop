@@ -1,6 +1,6 @@
 use agent_desktop_core::{AdapterError, Deadline, DisplayInfo};
 
-use super::mutter::{OPTIONAL_SLICE, logical_monitors_within};
+use super::mutter::logical_monitors_within;
 use crate::system::display::{decide_x11, fault_error};
 use crate::system::x11::MonitorReader;
 
@@ -11,7 +11,7 @@ pub(super) fn displays(
     deadline: Deadline,
 ) -> Result<Option<Vec<DisplayInfo>>, AdapterError> {
     let pending = MonitorReader::of(display).start_read();
-    let mutter = logical_monitors_within(deadline, OPTIONAL_SLICE);
+    let mutter = logical_monitors_within(deadline);
     let monitors = match pending.finish(deadline) {
         Some(Ok(list)) => Ok(list),
         Some(Err(fault)) => Err(fault_error(display, Some(fault))),

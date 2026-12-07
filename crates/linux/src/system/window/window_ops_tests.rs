@@ -1,8 +1,8 @@
 use agent_desktop_core::{ErrorCode, WindowInfo, WindowState};
 
 use super::{process_read, require_answered};
-use crate::system::registry::app_outcome::AppOutcome;
 use crate::system::registry::listed_window::ListedWindow;
+use crate::system::registry::registry_frames::AppOutcome;
 use crate::system::registry::registry_frames::RootRead;
 use crate::system::signal::signal_inventory::pass_over_with_menu;
 use crate::system::x11::{ClientList, FrameExtents, FrameFacts, X11Client, X11Read};

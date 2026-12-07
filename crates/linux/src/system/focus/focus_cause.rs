@@ -140,6 +140,16 @@ pub(crate) fn modal_refusal(dialog: &str) -> AdapterError {
     .with_disposition(DeliverySemantics::not_delivered())
 }
 
+/// A modal dialog found only after the activation request went out: the
+/// request may have moved the focus, so the focus outcome is uncertain.
+pub(crate) fn modal_after_write(dialog: &str) -> AdapterError {
+    let mut error = modal_refusal(dialog);
+    if let Some(details) = error.details.as_mut() {
+        details["focus_outcome"] = json!("uncertain");
+    }
+    error.with_disposition(DeliverySemantics::delivered_unverified())
+}
+
 pub(crate) fn refusal(cause: Cause) -> AdapterError {
     use crate::system::display::display_error::{DisplayCause, display_cause_error};
     let display_cause = match cause {

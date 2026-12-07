@@ -17,11 +17,11 @@ use super::properties::toolkit_trust::{
     reports_global_position, stops_above_target, trusts_descent, trusts_same_window_landing,
 };
 use super::{AtspiElement, Extents, atspi_element};
+use crate::system::SharedBus;
 use crate::system::display::session_capabilities::SessionCapabilities;
-use crate::system::process::toolkit_id::ToolkitId;
 use crate::system::x11::stacking::types::StackingSnapshot;
 use crate::system::x11::{FrameFacts, X11Client};
-use crate::system::{SharedBus, shell};
+use crate::tree::properties::toolkit_id::ToolkitId;
 
 pub(super) mod hit_cover;
 pub(crate) mod hit_descent;
@@ -233,9 +233,6 @@ pub(crate) fn hit_test(
     deadline: Deadline,
 ) -> Result<HitTestResult, AdapterError> {
     let target = atspi_element(handle)?;
-    if shell::is_shell_element(target) {
-        return shell::hit::hit_test(bus, target, point, deadline);
-    }
     pointer_hit_test(bus, caps, target, point, deadline)
 }
 

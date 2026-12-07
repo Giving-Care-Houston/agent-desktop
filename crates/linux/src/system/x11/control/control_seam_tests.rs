@@ -2,7 +2,7 @@ use std::process::{Child, Command};
 use std::sync::mpsc::channel;
 use std::time::Duration;
 
-use agent_desktop_core::{Deadline, ProcessIdentity};
+use agent_desktop_core::ProcessIdentity;
 use x11rb::protocol::xproto::ConnectionExt;
 
 use super::activate::OwnedWindow;
@@ -14,10 +14,7 @@ use crate::system::process::process_facts;
 use crate::system::x11::seam::Seam;
 use crate::system::x11::stacking::types::StackingSource;
 use crate::system::x11::{DisplayReader, X11Read};
-
-fn deadline(ms: u64) -> Deadline {
-    Deadline::after(ms).expect("a deadline builds")
-}
+use crate::tree::test_support::helpers::deadline;
 
 fn instance_of(pid: u32) -> String {
     process_facts::read(pid)
@@ -182,4 +179,39 @@ fn a_failed_server_grab_runs_nothing() {
     });
     assert!(outcome.is_err());
     assert!(!ran, "nothing runs without the server grab");
+}
+
+#[test]
+fn the_active_window_of_an_xwayland_display_is_read_on_a_wayland_desktop() {
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::{AtomEnum, PropMode};
+    use x11rb::wrapper::ConnectionExt as WrapperExt;
+    let seam = Seam::start();
+    let window = seam.window(std::process::id());
+    seam.connection
+        .change_property32(
+            PropMode::REPLACE,
+            seam.root,
+            seam.atom("_NET_ACTIVE_WINDOW"),
+            AtomEnum::WINDOW,
+            &[window],
+        )
+        .expect("active window set");
+    seam.connection.flush().expect("flushed");
+    let wayland = SessionCapabilities::for_test(
+        DesktopTransport::Wayland("/run/user/1000/wayland-0".into()),
+        Some(&seam.server.display),
+    );
+    assert_eq!(
+        activate::active_window_within(&wayland, Duration::from_secs(3)),
+        Some(window)
+    );
+    let no_xwayland = SessionCapabilities::for_test(
+        DesktopTransport::Wayland("/run/user/1000/wayland-0".into()),
+        None,
+    );
+    assert_eq!(
+        activate::active_window_within(&no_xwayland, Duration::from_secs(3)),
+        None
+    );
 }

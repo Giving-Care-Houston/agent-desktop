@@ -6,7 +6,7 @@ use crate::system::SharedBus;
 use crate::system::bus::probe_registry;
 use crate::system::display::session_capabilities::SessionCapabilities;
 use crate::system::display::session_route::{Route, capture_route};
-use crate::system::x11::capture::grab::{DisplayGrabber, Grabber};
+use crate::system::x11::capture::grab::{DisplayGrabber, GrabError};
 
 const CAPTURE_PROBE_SLICE: Duration = Duration::from_millis(1_000);
 
@@ -16,11 +16,11 @@ pub(crate) fn report(
 ) -> Result<PermissionReport, AdapterError> {
     crate::input::x11::stale_release::sweep();
     let caps = SessionCapabilities::current();
-    let capture = capture_availability(
-        capture_route(&caps),
+    let capture = capture_availability(probe_capture(
+        &capture_route(&caps),
         &DisplayGrabber::new(&caps),
         deadline.capped(CAPTURE_PROBE_SLICE),
-    );
+    ));
     let probed = bus
         .probe(deadline)
         .and_then(|connection| probe_registry(bus, &connection, deadline));
@@ -45,18 +45,22 @@ pub(crate) enum CaptureAvailability {
     Unknown,
 }
 
-/// Probes the X11 display with one bounded request. A Wayland session, a
-/// missing display and a display that does not answer are all `Unknown`; no
-/// portal is called.
-pub(crate) fn capture_availability(
-    route: Result<Route, AdapterError>,
-    grabber: &dyn Grabber,
+/// Probes the X11 display with one bounded request, and only for an X11
+/// route: a Wayland session, a missing display and a display that does not
+/// answer all learn nothing, and no portal is called.
+pub(crate) fn probe_capture(
+    route: &Result<Route, AdapterError>,
+    grabber: &DisplayGrabber,
     deadline: Deadline,
-) -> CaptureAvailability {
-    match route {
-        Ok(Route::X11(_)) if grabber.compositing(deadline).is_ok() => {
-            CaptureAvailability::Reachable
-        }
+) -> Option<Result<bool, GrabError>> {
+    matches!(route, Ok(Route::X11(_))).then(|| grabber.compositing(deadline))
+}
+
+/// Whether the session's capture route answered. Only an X11 display that
+/// answers inside the deadline is `Reachable`.
+pub(crate) fn capture_availability(probed: Option<Result<bool, GrabError>>) -> CaptureAvailability {
+    match probed {
+        Some(Ok(_)) => CaptureAvailability::Reachable,
         _ => CaptureAvailability::Unknown,
     }
 }

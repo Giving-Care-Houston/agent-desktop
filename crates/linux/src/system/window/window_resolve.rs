@@ -58,7 +58,7 @@ pub(crate) fn resolve_window_strict(
 ) -> Result<WindowInfo, AdapterError> {
     window_id::decode(&expected.id)?;
     if shell::is_shell_window(expected) {
-        shell::window_gate::verify(bus, &expected.id, deadline)?;
+        shell::hit::verify(bus, &expected.id, deadline)?;
         return Ok(expected.clone());
     }
     let pid = expected.pid.get();
