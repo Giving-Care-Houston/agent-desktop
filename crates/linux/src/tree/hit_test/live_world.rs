@@ -254,7 +254,16 @@ fn popup_scale(
 ) -> Option<Quarter> {
     let window = snapshot.stack.iter().find(|window| window.id == client)?;
     match frame.extents {
-        Some(extents) if !frame.global_position => fitted_scale(window.client, extents),
+        Some(extents) if !frame.global_position => {
+            let (left, top, right, bottom) = window.shadow;
+            let visible = Extents {
+                x: window.client.x.checked_add(left)?,
+                y: window.client.y.checked_add(top)?,
+                width: window.client.width.checked_sub(left)?.checked_sub(right)?,
+                height: window.client.height.checked_sub(top)?.checked_sub(bottom)?,
+            };
+            fitted_scale(visible, extents)
+        }
         _ => Some(Quarter::UNIT),
     }
 }

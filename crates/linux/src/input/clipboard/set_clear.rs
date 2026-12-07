@@ -26,7 +26,7 @@ use super::x11_requestor::{SelectionServer, X11Server};
 use crate::system::display::display_error::display_cause_error;
 use crate::system::display::session_capabilities::SessionCapabilities;
 use crate::system::display::session_route::{Intent, Refusal, Route, route_for};
-use crate::system::display::session_services::{Facts, tools_fact};
+use crate::system::display::session_services::{Facts, tool_fact};
 
 pub(crate) struct Env<'a> {
     pub(crate) helper: &'a Path,
@@ -265,9 +265,13 @@ enum Target {
     Tools,
 }
 
-fn routed(caps: &SessionCapabilities, tools: &ClipboardTools) -> Result<Target, AdapterError> {
+fn routed(
+    caps: &SessionCapabilities,
+    tools: &ClipboardTools,
+    tool: &str,
+) -> Result<Target, AdapterError> {
     let facts = Facts {
-        wl_clipboard_tools: tools_fact(tools.search_path.as_deref()),
+        wl_clipboard_tools: tool_fact(tool, tools.search_path.as_deref()),
         ..Facts::UNREAD
     };
     match route_for(caps, &facts, Intent::Clipboard) {
@@ -292,7 +296,7 @@ pub(crate) fn get_from(
     format: ClipboardFormat,
     deadline: Deadline,
 ) -> Result<Option<ClipboardContent>, AdapterError> {
-    match routed(caps, tools)? {
+    match routed(caps, tools, "wl-paste")? {
         Target::X11(display) => read_x11(&display, format, deadline),
         Target::Tools => tools.read(format, deadline),
     }
@@ -304,7 +308,7 @@ pub(crate) fn set_from(
     content: &ClipboardContent,
     lease: &InteractionLease,
 ) -> Result<(), AdapterError> {
-    match routed(caps, tools)? {
+    match routed(caps, tools, "wl-copy")? {
         Target::X11(display) => set_x11(&display, content, lease),
         Target::Tools => tools.set(content, lease),
     }
@@ -315,7 +319,7 @@ pub(crate) fn clear_from(
     tools: &ClipboardTools,
     lease: &InteractionLease,
 ) -> Result<(), AdapterError> {
-    match routed(caps, tools)? {
+    match routed(caps, tools, "wl-copy")? {
         Target::X11(display) => clear_x11(&display, lease),
         Target::Tools => tools.clear(lease),
     }
