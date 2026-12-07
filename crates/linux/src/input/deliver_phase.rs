@@ -1,6 +1,6 @@
 //! The lifecycle of one physical input call as a table of edges. The table
-//! is the model's `Next` for the phases the code has: a test reads
-//! `specs/linux/DeliveryPlan.tla` and fails when the two differ.
+//! is the model's `Next` for the phases the code has: a test compares every
+//! phase pair against it.
 
 use agent_desktop_core::AdapterError;
 

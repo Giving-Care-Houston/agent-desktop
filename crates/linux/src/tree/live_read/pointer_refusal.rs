@@ -80,7 +80,7 @@ pub(crate) fn native_surface_refusal(placed: &Placement) -> Option<AdapterError>
         None => Uncalibrated::NoNativeEvidence,
     };
     Some(display_mapping(reason).with_suggestion(
-        "Use the semantic action on the element, click a screen point with 'mouse-click --xy', or run the app in a sandbox where the display mapping is measured",
+        "Use the semantic action on the element, click a screen point with 'mouse-click --xy', or run the app in a private session or container where the display mapping is measured",
     ))
 }
 

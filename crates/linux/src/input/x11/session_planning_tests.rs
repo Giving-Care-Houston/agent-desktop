@@ -11,10 +11,8 @@ fn text_planning_recovers_own_pending_remaps_before_reading_the_keymap() {
     use crate::input::held_journal::HeldJournal;
     use crate::input::held_scope::HeldInput;
     for recovery_fails in [false, true] {
-        let dir = std::env::temp_dir().join(format!(
-            "ad-planning-remap-{}-{recovery_fails}",
-            std::process::id()
-        ));
+        let dir = crate::system::test_support::scratch_dir::ScratchDir::new("ad-planning-remap")
+            .into_path();
         let logged = Logged::start();
         let baseline = logged.sink().keymap().expect("a keymap");
         let original = logged.keysyms_of(12);

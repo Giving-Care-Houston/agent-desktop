@@ -25,6 +25,7 @@ use crate::actions::call::{judge_frame, judge_owner};
 use crate::actions::write::mutation::WriteReply;
 use crate::system::bus::window_id;
 use crate::system::display::session_capabilities::SessionCapabilities;
+use crate::system::process::consent_surface::refuse_consent_surface;
 use crate::system::process::process_facts;
 use crate::system::process::process_lookup::Lookup;
 use crate::system::{SharedBus, owner_process_id, within};
@@ -243,6 +244,7 @@ pub(crate) fn close_transient_surface(
     _policy: InteractionPolicy,
     lease: &InteractionLease,
 ) -> Result<Option<ActionResult>, AdapterError> {
+    refuse_consent_surface(process.pid.get(), lease.deadline())?;
     close_popup_with(
         &PopupTxn { bus, caps },
         &process_facts::lookup,

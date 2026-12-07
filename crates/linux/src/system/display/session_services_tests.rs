@@ -40,9 +40,9 @@ fn an_absent_service_is_asked_again_so_a_later_start_is_seen() {
     assert_eq!(kept, Facts::filled(ServiceFact::Present));
 }
 
-fn tool_dir(name: &str, tools: &[&str]) -> std::path::PathBuf {
+fn tool_dir(_name: &str, tools: &[&str]) -> std::path::PathBuf {
     use std::os::unix::fs::PermissionsExt;
-    let dir = std::env::temp_dir().join(format!("ad-tools-{name}-{}", std::process::id()));
+    let dir = crate::system::test_support::scratch_dir::ScratchDir::new("ad-tools").into_path();
     std::fs::create_dir_all(&dir).expect("scratch dir");
     for tool in tools {
         let file = dir.join(tool);

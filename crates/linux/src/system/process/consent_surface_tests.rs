@@ -19,7 +19,7 @@ pub(super) fn refused(error: AdapterError) {
     assert_eq!(details["physical_delivery_started"], false);
 }
 
-fn dialog() -> ScriptedApp {
+pub(super) fn dialog() -> ScriptedApp {
     use crate::tree::vocabulary::states::{SHOWING, VISIBLE};
     let mut frame = ScriptedNode::frame("Allow screen sharing?", &[SHOWING, VISIBLE]);
     frame.actions = vec!["click".to_owned()];

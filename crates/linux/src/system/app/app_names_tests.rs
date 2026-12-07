@@ -1,8 +1,9 @@
 use super::{RuntimeTextStore, named_stem};
 
 fn store(name: &str) -> (RuntimeTextStore, std::path::PathBuf) {
-    let dir = std::env::temp_dir().join(format!("ad-names-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir =
+        crate::system::test_support::scratch_dir::ScratchDir::new(&format!("ad-names-{name}"))
+            .into_path();
     (RuntimeTextStore::at(dir.clone()), dir)
 }
 
@@ -42,9 +43,9 @@ fn a_new_name_for_a_reused_bus_name_replaces_the_old_one() {
 
 fn runtime(name: &str, mode: u32) -> std::path::PathBuf {
     use std::os::unix::fs::PermissionsExt;
-    let dir = std::env::temp_dir().join(format!("ad-subdir-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir(&dir).expect("the runtime directory");
+    let dir =
+        crate::system::test_support::scratch_dir::ScratchDir::new(&format!("ad-subdir-{name}"))
+            .into_path();
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode)).expect("the mode");
     dir
 }
