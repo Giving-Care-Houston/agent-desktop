@@ -31,7 +31,7 @@ pub(crate) fn target_steps(
     let mut gate = || {
         active.check()?;
         if world.target_focused(element, deadline)? {
-            Ok(())
+            world.confirm_keyboard_recipient(deadline)
         } else {
             Err(crate::input::physical::keyboard_focus::refused())
         }

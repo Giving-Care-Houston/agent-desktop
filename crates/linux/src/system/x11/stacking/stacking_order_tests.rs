@@ -81,7 +81,13 @@ fn a_manager_that_publishes_no_stacking_list_is_ordered_by_the_server_stack() {
     list_clients(&seam, &[upper, lower]);
     assert_eq!(stacked(&seam, lower), vec![lower, upper]);
     assert_eq!(stacked(&seam, upper), vec![upper]);
-    assert_eq!(read_client_stack(&seam.caps()), Some(vec![lower, upper]));
+    assert_eq!(
+        read_client_stack(
+            &seam.caps(),
+            agent_desktop_core::Deadline::from_duration(std::time::Duration::from_secs(2)).unwrap()
+        ),
+        Some(vec![lower, upper])
+    );
 }
 
 #[test]
