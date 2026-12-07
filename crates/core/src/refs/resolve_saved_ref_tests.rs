@@ -338,6 +338,27 @@ fn only_a_dead_token_fallback_reports_a_replacement_landing() {
 }
 
 #[test]
+fn a_dead_token_on_a_role_only_proof_never_reaches_a_replacement() {
+    let _guard = HomeGuard::new();
+    let mut adapter = RuleAdapter::new(tree_with(vec![node("button", "Run")]));
+    adapter.dead_token = true;
+    let mut entry = entry();
+    entry.identity.name = None;
+    entry.identity.description = None;
+    entry.identity.native_id = None;
+    entry.identity.proof = crate::IdentityProof::Unique;
+    tokened(&mut entry);
+
+    let Err(refusal) = resolve(&adapter, &entry) else {
+        panic!("a role-only proof cannot re-identify a replacement");
+    };
+
+    assert_eq!(refusal.code, ErrorCode::StaleRef);
+    assert_eq!(refusal.details.expect("details")["reason"], "dead");
+    assert_eq!(adapter.counts().1, 0);
+}
+
+#[test]
 fn a_dead_token_with_no_live_match_is_stale_and_with_two_is_ambiguous() {
     let _guard = HomeGuard::new();
     let mut gone = RuleAdapter::new(tree_with(vec![node("button", "Cancel")]));

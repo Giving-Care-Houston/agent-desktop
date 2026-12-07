@@ -31,10 +31,9 @@ pub(in crate::system::process) fn command(
     }
 }
 
-pub(in crate::system::process) fn pid_file(label: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!("ad-bounded-{label}-{}", std::process::id()));
-    let _ = std::fs::remove_file(&path);
-    path
+pub(in crate::system::process) fn pid_file(_label: &str) -> PathBuf {
+    let dir = crate::system::test_support::scratch_dir::ScratchDir::new("ad-bounded").into_path();
+    dir.join("pid")
 }
 
 pub(in crate::system::process) fn group_has_running_member(group: i32) -> bool {

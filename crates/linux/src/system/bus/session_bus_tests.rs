@@ -25,7 +25,8 @@ fn session_bus_errors_keep_their_platform_and_retry_meaning() {
 
 #[test]
 fn the_session_bus_connects_to_the_sampled_endpoint_whatever_the_environment_says() {
-    let directory = std::env::temp_dir().join(format!("ad-sbus-{}", std::process::id()));
+    let directory =
+        crate::system::test_support::scratch_dir::ScratchDir::new("ad-sbus").into_path();
     std::fs::create_dir_all(&directory).unwrap();
     let path = directory.join("bus");
     let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
