@@ -7,7 +7,7 @@ use crate::system::registry::registry_frames::CHILDREN_SLICE;
 use crate::system::{ACCESSIBLE_INTERFACE, SharedBus, within};
 
 use super::window_filter::frame_state;
-use super::window_id;
+use crate::system::bus::window_id;
 use crate::system::registry::listed_window::ListedWindow;
 use crate::system::registry::registry_app::RegistryApp;
 use crate::system::x11::FrameFacts;

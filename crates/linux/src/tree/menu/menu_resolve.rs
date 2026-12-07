@@ -9,14 +9,14 @@ use super::observe_menu::rooted;
 use crate::system::menu::menu_surface::popups_at;
 use crate::system::{SharedBus, owner_process_id, process::process_facts, within};
 use crate::tree::AtspiElement;
-use crate::tree::live_read::with_reader;
+use crate::tree::live_read::{NodeReader, with_reader};
 use crate::tree::observe::node_evidence::read_evidence;
 use crate::tree::placement::popup_position::{PopupPosition, popup_position_via};
 use crate::tree::properties::liveness::Liveness;
 use crate::tree::properties::read_purpose::ReadPurpose;
 use crate::tree::resolve::Source;
 use crate::tree::resolve::path_descent::Levels;
-use crate::tree::resolve::resolve_anchor::resolve_anchor;
+use crate::tree::resolve::resolve_anchor::resolve_anchor_from;
 use crate::tree::resolve::resolve_errors::{ambiguous, settle_gone, stopped_app};
 use crate::tree::resolve::resolve_gate::stored_window;
 use crate::tree::walk::level::Level;
@@ -84,16 +84,20 @@ impl Source for MenuSource {
         let connection = &self.connection;
         let read = within(
             self.deadline,
-            read_evidence(
-                connection,
-                element,
-                crate::tree::properties::read_purpose::ReadPurpose::Identity,
-            ),
+            read_evidence(connection, element, ReadPurpose::Identity),
         )?;
         match read.liveness {
             Liveness::TimedOut => Err(unanswered()),
             _ => Ok(read.evidence),
         }
+    }
+
+    fn role_shows_gone(&mut self, _element: &AtspiElement) -> bool {
+        false
+    }
+
+    fn reads_as_destroyed(&mut self, _element: &AtspiElement) -> bool {
+        false
     }
 
     fn stopped_app(&mut self, pid: u32) -> Option<String> {
@@ -169,36 +173,46 @@ pub(crate) fn resolve_menu(
             levels: None,
             deadline,
         };
-        resolve_anchor(&mut source, scoped_entry, deadline)
+        resolve_anchor_from(&mut source, scoped_entry, None, deadline)
     })
-    .and_then(|element| open_handle(element, |element| position_of(bus, element, deadline)))
+    .map(AtspiElement::into_native_handle)
 }
 
-fn position_of(
+/// Refuses an item whose popup the session no longer maps. An item found in a
+/// popup that a session places by its own window, and that no window places
+/// any more, belongs to a popup that has closed since the tree was read. The
+/// proof runs before an action reaches the item, never during resolution.
+pub(crate) fn require_mapped_popup(
     bus: &SharedBus,
-    element: &AtspiElement,
+    handle: &NativeHandle,
     deadline: Deadline,
-) -> Result<PopupPosition, AdapterError> {
-    let handle = element.clone().into_native_handle();
+) -> Result<(), AdapterError> {
+    let Ok(element) = crate::tree::atspi_element(handle) else {
+        return Ok(());
+    };
+    if !element.is_menu_target() {
+        return Ok(());
+    }
     with_reader(
         bus,
-        &handle,
+        handle,
         deadline,
         ReadPurpose::Bounds,
-        |reader, handle| popup_position_via(reader, handle, deadline),
+        |reader, handle| require_mapped_via(reader, handle, deadline),
     )
 }
 
-/// An item that was found in a popup the session places by its own window,
-/// and that no window places any more, belongs to a popup that has closed
-/// since the tree was read. A read of the item after an action that closed
-/// its popup is not held to this: only resolution is.
-fn open_handle(
-    element: AtspiElement,
-    position: impl FnOnce(&AtspiElement) -> Result<PopupPosition, AdapterError>,
-) -> Result<NativeHandle, AdapterError> {
-    match position(&element)? {
-        PopupPosition::Placed | PopupPosition::Unplaceable => Ok(element.into_native_handle()),
+pub(crate) fn require_mapped_via<R: NodeReader>(
+    reader: &mut R,
+    handle: &NativeHandle,
+    deadline: Deadline,
+) -> Result<(), AdapterError> {
+    refuse_unmapped(popup_position_via(reader, handle, deadline)?)
+}
+
+fn refuse_unmapped(position: PopupPosition) -> Result<(), AdapterError> {
+    match position {
+        PopupPosition::Placed | PopupPosition::Unplaceable => Ok(()),
         PopupPosition::Unmapped => Err(menu_closed()),
     }
 }

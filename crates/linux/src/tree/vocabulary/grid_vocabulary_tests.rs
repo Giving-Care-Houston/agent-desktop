@@ -38,6 +38,7 @@ fn place(row: usize, column: usize, text: &str) -> Option<CellPlace> {
         row: row as u32,
         column: column as u32,
         row_text: text.to_owned(),
+        table_id: String::new(),
     })
 }
 
@@ -118,4 +119,43 @@ fn a_cell_identity_names_one_cell_and_a_moved_row_never_matches_another_row() {
         }
     }
     assert_eq!(compared, 6 * ROWS * COLUMNS * ROWS * COLUMNS);
+}
+
+fn cell_with_ids(cell_id: &str, table_id: &str) -> super::ResolvedVocabulary {
+    let mut read = read_of(TABLE_CELL, "", &[]);
+    read.node.properties.accessible_id = crate::tree::Field::Present(cell_id.to_owned());
+    read.node.properties.grid.cell = Some(CellPlace {
+        row: 1,
+        column: 0,
+        row_text: "Welcome".to_owned(),
+        table_id: table_id.to_owned(),
+    });
+    resolve_vocabulary(&read.node, &LabelOutcome::Unlabelled, false)
+}
+
+#[test]
+fn a_cell_that_repeats_its_tables_id_is_identified_by_its_position() {
+    let vocabulary = cell_with_ids(
+        "QApplication.Window.FileTree",
+        "QApplication.Window.FileTree",
+    );
+    assert_eq!(
+        vocabulary.identifiers.preferred_identifier(),
+        Some(&ElementIdentifier::grid_cell(1, 0))
+    );
+}
+
+#[test]
+fn a_cell_with_its_own_id_keeps_it() {
+    let vocabulary = cell_with_ids(
+        "QApplication.Window.FileTree.rowOne",
+        "QApplication.Window.FileTree",
+    );
+    assert_eq!(
+        vocabulary
+            .identifiers
+            .preferred_identifier()
+            .map(|id| id.value.as_str()),
+        Some("QApplication.Window.FileTree.rowOne")
+    );
 }

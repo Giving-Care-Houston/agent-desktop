@@ -79,6 +79,14 @@ impl SystemOps for LinuxAdapter {
         crate::system::resolve_window_strict(self.bus(), win, deadline)
     }
 
+    fn resolve_ref_focus_window(
+        &self,
+        entry: &agent_desktop_core::RefEntry,
+        deadline: Deadline,
+    ) -> Result<WindowInfo, AdapterError> {
+        crate::system::window::ref_focus::resolve_ref_focus_window(self, entry, deadline)
+    }
+
     fn list_displays(&self, deadline: Deadline) -> Result<Vec<DisplayInfo>, AdapterError> {
         crate::system::list_displays(deadline)
     }

@@ -9,7 +9,8 @@ use super::resolve_errors::{settle_gone, stopped_app};
 use super::resolve_gate::stored_window;
 use crate::system::{SharedBus, owner_process_id, process::process_facts, shell, within};
 use crate::tree::menu::menu_resolve::resolve_menu;
-use crate::tree::observe::node_evidence::read_evidence_placed;
+use crate::tree::observe::node_evidence::read_evidence;
+use crate::tree::properties::absence::{reads_as_destroyed, role_shows_gone};
 use crate::tree::properties::liveness::Liveness;
 use crate::tree::properties::node_read::read_node_for;
 use crate::tree::properties::read_purpose::ReadPurpose;
@@ -17,17 +18,6 @@ use crate::tree::resolve::{Source, resolve};
 use crate::tree::walk::level::Level;
 use crate::tree::walk::walker::walk_tree;
 use crate::tree::{AtspiElement, WalkLimits};
-
-fn require_display(deadline: Deadline) -> Result<(), AdapterError> {
-    use crate::system::display::display_error::display_cause_error;
-    use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
-    let caps = SessionCapabilities::current();
-    match caps.desktop() {
-        DesktopTransport::BusOnly(cause) => Err(display_cause_error(cause)),
-        DesktopTransport::X11Native(_) => caps.require_x11(deadline).map(|_| ()),
-        DesktopTransport::Wayland(_) => Ok(()),
-    }
-}
 
 fn unanswered() -> AdapterError {
     AdapterError::timeout("The accessible object did not answer in time")
@@ -44,7 +34,6 @@ pub(crate) struct BusSource<'a> {
 
 impl<'a> BusSource<'a> {
     pub(crate) fn open(bus: &'a SharedBus, deadline: Deadline) -> Result<Self, AdapterError> {
-        require_display(deadline)?;
         let connection = bus.get(deadline)?.inner().clone();
         Ok(Self {
             bus,
@@ -145,12 +134,28 @@ impl Source for BusSource<'_> {
         let connection = &self.connection;
         let read = within(
             self.deadline,
-            read_evidence_placed(self.bus, connection, element, self.deadline),
+            read_evidence(connection, element, ReadPurpose::Identity),
         )?;
         match read.liveness {
             Liveness::TimedOut => Err(unanswered()),
             _ => Ok(read.evidence),
         }
+    }
+
+    fn role_shows_gone(&mut self, element: &AtspiElement) -> bool {
+        let connection = &self.connection;
+        within(self.deadline, async {
+            Ok(role_shows_gone(connection, element).await)
+        })
+        .unwrap_or(false)
+    }
+
+    fn reads_as_destroyed(&mut self, element: &AtspiElement) -> bool {
+        let connection = &self.connection;
+        within(self.deadline, async {
+            Ok(reads_as_destroyed(connection, element).await)
+        })
+        .unwrap_or(false)
     }
 
     fn stopped_app(&mut self, pid: u32) -> Option<String> {

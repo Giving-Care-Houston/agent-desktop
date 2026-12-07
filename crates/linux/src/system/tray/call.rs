@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::io::ErrorKind;
 
 use agent_desktop_core::{AdapterError, Deadline, DeliverySemantics, ErrorCode};
+use futures_util::future::try_join_all;
 use zbus::export::serde::Serialize;
 use zbus::zvariant::{DynamicType, OwnedValue};
 use zbus::{Connection, Message};
@@ -13,6 +14,8 @@ const BUS_DAEMON: &str = "org.freedesktop.DBus";
 const BUS_DAEMON_PATH: &str = "/org/freedesktop/DBus";
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 const INTROSPECTABLE: &str = "org.freedesktop.DBus.Introspectable";
+const UNKNOWN_PROPERTY: &str = "org.freedesktop.DBus.Error.UnknownProperty";
+const INVALID_ARGS: &str = "org.freedesktop.DBus.Error.InvalidArgs";
 const UNKNOWN_METHOD: &str = "org.freedesktop.DBus.Error.UnknownMethod";
 const UNKNOWN_OBJECT: &str = "org.freedesktop.DBus.Error.UnknownObject";
 const UNKNOWN_INTERFACE: &str = "org.freedesktop.DBus.Error.UnknownInterface";
@@ -147,27 +150,39 @@ pub(super) fn unique_owner(
     }
 }
 
-pub(super) fn all_properties(
+pub(super) fn properties(
     connection: &Connection,
-    destination: &str,
-    path: &str,
-    interface: &str,
+    endpoint: Endpoint<'_>,
+    names: &[&str],
     deadline: Deadline,
 ) -> Result<HashMap<String, OwnedValue>, AdapterError> {
-    call(
-        connection,
-        Endpoint {
-            destination,
-            path,
-            interface: PROPERTIES,
-        },
-        "GetAll",
-        &(interface,),
-        deadline,
-    )?
-    .body()
-    .deserialize::<HashMap<String, OwnedValue>>()
-    .map_err(|error| fault(&error))
+    within(deadline, async {
+        let reads = names.iter().map(|name| async move {
+            let reply = connection
+                .call_method(
+                    Some(endpoint.destination),
+                    endpoint.path,
+                    Some(PROPERTIES),
+                    "Get",
+                    &(endpoint.interface, *name),
+                )
+                .await;
+            match reply {
+                Ok(message) => message
+                    .body()
+                    .deserialize::<OwnedValue>()
+                    .map(|value| Some(((*name).to_owned(), value)))
+                    .map_err(|error| fault(&error)),
+                Err(zbus::Error::MethodError(error, _, _))
+                    if matches!(error.as_str(), UNKNOWN_PROPERTY | INVALID_ARGS) =>
+                {
+                    Ok(None)
+                }
+                Err(error) => Err(fault(&error)),
+            }
+        });
+        Ok(try_join_all(reads).await?.into_iter().flatten().collect())
+    })
 }
 
 pub(super) fn introspect(

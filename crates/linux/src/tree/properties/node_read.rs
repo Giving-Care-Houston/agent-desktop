@@ -20,7 +20,7 @@ pub(crate) const COMPONENT_INTERFACE: &str = "org.a11y.atspi.Component";
 pub(in crate::tree) const NAME: &str = "Name";
 const DESCRIPTION: &str = "Description";
 pub(in crate::tree) const CHILD_COUNT: &str = "ChildCount";
-const ACCESSIBLE_ID: &str = "AccessibleId";
+pub(in crate::tree) const ACCESSIBLE_ID: &str = "AccessibleId";
 pub(in crate::tree) const NULL_PATH: &str = "/org/a11y/atspi/null";
 
 pub(in crate::tree) type Reply = Result<Message, zbus::Error>;

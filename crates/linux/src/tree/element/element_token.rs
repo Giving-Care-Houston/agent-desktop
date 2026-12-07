@@ -45,6 +45,7 @@ pub(crate) fn encode(
     guid: &str,
     element: &AtspiElement,
     evidence: &LocatorEvidence,
+    content: Option<&str>,
 ) -> Option<String> {
     let frame = element.frame()?;
     let chain = element.ancestry().chain();
@@ -56,7 +57,7 @@ pub(crate) fn encode(
     if !rooted || guid.is_empty() || pid == UNKNOWN_PID || pid == 0 {
         return None;
     }
-    let fingerprint = fingerprint(evidence)?;
+    let fingerprint = fingerprint(evidence, content)?;
     let links: Vec<&AtspiElement> = chain.iter().chain(std::iter::once(element)).collect();
     if links.iter().any(|link| link.bus_name() != frame.bus_name()) {
         return None;
@@ -97,7 +98,7 @@ pub(crate) fn decode(token: &str) -> Option<ElementToken> {
 /// and neither is a name borrowed from a label when a native id is recorded.
 /// A grid position is where a cell sits, not which cell it is, so it never
 /// frees a borrowed name.
-fn fingerprint(evidence: &LocatorEvidence) -> Option<u64> {
+fn fingerprint(evidence: &LocatorEvidence, content: Option<&str>) -> Option<u64> {
     let role = evidence.role.known()?;
     let name = read(&evidence.name)?;
     let value = read(&evidence.value)?;
@@ -113,7 +114,8 @@ fn fingerprint(evidence: &LocatorEvidence) -> Option<u64> {
     let name = agent_desktop_core::refs::ref_identity::stable_name(role, name, value)
         .filter(|_| !(evidence.identifiers.name_is_borrowed() && names_the_element));
     let description = description.filter(|text| !text.trim().is_empty());
-    let fields = [Some(role.as_str()), name, description, native_id];
+    let content = content.filter(|text| !text.trim().is_empty());
+    let fields = [Some(role.as_str()), name, description, native_id, content];
     Some(fields.iter().fold(FNV_OFFSET, |hash, field| {
         let text = field.unwrap_or_default();
         let length = field.map_or(u64::MAX, |text| text.len() as u64);

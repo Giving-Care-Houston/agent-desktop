@@ -6,7 +6,10 @@ use super::read_failure::ReadFailure;
 
 use agent_desktop_core::{AdapterError, ErrorCode};
 
-use crate::system::{NAME_HAS_NO_OWNER, SERVICE_UNKNOWN, within};
+use super::node_read::{NAME, call, deserialize};
+use crate::system::{
+    ACCESSIBLE_INTERFACE, NAME_HAS_NO_OWNER, PROPERTIES_INTERFACE, SERVICE_UNKNOWN, within,
+};
 
 pub(crate) const UNKNOWN_OBJECT: &str = "org.freedesktop.DBus.Error.UnknownObject";
 pub(crate) const UNKNOWN_METHOD: &str = "org.freedesktop.DBus.Error.UnknownMethod";
@@ -125,6 +128,60 @@ async fn parent_listing(
             .ok()
             .map(|children| children.into_iter().collect()),
     )
+}
+
+/// Whether one `Accessible.GetRole` on the element fails in the object-gone
+/// family. Every live object of every toolkit answers `GetRole`, so only an
+/// error of that family corroborates a death; an answer, a timeout, a lost
+/// application and any other error corroborate nothing.
+pub(crate) async fn role_shows_gone(
+    connection: &zbus::Connection,
+    element: &crate::tree::AtspiElement,
+) -> bool {
+    super::node_read::call(
+        connection,
+        element,
+        crate::system::ACCESSIBLE_INTERFACE,
+        "GetRole",
+        &(),
+    )
+    .await
+    .is_err_and(|error| error_shows_gone(&error))
+}
+
+pub(crate) fn error_shows_gone(error: &zbus::Error) -> bool {
+    matches!(failure(error), Failure::Suspect)
+}
+
+/// Whether a node that still answers `GetRole` reads as a destroyed GTK3
+/// object the bridge keeps for about 16 s (P5-4): an empty name and a state
+/// set with no state at all (P5-19). A live hidden, insensitive and
+/// unfocusable button also reads no state but keeps its name, a live nameless
+/// container keeps its states, and a read that failed proves nothing.
+pub(crate) fn answers_as_destroyed(name: Option<&str>, states: Option<&[u32]>) -> bool {
+    name == Some("") && states.is_some_and(|words| words.iter().all(|word| *word == 0))
+}
+
+/// Reads the name and state set of `element` and judges them with
+/// [`answers_as_destroyed`].
+pub(crate) async fn reads_as_destroyed(
+    connection: &zbus::Connection,
+    element: &crate::tree::AtspiElement,
+) -> bool {
+    let name = call(
+        connection,
+        element,
+        PROPERTIES_INTERFACE,
+        "Get",
+        &(ACCESSIBLE_INTERFACE, NAME),
+    );
+    let states = call(connection, element, ACCESSIBLE_INTERFACE, "GetState", &());
+    let (name, states) = futures_util::future::join(name, states).await;
+    let name = deserialize::<zbus::zvariant::OwnedValue>(name)
+        .ok()
+        .and_then(|value| value.downcast_ref::<&str>().ok().map(str::to_owned));
+    let states = deserialize::<Vec<u32>>(states).ok();
+    answers_as_destroyed(name.as_deref(), states.as_deref())
 }
 
 #[cfg(test)]

@@ -17,7 +17,7 @@ use super::surfaces::nested_dialog::{
 };
 use super::walk::walker::walk_tree_for;
 use super::{AtspiElement, ObservedRead, Walk, WalkLimits, atspi_element};
-use crate::system::{SharedBus, process::proc_stat, shell, window::window_id};
+use crate::system::{SharedBus, bus::window_id, process::proc_stat, shell};
 
 /// A window of a stopped process cannot be read, so observing it is
 /// `APP_UNRESPONSIVE` at once instead of a walk that waits out its budget.

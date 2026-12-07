@@ -118,6 +118,7 @@ pub(crate) fn refuse_before_scroll(
     request: &ActionRequest,
     lease: &InteractionLease,
 ) -> Result<(), AdapterError> {
+    crate::tree::menu::menu_resolve::require_mapped_popup(bus, handle, lease.deadline())?;
     let Action::Select(display_value) = &request.action else {
         return Ok(());
     };

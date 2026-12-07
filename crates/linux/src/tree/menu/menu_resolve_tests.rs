@@ -1,6 +1,8 @@
 use agent_desktop_core::ErrorCode;
 
-use super::{choose, is_menu_entry, menu_closed, open_handle, resolve_contextual};
+use super::{
+    choose, is_menu_entry, menu_closed, refuse_unmapped, require_mapped_via, resolve_contextual,
+};
 use crate::tree::AtspiElement;
 use crate::tree::menu::menu_context::MenuContext;
 use crate::tree::placement::popup_position::PopupPosition;
@@ -143,30 +145,107 @@ fn a_ref_taken_on_the_menu_surface_is_a_menu_entry_and_a_window_ref_is_not() {
 }
 
 #[test]
-fn an_item_found_in_a_popup_that_has_closed_resolves_to_the_closed_menu_refusal() {
-    let error = open_handle(element("/item"), |_| Ok(PopupPosition::Unmapped))
-        .err()
-        .expect("a closed popup's item");
+fn an_item_in_a_popup_that_has_closed_is_refused_as_the_closed_menu() {
+    let error = refuse_unmapped(PopupPosition::Unmapped).expect_err("a closed popup's item");
     assert_eq!(error.code, ErrorCode::StaleRef);
     assert_eq!(kind_of(&error), Some("menu_closed"));
     assert!(!error.is_explicitly_retryable());
 }
 
 #[test]
-fn an_open_item_resolves_without_requiring_pointer_geometry() {
+fn an_open_item_needs_no_pointer_geometry() {
     for position in [PopupPosition::Placed, PopupPosition::Unplaceable] {
-        let handle = open_handle(element("/item"), |_| Ok(position)).expect("a handle");
-        let landed = crate::tree::atspi_element(&handle).expect("an element");
-        assert_eq!(landed.path(), "/item");
+        refuse_unmapped(position).expect("an open popup");
+    }
+}
+
+struct PlacedReader {
+    placement: crate::tree::placement::Placement,
+}
+
+impl crate::tree::live_read::NodeReader for PlacedReader {
+    fn read(
+        &mut self,
+        element: &AtspiElement,
+    ) -> Result<crate::tree::observe::node_evidence::NodeEvidence, agent_desktop_core::AdapterError>
+    {
+        let read = crate::tree::test_support::helpers::read_of(
+            crate::tree::vocabulary::role_numbers::PUSH_BUTTON,
+            "Wrap",
+            &["click"],
+        );
+        Ok(crate::tree::observe::node_evidence::NodeEvidence {
+            evidence: crate::tree::observe::node_evidence::evidence_for(&read, element, ""),
+            read,
+            liveness: crate::tree::properties::liveness::Liveness::Alive,
+        })
+    }
+
+    fn stopped_app(&mut self, _pid: u32) -> Option<String> {
+        None
+    }
+
+    fn placement(
+        &mut self,
+        _element: &AtspiElement,
+        _deadline: agent_desktop_core::Deadline,
+    ) -> crate::tree::placement::Placement {
+        self.placement.clone()
+    }
+
+    fn global_position(
+        &mut self,
+        _element: &AtspiElement,
+        _deadline: agent_desktop_core::Deadline,
+    ) -> bool {
+        false
+    }
+}
+
+fn menu_item_handle() -> agent_desktop_core::NativeHandle {
+    let mut item = AtspiElement::new(":1.1", "/menu/item", 40);
+    item.set_ancestry(crate::tree::element::ancestry::of_root(&AtspiElement::new(
+        ":1.1", "/menu", 40,
+    )));
+    item.set_menu_owner(&AtspiElement::new(":1.1", "/window", 40));
+    item.into_native_handle()
+}
+
+fn rect(x: i32) -> crate::tree::Extents {
+    crate::tree::Extents {
+        x,
+        y: 220,
+        width: 30,
+        height: 20,
     }
 }
 
 #[test]
-fn a_failed_position_read_preserves_its_error() {
-    let slow = open_handle(element("/item"), |_| {
-        Err(agent_desktop_core::AdapterError::timeout("slow"))
-    })
-    .err()
-    .expect("the read failed");
-    assert_eq!(slow.code, ErrorCode::Timeout);
+fn the_action_proof_refuses_an_item_of_an_unmapped_popup_and_passes_a_mapped_one() {
+    let deadline = agent_desktop_core::Deadline::after(5_000).expect("deadline");
+    let unmapped = crate::tree::placement::Placement {
+        node: Some(rect(110)),
+        frame: Some(rect(100)),
+        ..Default::default()
+    };
+    let error = require_mapped_via(
+        &mut PlacedReader {
+            placement: unmapped.clone(),
+        },
+        &menu_item_handle(),
+        deadline,
+    )
+    .expect_err("a closed popup's item");
+    assert_eq!(error.code, ErrorCode::StaleRef);
+    assert_eq!(kind_of(&error), Some("menu_closed"));
+    let mapped = crate::tree::placement::Placement {
+        popup_origin: Some((400, 400)),
+        ..unmapped
+    };
+    require_mapped_via(
+        &mut PlacedReader { placement: mapped },
+        &menu_item_handle(),
+        deadline,
+    )
+    .expect("a mapped popup's item");
 }

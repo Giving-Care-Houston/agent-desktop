@@ -6,6 +6,8 @@ pub(crate) enum ReadPurpose {
     /// A whole-window read that only counts a saved ref's matches: identity
     /// and children, without extents or actions.
     Count,
+    /// The fields a ref's fingerprint hashes: role, name, description, value
+    /// for the stable name, and identifiers. No extents, actions or children.
     Identity,
     Element,
     State,
@@ -35,7 +37,7 @@ impl ReadPurpose {
     }
 
     pub(in crate::tree) fn bounds(self) -> bool {
-        (self.identity() && !matches!(self, Self::Sampling | Self::Count))
+        (self.identity() && !matches!(self, Self::Sampling | Self::Count | Self::Identity))
             || matches!(self, Self::State | Self::Bounds | Self::Frame)
     }
 

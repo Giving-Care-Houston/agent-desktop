@@ -15,7 +15,7 @@ use agent_desktop_core::{IdentifierEvidence, LocatorField, NodeDescriptor};
 
 use super::RawNode;
 use super::vocabulary::descriptor::descriptors;
-use super::vocabulary::identity::{identifier_evidence, with_cell_position};
+use super::vocabulary::identity::{identifier_evidence, own_accessible_id, with_cell_position};
 use super::vocabulary::label_outcome::LabelOutcome;
 use super::vocabulary::name_evidence::name_fields;
 use super::vocabulary::placeholder::read_placeholder;
@@ -60,7 +60,7 @@ pub(crate) fn resolve_vocabulary(
         description,
         identifiers: with_cell_position(
             identifier_evidence(
-                &node.properties.accessible_id,
+                &own_accessible_id(&node.properties.accessible_id, place),
                 &node.attributes,
                 in_web_document,
             ),

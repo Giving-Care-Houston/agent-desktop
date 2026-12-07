@@ -2,8 +2,8 @@ use agent_desktop_core::refs::resolve_errors::identity_unknown_error;
 use agent_desktop_core::{AdapterError, RefEntry};
 
 use super::resolve_errors::{app_exited, owner_unreachable, window_replaced, window_unverifiable};
+use crate::system::bus::window_id;
 use crate::system::process::process_lookup::Lookup;
-use crate::system::window::window_id;
 use crate::tree::AtspiElement;
 use crate::tree::element::ancestry;
 use crate::tree::properties::absence::failure;

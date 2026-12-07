@@ -3,11 +3,11 @@ use agent_desktop_core::{AdapterError, Deadline, ProcessIdentity, WindowInfo};
 use super::inventory_reader::Inventory;
 use super::menu_surface::{PopupReader, find_popups, vanished};
 use crate::system::SharedBus;
+use crate::system::bus::window_id;
 use crate::system::registry::read_registry_for;
 use crate::system::registry::registry_app::RegistryApp;
 use crate::system::registry::registry_frames::RootRead;
 use crate::system::signal::signal_inventory::read_selected;
-use crate::system::window::window_id;
 use crate::tree::AtspiElement;
 
 fn owned_by(pid: u32) -> impl Fn(&RegistryApp) -> bool {

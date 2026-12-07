@@ -5,8 +5,8 @@ use agent_desktop_core::{ProcessId, WindowState};
 use serde_json::Value;
 
 use super::*;
+use crate::system::bus::window_id;
 use crate::system::process::process_facts::ProcessFacts;
-use crate::system::window::window_id;
 use crate::system::x11::twin_tie::Twins;
 use crate::tree::Extents;
 

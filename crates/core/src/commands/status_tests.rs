@@ -221,7 +221,7 @@ struct SurfaceAdapter;
 
 impl ObservationOps for SurfaceAdapter {
     fn session_surface(&self, _deadline: crate::Deadline) -> Option<Value> {
-        Some(json!({ "display": "x11", "routes": { "pointer": "headed_only" } }))
+        Some(json!({ "display": "display-a", "routes": { "pointer": "headed_only" } }))
     }
 }
 
@@ -252,7 +252,7 @@ fn status_reports_the_session_surface_next_to_the_state() {
         &CommandContext::default(),
     )
     .unwrap();
-    assert_eq!(value["session"]["display"], "x11");
+    assert_eq!(value["session"]["display"], "display-a");
     assert_eq!(value["session"]["routes"]["pointer"], "headed_only");
     assert!(value["session"].get("state").is_none());
 }

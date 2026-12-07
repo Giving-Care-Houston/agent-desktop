@@ -1,5 +1,6 @@
 use agent_desktop_core::{
-    ActionOps, ActionRequest, ActionResult, AdapterError, Deadline, InteractionLease, NativeHandle,
+    ActionOps, ActionRequest, ActionResult, AdapterError, Deadline, DeliverySemantics,
+    InteractionLease, NativeHandle,
 };
 
 use crate::actions::headed_focus::headed_focus_on;
@@ -27,7 +28,15 @@ impl LinuxAdapter {
                     });
                 match outcome {
                     Some(result) => result,
-                    None => crate::actions::execute_action(self.bus(), handle, request, lease),
+                    None => crate::tree::menu::menu_resolve::require_mapped_popup(
+                        self.bus(),
+                        handle,
+                        lease.deadline(),
+                    )
+                    .map_err(|error| error.with_disposition(DeliverySemantics::not_delivered()))
+                    .and_then(|()| {
+                        crate::actions::execute_action(self.bus(), handle, request, lease)
+                    }),
                 }
             }
         };

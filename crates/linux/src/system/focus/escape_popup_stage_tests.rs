@@ -8,9 +8,9 @@ use agent_desktop_core::{
 use super::world::PopupWorld;
 use super::{close_popup_with, verify_live_process, verify_window_identity};
 use crate::actions::write::mutation::WriteReply;
+use crate::system::bus::window_id;
 use crate::system::process::process_facts::ProcessFacts;
 use crate::system::process::process_lookup::Lookup;
-use crate::system::window::window_id;
 use crate::tree::test_support::helpers::{read_of, words};
 use crate::tree::vocabulary::role_numbers::{COMBO_BOX, FRAME, MENU};
 use crate::tree::vocabulary::state_bits::SHOWING;

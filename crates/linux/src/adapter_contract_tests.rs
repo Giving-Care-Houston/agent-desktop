@@ -35,20 +35,14 @@ fn stopped_delivery() -> AdapterError {
     AdapterError::new(ErrorCode::ActionFailed, "delivery stopped")
 }
 
-fn unseen_popup() -> AdapterError {
-    let result = ActionResult::satisfied_without_delivery("expand");
-    confirm(result, Some(true), &[], Some(&[]), || None).expect_err("no popup")
-}
-
-fn unmapped_character() -> AdapterError {
+fn current() -> Vec<(&'static str, AdapterError)> {
+    let release =
+        ReleaseState::resumed(2, true).enrich_error(stopped_delivery(), "Release the keys");
     let step = KeysymStep {
         keysym: 0x00e9,
         down: true,
     };
-    refuse_unreachable(&[step]).expect_err("outside the layout")
-}
-
-fn current() -> Vec<(&'static str, AdapterError)> {
+    let expanded = ActionResult::satisfied_without_delivery("expand");
     vec![
         ("resolve_no_candidate", no_candidate()),
         ("selection_index_unproven", select_index::unproven()),
@@ -74,25 +68,25 @@ fn current() -> Vec<(&'static str, AdapterError)> {
             reject_standalone("mouse-down"),
         ),
         ("delivered_events", with_progress(stopped_delivery(), 3)),
-        (
-            "emergency_release_posted",
-            ReleaseState::resumed(2, true).enrich_error(stopped_delivery(), "Release the keys"),
-        ),
-        (
-            "emergency_release_acknowledged",
-            ReleaseState::resumed(2, true).enrich_error(stopped_delivery(), "Release the keys"),
-        ),
+        ("emergency_release_posted", release.clone()),
+        ("emergency_release_acknowledged", release),
         ("write_ignored", write_ignored()),
         (
             "toolkit_ignores_editable_text",
             editable_text_ignored(InteractionPolicy::headed(), "type"),
         ),
-        ("character_outside_layout", unmapped_character()),
+        (
+            "character_outside_layout",
+            refuse_unreachable(&[step]).expect_err("outside the layout"),
+        ),
         (
             "search_incomplete",
             miss_error(&Search::<AtspiElement>::Incomplete),
         ),
-        ("popup_not_observed", unseen_popup()),
+        (
+            "popup_not_observed",
+            confirm(expanded, Some(true), &[], Some(&[]), || None).expect_err("no popup"),
+        ),
         (
             "display_unavailable",
             display_cause_error(&DisplayCause::NotConfigured),

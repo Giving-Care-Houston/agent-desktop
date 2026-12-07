@@ -126,8 +126,8 @@ CONNECT_CALL = re.compile(
     r"(?<![A-Za-z0-9_])(?:(?:RustConnection|XCBConnection)\s*::\s*connect\w*|x11rb\s*::\s*connect(?![A-Za-z0-9_])"
     r"|connect_to_stream\w*|Connection\s*::\s*(?:connect_to_env|from_socket)(?![A-Za-z0-9_])"
     r"|connect_to_env(?![A-Za-z0-9_])|wayland_client\s*::\s*Connection\s*::)")
-# G15b: the resolve tree reads no display, window or placement module. It ships off; the resolve extraction turns it on.
-G15_RESOLVE_IMPORT_BAN = False
+# G15b: the resolve tree reads no display, window or placement module.
+G15_RESOLVE_IMPORT_BAN = True
 RESOLVE_DIR = "crates/linux/src/tree/resolve/"
 RESOLVE_IMPORT = re.compile(
     r"(?<![A-Za-z0-9_])(?:system\s*::\s*(?:display|x11|window)(?![A-Za-z0-9_])"
@@ -214,8 +214,11 @@ HOST_MARKER_ALLOWLIST = {"crates/macos/src/system/process/legacy_host.rs"}
 # U5b +0/+119: one-scope bus slot and toolkit key. U6 -3/-8: probe sites read the record; route.rs, input/backend.rs, display_server.rs and the shims are gone.
 # U7 +1/+88: status readiness reducer over route_for.
 # PR3 554/58811, -3/+938 over PR2: the SessionCapabilities record, its one route chooser and the status reducer (U5a to U7); the restack cut -0/-21.
-LINUX_RUNTIME_FILE_BUDGET = 554
-LINUX_RUNTIME_LINE_BUDGET = 58811
+# U8 U9 U10: identity-only resolution, dead-token fallback under verified absence, tray reads with Get.
+# R7 (PR4): +65 lines (58916 -> 58981 at the restack), identity read for nameless list items closes a measured wrong-row click (21/27 -> 0); the PR1-PR4 cuts removed 23 lines (PR2 -2, PR3 -21), not an offset.
+# PR4 555/59064, +1/+253 over PR3: identity-only resolution and the dead-token fallback (U8 to U10), the gone-window STALE_REF in the adapter instead of core, nameless rows bound to their text (R7), GTK3 element tokens with death proved by empty reads (R9), Qt class-tail ids kept and cells repeating their table's id placed by position (+0/+10).
+LINUX_RUNTIME_FILE_BUDGET = 555
+LINUX_RUNTIME_LINE_BUDGET = 59064
 TEST_FILE = re.compile(r"(^|/)tests/|_tests\.rs$|test_support")
 TEST_MODULE = re.compile(r"#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]\s*(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+\w+\s*\{")
 
@@ -759,6 +762,8 @@ def linux_session_checks(repo, sources, reached, err):
         if call and rel not in CONNECT_HOMES:
             err("G15", f"{rel} opens a display connection ({re.sub(chr(92) + 's+', '', call.group(0))}); only the files in "
                        "CONNECT_HOMES may, so a new home is a review decision")
+        if named("GetAll"):
+            err("G15", f"{rel} names Properties.GetAll; it crashes Qt applications, so read one property at a time with Get")
         if G15_RESOLVE_IMPORT_BAN and rel.startswith(RESOLVE_DIR) and RESOLVE_IMPORT.search(code):
             err("G15", f"{rel} reads the display, window or placement modules; the resolve tree stays free of them")
     for stale in sorted(SESSION_ENV_ALLOWLIST - seen_env):
@@ -1039,6 +1044,7 @@ PLANTS["G15"] = [
     ("crates/linux/src/input/leak.rs", "fn f() { let _ = x11rb::connect(None); }\n"),
     ("crates/linux/src/input/leak.rs", "fn f() { let _ = wayland_client::Connection::connect_to_env(); }\n"),
     ("crates/linux/src/input/leak.rs", "fn f() { let _ = Connection::from_socket(s); }\n"),
+    ("crates/linux/src/input/leak.rs", "fn f() { let _ = call(\"GetAll\"); }\n"),
 ]
 PLANTS["G16"] = [
     ("crates/linux/src/tree/leak.rs", "trait Solo {}\nstruct X;\nimpl Solo for X {}\n"),
@@ -1189,10 +1195,6 @@ def self_test():
         leak = "crates/linux/src/tree/resolve/leak.rs"
         declare_leak = {"crates/linux/src/tree/mod.rs": "mod adapter;\nmod resolve;\n",
                         "crates/linux/src/tree/resolve/mod.rs": "mod leak;\n"}
-        build({**declare_leak, leak: "use crate::system::display::Thing;\n"})
-        if fires("G15"):
-            raise SystemExit("self-test: G15 resolve import ban fired while it is off")
-        G15_RESOLVE_IMPORT_BAN = True
         for text in ("use crate::system::display::Thing;\n", "use crate::system::{x11, other};\n",
                      "use crate::tree::placement::P;\n", "fn f() { crate::system::window::go(); }\n"):
             build({**declare_leak, leak: text})
@@ -1201,7 +1203,6 @@ def self_test():
         build({**declare_leak, leak: "use crate::tree::resolve::Other;\nuse crate::system::context::C;\n"})
         if fires("G15"):
             raise SystemExit("self-test: G15 resolve import ban fired for an allowed import")
-        G15_RESOLVE_IMPORT_BAN = False
         LINUX_RUNTIME_FILE_BUDGET += 1
         build({})
         if not [e for e in check(tmp) if e.startswith("G19:") and "lower the budget to" in e]:

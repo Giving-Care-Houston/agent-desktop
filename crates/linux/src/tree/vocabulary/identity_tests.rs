@@ -37,16 +37,25 @@ fn a_dotted_qt_id_is_kept_whole() {
 }
 
 #[test]
-fn a_qt_id_ending_in_a_class_name_identifies_nothing() {
-    let evidence = identifier_evidence(
-        &id("QApplication.QMainWindow.QWidget.QPushButton"),
-        &attributes(&[]),
-        false,
-    );
-    assert!(evidence.identifiers().is_empty());
+fn a_qt_id_ending_in_a_class_name_is_kept_whole() {
+    let value = "QApplication.MainWindow#1.DiagnosticsView.QLineEdit";
+    let evidence = identifier_evidence(&id(value), &attributes(&[]), false);
+    assert_eq!(evidence.identifiers(), [native(value)]);
     assert!(evidence.is_complete());
-    let quit = identifier_evidence(&id("QApplication.Quit"), &attributes(&[]), false);
-    assert_eq!(quit.identifiers(), [native("QApplication.Quit")]);
+}
+
+#[test]
+fn twins_whose_class_tail_ids_differ_carry_different_identifiers() {
+    let first = identifier_evidence(&id("QApplication.A.QLineEdit"), &attributes(&[]), false);
+    let second = identifier_evidence(&id("QApplication.B.QLineEdit"), &attributes(&[]), false);
+    assert_ne!(first.identifiers(), second.identifiers());
+}
+
+#[test]
+fn twins_with_the_same_class_tail_id_carry_equal_identifiers() {
+    let first = identifier_evidence(&id("QApplication.A.QLineEdit"), &attributes(&[]), false);
+    let second = identifier_evidence(&id("QApplication.A.QLineEdit"), &attributes(&[]), false);
+    assert_eq!(first.identifiers(), second.identifiers());
 }
 
 #[test]
