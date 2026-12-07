@@ -130,21 +130,26 @@ fn a_copy_that_made_no_image_and_a_stopped_output_fall_to_the_portal() {
         height: 1,
         scale_factor: 1.0,
     };
-    assert!(prefer_copy(Ok(Some(Ok(image())))).unwrap().is_some());
-    assert!(prefer_copy(Ok(None)).unwrap().is_none());
+    assert!(prefer_copy(Ok(Some(Ok(image()))), false).unwrap().is_some());
+    assert!(prefer_copy(Ok(None), false).unwrap().is_none());
     for failure in [
         CopyFailure::Unsupported("x".into()),
         CopyFailure::failed("x"),
         CopyFailure::Stopped("gone".into()),
+        CopyFailure::Failed(AdapterError::new(ErrorCode::Timeout, "half-budget")),
     ] {
-        assert!(prefer_copy(Ok(Some(Err(failure)))).unwrap().is_none());
+        assert!(
+            prefer_copy(Ok(Some(Err(failure))), false)
+                .unwrap()
+                .is_none()
+        );
     }
-    assert!(prefer_copy(Err(AdapterError::new(ErrorCode::Timeout, "t"))).is_err());
+    assert!(prefer_copy(Err(AdapterError::new(ErrorCode::Timeout, "t")), false).is_err());
 }
 
 #[test]
 fn a_copy_that_spent_the_deadline_ends_the_capture_instead_of_opening_the_portal() {
     let timed_out = CopyFailure::Failed(AdapterError::new(ErrorCode::Timeout, "deadline"));
-    let ended = prefer_copy(Ok(Some(Err(timed_out)))).expect_err("timeout is terminal");
+    let ended = prefer_copy(Ok(Some(Err(timed_out))), true).expect_err("timeout is terminal");
     assert_eq!(ended.code, ErrorCode::Timeout);
 }

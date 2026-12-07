@@ -120,3 +120,36 @@ pub(crate) fn popup_origin(origin: (i32, i32), root: Extents) -> Option<(i32, i3
 #[cfg(test)]
 #[path = "calibrate_tests.rs"]
 mod tests;
+
+/// Fits a screen-space AT-SPI frame to either the bare client bounds or the
+/// outer decorated bounds including WM frame extents.
+pub(super) fn fitted_screen_scale(
+    client: &crate::system::x11::X11Client,
+    bounds: Extents,
+    frame: Extents,
+) -> Option<super::transform::Quarter> {
+    let decorated = client.extents.and_then(|extents| {
+        let left = i32::try_from(extents.left).ok()?;
+        let right = i32::try_from(extents.right).ok()?;
+        let top = i32::try_from(extents.top).ok()?;
+        let bottom = i32::try_from(extents.bottom).ok()?;
+        Some(Extents {
+            x: bounds.x.checked_sub(left)?,
+            y: bounds.y.checked_sub(top)?,
+            width: bounds.width.checked_add(left)?.checked_add(right)?,
+            height: bounds.height.checked_add(top)?.checked_add(bottom)?,
+        })
+    });
+    let bare = super::transform::fitted_scale(bounds, frame);
+    let outer = decorated.and_then(|rect| {
+        let scale = super::transform::fitted_scale(rect, frame)?;
+        let scaled = scale.scale_rect(frame)?;
+        (super::transform::holds_within_tolerance(scaled, rect)
+            && super::transform::holds_within_tolerance(rect, scaled))
+        .then_some(scale)
+    });
+    match (bare, outer) {
+        (Some(a), Some(b)) if a != b => None,
+        _ => bare.or(outer),
+    }
+}

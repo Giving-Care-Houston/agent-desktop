@@ -44,7 +44,10 @@ pub(crate) fn capture_with(
 ) -> Result<ImageBuffer, AdapterError> {
     if matches!(route, Route::PortalScreenshot | Route::WlScreenCopy)
         && !matches!(target, ScreenshotTarget::ExactWindow(_))
-        && let Some(image) = prefer_copy(copy_screen(cx.caps(), &target, deadline))?
+        && let Some(image) = prefer_copy(
+            copy_screen(cx.caps(), &target, deadline),
+            deadline.is_expired(),
+        )?
     {
         return Ok(image);
     }
@@ -100,10 +103,15 @@ fn copy_screen(
 /// (P8-11, P8-12).
 fn prefer_copy(
     copied: Result<Option<Result<ImageBuffer, CopyFailure>>, AdapterError>,
+    deadline_spent: bool,
 ) -> Result<Option<ImageBuffer>, AdapterError> {
     match copied? {
         Some(Ok(image)) => Ok(Some(image)),
-        Some(Err(CopyFailure::Failed(error))) if error.code == ErrorCode::Timeout => Err(error),
+        Some(Err(CopyFailure::Failed(error)))
+            if error.code == ErrorCode::Timeout && deadline_spent =>
+        {
+            Err(error)
+        }
         Some(Err(_)) | None => Ok(None),
     }
 }
