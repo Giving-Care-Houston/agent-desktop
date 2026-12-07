@@ -218,7 +218,7 @@ HOST_MARKER_ALLOWLIST = {"crates/macos/src/system/process/legacy_host.rs"}
 # R7 (PR4): +65 lines (58916 -> 58981 at the restack), identity read for nameless list items closes a measured wrong-row click (21/27 -> 0); the PR1-PR4 cuts removed 23 lines (PR2 -2, PR3 -21), not an offset.
 # PR4 555/59064, +1/+253 over PR3: identity-only resolution and the dead-token fallback (U8 to U10), the gone-window STALE_REF in the adapter instead of core, nameless rows bound to their text (R7), GTK3 element tokens with death proved by empty reads (R9), Qt class-tail ids kept and cells repeating their table's id placed by position (+0/+10).
 LINUX_RUNTIME_FILE_BUDGET = 552
-LINUX_RUNTIME_LINE_BUDGET = 58509
+LINUX_RUNTIME_LINE_BUDGET = 58513
 
 KILL_ALLOWED = {
     "crates/linux/src/system/process/signal.rs",
@@ -1023,7 +1023,7 @@ def linux_reached_files(linux_src, sources, mod_target):
         production = types.SimpleNamespace(code=production_code(src.code), lit=src.lit)
         for name, attrs, path_lit in mod_decls(production):
             for target in mod_target(known[f], path_lit, name):
-                if not cfg_test(attrs) and target in known and not TEST_FILE.search(target.replace(os.sep, "/")):
+                if not cfg_test(attrs) and target in known and not TEST_FILE.search(os.path.relpath(target, linux_src).replace(os.sep, "/")):
                     stack.append(target)
     return {known[f] for f in reached}
 
