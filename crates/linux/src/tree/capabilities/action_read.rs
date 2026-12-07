@@ -62,6 +62,10 @@ impl NodeView {
         confirmed(&self.node.read.node.actions)
     }
 
+    pub(crate) fn is_toggle_container(&self) -> bool {
+        super::inner_toggle::is_container(self.role(), &self.node.read.node.actions)
+    }
+
     pub(crate) fn name(&self) -> Option<&str> {
         self.node
             .read

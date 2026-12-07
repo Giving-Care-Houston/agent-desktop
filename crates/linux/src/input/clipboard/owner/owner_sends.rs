@@ -1,11 +1,11 @@
 use std::fs::File;
 use std::io::{ErrorKind, Write};
-use std::os::fd::{BorrowedFd, OwnedFd};
+use std::os::fd::{AsRawFd, BorrowedFd, OwnedFd};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
-use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
+use rustix::fs::{FileType, OFlags, fcntl_getfl, fstat, open};
 use rustix::io::Errno;
 
 use super::owner_request::MAX_TRANSFERS;
@@ -114,9 +114,18 @@ impl Sends {
 }
 
 fn non_blocking(fd: OwnedFd) -> Option<File> {
-    let flags = fcntl_getfl(&fd).ok()?;
-    fcntl_setfl(&fd, flags | OFlags::NONBLOCK).ok()?;
-    Some(File::from(fd))
+    if FileType::from_raw_mode(fstat(&fd).ok()?.st_mode) != FileType::Fifo
+        || fcntl_getfl(&fd).ok()? & OFlags::ACCMODE != OFlags::WRONLY
+    {
+        return None;
+    }
+    let writer = open(
+        format!("/proc/self/fd/{}", fd.as_raw_fd()),
+        OFlags::WRONLY | OFlags::NONBLOCK | OFlags::CLOEXEC,
+        rustix::fs::Mode::empty(),
+    )
+    .ok()?;
+    Some(File::from(writer))
 }
 
 #[cfg(test)]
