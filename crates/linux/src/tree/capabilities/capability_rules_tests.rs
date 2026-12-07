@@ -1,9 +1,9 @@
 use agent_desktop_core::LocatorField;
 
 use super::{Facts, rule_tokens, scroll_tokens, scroll_tokens_with};
-use crate::system::display::display_cause::Cause;
-use crate::system::display::display_server::DisplayServer;
-use crate::system::display::display_unavailable::Unavailable;
+use crate::system::display::session_capabilities::{
+    DesktopTransport, DisplayCause, SessionCapabilities,
+};
 use crate::tree::capabilities::action_names::capabilities;
 use crate::tree::test_support::helpers::{read_of, words};
 use crate::tree::vocabulary::role_numbers::{
@@ -290,19 +290,13 @@ fn failed_decision_reads_are_unknown_but_layout_interfaces_are_not() {
 #[test]
 fn scroll_policy_keeps_x11_wayland_and_bounds_gates() {
     let pane = node(SCROLL_PANE, &[SENSITIVE], &[COMPONENT], &[], 0);
-    let x11 = DisplayServer::X11(":9".to_owned());
+    let x11 = SessionCapabilities::for_test(DesktopTransport::X11Native(":9".to_owned()), None);
+    let wayland = SessionCapabilities::for_test(DesktopTransport::Wayland("/run/w".into()), None);
+    let bus_only =
+        SessionCapabilities::for_test(DesktopTransport::BusOnly(DisplayCause::NotConfigured), None);
     assert_eq!(scroll_tokens_with(&pane, &x11), ["Scroll"]);
-    assert!(scroll_tokens_with(&pane, &DisplayServer::Wayland).is_empty());
-    assert!(
-        scroll_tokens_with(
-            &pane,
-            &DisplayServer::Unavailable(Unavailable {
-                cause: Cause::NotConfigured,
-                detail: String::new(),
-            })
-        )
-        .is_empty()
-    );
+    assert!(scroll_tokens_with(&pane, &wayland).is_empty());
+    assert!(scroll_tokens_with(&pane, &bus_only).is_empty());
     assert!(
         scroll_tokens_with(&node(PUSH_BUTTON, &[SENSITIVE], &[COMPONENT], &[], 0), &x11).is_empty()
     );

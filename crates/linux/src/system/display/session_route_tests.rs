@@ -1,0 +1,173 @@
+use std::path::PathBuf;
+
+use super::*;
+use crate::system::display::display_error::display_cause_error;
+use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
+use crate::system::display::session_services::{Facts, ServiceFact};
+use agent_desktop_core::{DeliverySemantics, ErrorCode};
+
+fn wayland(xwayland: Option<&str>) -> SessionCapabilities {
+    SessionCapabilities::for_test(DesktopTransport::Wayland(PathBuf::from("/wl")), xwayland)
+}
+
+#[test]
+fn x11_routes_every_intent_to_its_display() {
+    let caps = SessionCapabilities::for_test(DesktopTransport::X11Native(":3".into()), None);
+    for fact in [
+        ServiceFact::Present,
+        ServiceFact::Absent,
+        ServiceFact::Unread,
+    ] {
+        for intent in Intent::ALL {
+            assert_eq!(
+                route_for(&caps, &Facts::filled(fact), intent),
+                Route::X11(":3".into()),
+                "{intent:?} with {fact:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_wayland_route_follows_its_own_service_fact() {
+    let caps = wayland(None);
+    let cases = [
+        (Intent::Keyboard, Route::MutterRemoteDesktop),
+        (Intent::Capture, Route::PortalScreenshot),
+        (Intent::Clipboard, Route::WlClipboardTool),
+    ];
+    for (intent, present) in cases {
+        let route = |fact| route_for(&caps, &Facts::filled(fact), intent);
+        assert_eq!(route(ServiceFact::Present), present, "{intent:?}");
+        assert_eq!(route(ServiceFact::Unread), Route::Unknown, "{intent:?}");
+        assert_eq!(
+            route(ServiceFact::Absent),
+            Route::Unavailable(Refusal::ServiceAbsent),
+            "{intent:?}"
+        );
+    }
+}
+
+#[test]
+fn a_wayland_route_reads_only_the_fact_of_its_own_service() {
+    let caps = wayland(None);
+    let only_portal = Facts {
+        portal_screenshot: ServiceFact::Present,
+        ..Facts::filled(ServiceFact::Absent)
+    };
+    assert_eq!(
+        route_for(&caps, &only_portal, Intent::Capture),
+        Route::PortalScreenshot
+    );
+    assert_eq!(
+        route_for(&caps, &only_portal, Intent::Keyboard),
+        Route::Unavailable(Refusal::ServiceAbsent)
+    );
+}
+
+#[test]
+fn wayland_pointer_and_overlay_stay_refused_whatever_the_facts() {
+    let caps = wayland(Some(":1"));
+    for fact in [
+        ServiceFact::Present,
+        ServiceFact::Absent,
+        ServiceFact::Unread,
+    ] {
+        for intent in [Intent::Pointer, Intent::CursorOverlay] {
+            assert_eq!(
+                route_for(&caps, &Facts::filled(fact), intent),
+                Route::Unavailable(Refusal::WaylandSession),
+                "{intent:?} with {fact:?}"
+            );
+        }
+    }
+}
+
+fn bus_only(cause: DisplayCause) -> SessionCapabilities {
+    SessionCapabilities::for_test(DesktopTransport::BusOnly(cause), None)
+}
+
+#[test]
+fn a_display_refusal_for_input_is_not_delivered_and_names_both_variables() {
+    let error = input_route_with(
+        &bus_only(DisplayCause::NotConfigured),
+        &Facts::UNREAD,
+        Intent::Keyboard,
+    )
+    .expect_err("no display");
+
+    assert_eq!(error.code, ErrorCode::PlatformNotSupported);
+    assert!(
+        error
+            .suggestion
+            .as_deref()
+            .expect("suggestion")
+            .contains("WAYLAND_DISPLAY")
+    );
+    assert_eq!(
+        error.details.expect("details")["physical_delivery_started"],
+        false
+    );
+    assert_eq!(error.disposition, DeliverySemantics::not_delivered());
+}
+
+#[test]
+fn every_discovery_cause_keeps_the_shared_display_error_for_input() {
+    let causes = [
+        DisplayCause::NotConfigured,
+        DisplayCause::Missing {
+            address: "test endpoint".into(),
+        },
+        DisplayCause::Refused {
+            detail: "test endpoint".into(),
+        },
+    ];
+    for cause in causes {
+        let shared = display_cause_error(&cause);
+        let actual = input_route_with(&bus_only(cause), &Facts::UNREAD, Intent::Pointer)
+            .expect_err("unreachable");
+
+        assert_eq!(actual.code, shared.code);
+        assert_eq!(actual.message, shared.message);
+        assert_eq!(
+            actual.details.as_ref().expect("details")["display_unavailable"],
+            shared.details.expect("details")["display_unavailable"]
+        );
+        assert_eq!(actual.disposition, DeliverySemantics::not_delivered());
+    }
+}
+
+#[test]
+fn a_wayland_pointer_stays_a_route_and_an_unread_keyboard_service_is_refused() {
+    let caps = wayland(None);
+
+    assert_eq!(
+        input_route_with(&caps, &Facts::UNREAD, Intent::Pointer).expect("route"),
+        Route::Unavailable(Refusal::WaylandSession)
+    );
+    let unread =
+        input_route_with(&caps, &Facts::UNREAD, Intent::Keyboard).expect_err("unread service");
+    assert_eq!(unread.code, ErrorCode::Timeout);
+    assert_eq!(unread.disposition, DeliverySemantics::not_delivered());
+    assert_eq!(
+        input_route_with(
+            &caps,
+            &Facts::filled(ServiceFact::Present),
+            Intent::Keyboard
+        )
+        .expect("route"),
+        Route::MutterRemoteDesktop
+    );
+}
+
+#[test]
+fn a_keyboard_route_reads_the_remote_desktop_and_no_other_service() {
+    use crate::system::display::session_services::Service;
+    assert_eq!(
+        services_read_for(Intent::Keyboard),
+        &[Service::RemoteDesktop]
+    );
+    for intent in [Intent::Pointer, Intent::Capture, Intent::Clipboard] {
+        assert!(services_read_for(intent).is_empty(), "{intent:?}");
+    }
+}

@@ -10,7 +10,7 @@ use agent_desktop_core::{
     AdapterError, Deadline, FrontProcess, FrontView, FrontWindow, ProcessIdentity,
 };
 
-use crate::system::display::display_server::{DisplayServer, session_server};
+use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
 use crate::system::process::{proc_stat, process_facts};
 use crate::system::x11::control::activate::ACTIVATION_GRACE;
 use crate::system::x11::control::control_send::{activate_window, restack_window_below};
@@ -22,7 +22,7 @@ const WRITE_BUDGET: Duration = ACTIVATION_GRACE;
 
 pub(crate) fn read_front(deadline: Deadline) -> Result<FrontView, AdapterError> {
     let X11State::Ready { active, clients } = DisplayReader.clients_within(deadline) else {
-        return Err(unreadable_or_unsupported());
+        return Err(unreadable_or_unsupported(&SessionCapabilities::current()));
     };
     if active.is_some_and(|id| clients.iter().all(|client| client.id != id)) {
         return Err(AdapterError::app_unresponsive("the active window"));
@@ -112,10 +112,10 @@ fn boot_seconds() -> Option<u64> {
 
 /// A session with an X11 display that did not answer is a failed read; any
 /// other session has no front to read.
-fn unreadable_or_unsupported() -> AdapterError {
-    match session_server() {
-        DisplayServer::X11(_) => AdapterError::app_unresponsive("the X11 display"),
-        DisplayServer::Wayland | DisplayServer::Unavailable(_) => {
+fn unreadable_or_unsupported(caps: &SessionCapabilities) -> AdapterError {
+    match caps.desktop() {
+        DesktopTransport::X11Native(_) => AdapterError::app_unresponsive("the X11 display"),
+        DesktopTransport::Wayland(_) | DesktopTransport::BusOnly(_) => {
             AdapterError::not_supported("read_front")
         }
     }

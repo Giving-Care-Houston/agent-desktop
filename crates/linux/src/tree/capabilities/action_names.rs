@@ -1,6 +1,7 @@
 use agent_desktop_core::{Action, LocatorField, actions::capability};
 
-use super::capability_rules::{Facts, rule_tokens, scroll_tokens};
+use super::capability_rules::{Facts, rule_tokens, scroll_tokens_in};
+use crate::system::display::session_capabilities::SessionCapabilities;
 use crate::system::process::toolkit_id::ToolkitId;
 use crate::tree::RawNode;
 use crate::tree::vocabulary::role_numbers::{LIST_ITEM, PAGE_TAB, is_menu_item};
@@ -66,7 +67,15 @@ fn push_new(tokens: &mut Vec<String>, token: &str) {
 /// names through the one table, then the tokens that need more than a name.
 /// The result is unknown when a read the tokens depend on failed: a list that
 /// might be missing a token must not read as a complete one.
+#[cfg(test)]
 pub(crate) fn capabilities(node: &RawNode) -> LocatorField<Vec<String>> {
+    capabilities_in(node, &SessionCapabilities::current())
+}
+
+pub(crate) fn capabilities_in(
+    node: &RawNode,
+    session: &SessionCapabilities,
+) -> LocatorField<Vec<String>> {
     let Some(facts) = Facts::of(node) else {
         return LocatorField::Unknown;
     };
@@ -89,7 +98,7 @@ pub(crate) fn capabilities(node: &RawNode) -> LocatorField<Vec<String>> {
     for token in rule_tokens(&facts) {
         push_new(&mut tokens, token);
     }
-    for token in scroll_tokens(node) {
+    for token in scroll_tokens_in(node, session) {
         push_new(&mut tokens, token);
     }
     LocatorField::Known(tokens)

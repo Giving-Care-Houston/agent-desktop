@@ -124,7 +124,7 @@ fn an_x11_display_that_answers_needs_no_screen_recording_permission() {
 #[test]
 fn wayland_is_unknown_and_the_display_is_never_asked() {
     let grabber = grabber_answering(Ok(true));
-    let state = screen_recording_of(Ok(Route::Wayland), &grabber);
+    let state = screen_recording_of(Ok(Route::PortalScreenshot), &grabber);
     assert_eq!(state, PermissionState::Unknown);
     assert_eq!(grabber.calls.load(std::sync::atomic::Ordering::SeqCst), 0);
 }

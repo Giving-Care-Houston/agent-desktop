@@ -10,4 +10,4 @@ mod wayland_output;
 mod x11;
 
 pub(crate) use mutter::LogicalMonitor;
-pub(crate) use select::displays;
+pub(crate) use select::{displays, wayland_displays};

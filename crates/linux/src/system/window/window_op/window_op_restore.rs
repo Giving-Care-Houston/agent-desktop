@@ -25,7 +25,7 @@ pub(super) fn restore(
     deadline: Deadline,
 ) -> Result<(), AdapterError> {
     let mut current = read_before(world, client)?;
-    if current.hidden && world.on_wayland() {
+    if current.hidden && world.caps().wayland_desktop() {
         return Err(refused(
             ErrorCode::ActionNotSupported,
             "wayland_session",

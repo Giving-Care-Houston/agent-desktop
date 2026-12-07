@@ -4,7 +4,8 @@ use agent_desktop_core::{
     LocatorEvidence, LocatorField, LocatorRefEvidence, LocatorStats, ObservedSubtree, Rect,
 };
 
-use crate::tree::capabilities::action_names::capabilities;
+use crate::system::display::session_capabilities::SessionCapabilities;
+use crate::tree::capabilities::action_names::capabilities_in;
 use crate::tree::capabilities::value_read::truncate_to_boundary;
 use crate::tree::element::element_token::encode;
 use crate::tree::menu::menu_context::MenuContext;
@@ -53,6 +54,7 @@ struct Projector<'a> {
     limits: &'a WalkLimits,
     guid: &'a str,
     stats: LocatorStats,
+    session: std::sync::Arc<SessionCapabilities>,
 }
 
 impl Projector<'_> {
@@ -98,7 +100,7 @@ impl Projector<'_> {
             ref_evidence: LocatorRefEvidence {
                 window_bounds,
                 bounds,
-                available_actions: capabilities(&read.node),
+                available_actions: capabilities_in(&read.node, &self.session),
                 descriptors: vocabulary.descriptor,
             },
         };
@@ -119,7 +121,7 @@ impl Projector<'_> {
     ) -> ObservedSubtree {
         let mut evidence = self.evidence_of(&node.payload, node.in_web_document);
         visibility.append(&node.payload, &mut evidence);
-        let wrapper = crate::tree::walk::wrapper::classify(&node.payload).wrapper;
+        let wrapper = crate::tree::walk::wrapper::classify_in(&node.payload, &self.session).wrapper;
         let WalkedNode {
             payload,
             children,
@@ -166,6 +168,7 @@ pub(crate) fn project_node(
         limits,
         guid,
         stats: LocatorStats::default(),
+        session: SessionCapabilities::current(),
     }
     .evidence_of(read, in_web_document)
 }
@@ -194,6 +197,7 @@ pub(crate) fn project_with(
         limits,
         guid,
         stats: LocatorStats::default(),
+        session: SessionCapabilities::current(),
     };
     let counts = walk.counts;
     projector.stats.traversal.nodes_visited = walk.node_count as u64;

@@ -103,22 +103,13 @@ COMPOSITOR_LITERALS = ("HYPRLAND_INSTANCE_SIGNATURE", "SWAYSOCK", "NIRI_SOCKET",
 SESSION_ENV_LITERALS = ("WAYLAND_DISPLAY", "DISPLAY", "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP", "XDG_SESSION_DESKTOP",
                         "DESKTOP_SESSION")
 SESSION_ENV_ALLOWLIST = {
-    "crates/linux/src/input/clipboard/owner/owner_spawn_spec.rs",
     "crates/linux/src/system/app/app_alias.rs",
-    "crates/linux/src/system/context/cached_connection.rs",
-    "crates/linux/src/system/display/display_env.rs",
-    "crates/linux/src/system/display/display_server.rs",
-    "crates/linux/src/system/display/mod.rs",
-    "crates/linux/src/system/overlay/renderer/process.rs",
-    "crates/linux/src/system/x11/control_display.rs",
+    "crates/linux/src/system/display/session_capabilities.rs",
 }
 # G14: a type or function that branches on the session kind. The list only shrinks and every entry must still match.
 SESSION_BRANCH_ALLOWLIST = {
-    "crates/linux/src/system/close/world.rs",
-    "crates/linux/src/system/display/display_server.rs",
-    "crates/linux/src/system/display/route.rs",
-    "crates/linux/src/system/focus/focus_window.rs",
-    "crates/linux/src/system/window/window_op/mod.rs",
+    "crates/linux/src/system/display/session_capabilities.rs",
+    "crates/linux/src/system/display/session_route.rs",
     "crates/linux/src/system/x11/control/mod.rs",
     "crates/linux/src/system/x11/stacking/stacking_read.rs",
 }
@@ -168,7 +159,6 @@ SINGLE_IMPL_TRAIT_ALLOWLIST = {
     "crates/linux/src/system/capture/wayland_portal_call.rs::PortalWire",
     "crates/linux/src/system/capture/window_context.rs::WindowLookup",
     "crates/linux/src/system/close/world.rs::World",
-    "crates/linux/src/system/display/display_server.rs::Probe",
     "crates/linux/src/system/focus/escape_popup_world.rs::PopupWorld",
     "crates/linux/src/system/focus/focus_window.rs::FocusWorld",
     "crates/linux/src/system/focus/key_dispatch.rs::KeyWorld",
@@ -220,8 +210,12 @@ HOST_MARKER_ALLOWLIST = {"crates/macos/src/system/process/legacy_host.rs"}
 # Ratchet history: 554/57216 measured after U1. U3 +2/+416: bounded provider runner (KTD20).
 # U4 +0/+83: sandbox guests refuse launch overrides of their private endpoints and take their interaction lease in their own runtime dir.
 # PR2 557/57873, +3/+657 over PR1: the bounded provider runner and the X11 sandbox provider (U3, U4); the restack cut -0/-2.
-LINUX_RUNTIME_FILE_BUDGET = 557
-LINUX_RUNTIME_LINE_BUDGET = 57873
+# U5a -2/+447 (58162 after the U4 rebase): SessionCapabilities record beside the old display shims.
+# U5b +0/+119: one-scope bus slot and toolkit key. U6 -3/-8: probe sites read the record; route.rs, input/backend.rs, display_server.rs and the shims are gone.
+# U7 +1/+88: status readiness reducer over route_for.
+# PR3 554/58811, -3/+938 over PR2: the SessionCapabilities record, its one route chooser and the status reducer (U5a to U7); the restack cut -0/-21.
+LINUX_RUNTIME_FILE_BUDGET = 554
+LINUX_RUNTIME_LINE_BUDGET = 58811
 TEST_FILE = re.compile(r"(^|/)tests/|_tests\.rs$|test_support")
 TEST_MODULE = re.compile(r"#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]\s*(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+\w+\s*\{")
 

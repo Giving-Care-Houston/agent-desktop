@@ -17,10 +17,9 @@ pub(crate) const ACTIVATION_GRACE: Duration = Duration::from_millis(2_000);
 const EVENT_POLL: Duration = Duration::from_millis(2);
 
 pub(in crate::system::x11) fn connect() -> Result<(RustConnection, u32), ActivateError> {
-    let display = match crate::system::display::display_server::session_server() {
-        crate::system::display::display_server::DisplayServer::X11(display) => display,
-        _ => return Err(ActivateError::NoDisplay),
-    };
+    let caps = crate::system::display::session_capabilities::SessionCapabilities::current();
+    let display = crate::system::x11::control_display::native_display(&caps)
+        .ok_or(ActivateError::NoDisplay)?;
     let (connection, screen) =
         crate::system::x11::bounded::connect(&display).map_err(|_| ActivateError::NoDisplay)?;
     let root = connection

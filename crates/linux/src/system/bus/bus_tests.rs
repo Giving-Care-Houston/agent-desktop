@@ -2,10 +2,19 @@ use super::*;
 use zbus::Message;
 use zbus::connection::Builder;
 
+pub(crate) fn publish(bus: &SharedBus, client: zbus::Connection) {
+    let _ = cached_connection::get(&bus.slot, Deadline::after(5_000).unwrap(), |_, _| {
+        Ok(client)
+    })
+    .unwrap();
+}
+
 pub(crate) fn connected(client: zbus::Connection) -> SharedBus {
     let bus = SharedBus::default();
-    let _connection =
-        cached_connection::get(&bus.slot, Deadline::after(5_000).unwrap(), |_| Ok(client)).unwrap();
+    let _connection = cached_connection::get(&bus.slot, Deadline::after(5_000).unwrap(), |_, _| {
+        Ok(client)
+    })
+    .unwrap();
     bus
 }
 

@@ -264,10 +264,7 @@ fn a_motion_triggered_cover_is_rechecked_before_the_first_button() {
             }
         };
         let world = ReceiverWorld::new(
-            crate::input::physical::target_world::LiveWorld {
-                bus: bench.adapter().bus(),
-                lease: &lease,
-            },
+            crate::input::physical::target_world::LiveWorld::new(bench.adapter().bus(), &lease),
             &await_cover,
         );
         let error = click_steps(

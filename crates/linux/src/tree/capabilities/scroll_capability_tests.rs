@@ -1,14 +1,14 @@
 use super::eligible;
-use crate::system::display::display_cause::Cause;
-use crate::system::display::display_server::DisplayServer;
-use crate::system::display::display_unavailable::Unavailable;
+use crate::system::display::session_capabilities::{
+    DesktopTransport, DisplayCause, SessionCapabilities,
+};
 use crate::tree::properties::node_read::COMPONENT_INTERFACE;
 use crate::tree::vocabulary::role_numbers::{
     DOCUMENT_FRAME, DOCUMENT_WEB, LIST, PANEL, PUSH_BUTTON, SCROLL_PANE, VIEWPORT,
 };
 
-fn x11() -> DisplayServer {
-    DisplayServer::X11(":0".to_owned())
+fn x11() -> SessionCapabilities {
+    SessionCapabilities::for_test(DesktopTransport::X11Native(":0".to_owned()), None)
 }
 
 fn component() -> Vec<String> {
@@ -30,10 +30,9 @@ fn wheel_eligibility_refuses_unsupported_routes() {
         &["org.a11y.atspi.Action".to_owned()],
         &x11()
     ));
-    assert!(!eligible(SCROLL_PANE, &component, &DisplayServer::Wayland));
-    let unavailable = DisplayServer::Unavailable(Unavailable {
-        cause: Cause::NotConfigured,
-        detail: String::new(),
-    });
+    let wayland = SessionCapabilities::for_test(DesktopTransport::Wayland("/run/w".into()), None);
+    assert!(!eligible(SCROLL_PANE, &component, &wayland));
+    let unavailable =
+        SessionCapabilities::for_test(DesktopTransport::BusOnly(DisplayCause::NotConfigured), None);
     assert!(!eligible(SCROLL_PANE, &component, &unavailable));
 }

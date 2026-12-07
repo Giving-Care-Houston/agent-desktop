@@ -2,7 +2,7 @@ use std::os::fd::RawFd;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
-use crate::system::display::display_env::running_in_sandbox_guest;
+use crate::system::display::session_capabilities::running_in_sandbox_guest;
 use agent_desktop_core::{
     AdapterError, Deadline, ErrorCode, INTERACTION_LEASE_FD_ENV, InteractionLease,
     acquire_unix_interaction_lease, adopt_inherited_unix_interaction_lease,

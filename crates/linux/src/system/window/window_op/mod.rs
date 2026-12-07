@@ -15,7 +15,7 @@ use super::window_op::window_op_shadow::{Shadow, to_client, to_visible, visible_
 use super::window_op::window_op_verdict::{
     POLL, POSITION_TOLERANCE, SETTLE_BUDGET, Verdict, judge, observed_of, requested, unverified,
 };
-use crate::system::display::display_server::{DisplayServer, session_server};
+use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
 use crate::system::focus::focus_cause::Cause;
 use crate::system::focus::focus_window::FocusWorld;
 use crate::system::focus::focus_world::LiveWorld as FrameWorld;
@@ -56,12 +56,13 @@ trait OpWorld: ClientWorld {
     /// for a restore the manager refused.
     fn overview_open(&self) -> Option<bool>;
     fn displays(&self) -> Vec<Rect>;
-    fn on_wayland(&self) -> bool;
+    fn caps(&self) -> &SessionCapabilities;
     fn remember(&self, win: &WindowInfo, client: u32, rectangle: Option<Extents>);
     fn remembered(&self, win: &WindowInfo, client: u32) -> Option<Extents>;
 }
 
 struct Live<'a> {
+    caps: std::sync::Arc<SessionCapabilities>,
     frame: FrameWorld<'a>,
     owner: agent_desktop_core::ProcessIdentity,
     deadline: Deadline,
@@ -91,14 +92,14 @@ impl OpWorld for Live<'_> {
     }
 
     fn clients(&self) -> ControlRead<Vec<X11Client>> {
-        match session_server() {
-            DisplayServer::X11(_) => match DisplayReader.clients_within(self.deadline) {
+        match self.caps.desktop() {
+            DesktopTransport::X11Native(_) => match DisplayReader.clients_within(self.deadline) {
                 X11State::Ready { clients, .. } => ControlRead::Ready(clients),
                 X11State::NoWindowManager => ControlRead::NoManager,
                 X11State::Unavailable => ControlRead::Unavailable,
             },
-            DisplayServer::Wayland => xwayland_clients(self.deadline),
-            DisplayServer::Unavailable(..) => ControlRead::Unavailable,
+            DesktopTransport::Wayland(_) => xwayland_clients(self.deadline),
+            DesktopTransport::BusOnly(_) => ControlRead::Unavailable,
         }
     }
 
@@ -106,8 +107,8 @@ impl OpWorld for Live<'_> {
         self.frame.active()
     }
 
-    fn on_wayland(&self) -> bool {
-        session_server() == DisplayServer::Wayland
+    fn caps(&self) -> &SessionCapabilities {
+        &self.caps
     }
 
     fn facts(&self, client: u32) -> ControlRead<WindowFacts> {
@@ -163,13 +164,13 @@ impl OpWorld for Live<'_> {
 fn locate(world: &impl OpWorld, win: &WindowInfo) -> Result<(u32, Shadow), AdapterError> {
     let read = world.clients();
     let ControlRead::Ready(clients) = &read else {
-        if world.on_wayland() {
+        if world.caps().wayland_desktop() {
             return Err(unsupported_session(&ControlRead::NotX11));
         }
         return Err(unsupported_session(&read));
     };
     let id = client_of(world, win, clients, || world.active_client()).map_err(|cause| {
-        if cause == Cause::WindowNotMapped && world.on_wayland() {
+        if cause == Cause::WindowNotMapped && world.caps().wayland_desktop() {
             unsupported_session(&ControlRead::NotX11)
         } else {
             no_client(cause)
@@ -340,7 +341,8 @@ pub(crate) fn window_op(
 ) -> Result<OperationReport, AdapterError> {
     OperationTarget::for_window(win)?;
     let deadline = lease.deadline();
-    let frame = FrameWorld::new(bus, win, deadline)
+    let caps = SessionCapabilities::current();
+    let frame = FrameWorld::new(bus, win, caps.clone(), deadline)
         .map_err(|error| error.with_disposition(DeliverySemantics::not_delivered()))?;
     let owner = agent_desktop_core::ProcessIdentity::new(
         win.pid,
@@ -348,6 +350,7 @@ pub(crate) fn window_op(
     );
     run(
         &Live {
+            caps,
             frame,
             owner,
             deadline,

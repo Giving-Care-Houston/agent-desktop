@@ -310,3 +310,24 @@ fn a_cancelled_reader_does_not_retry_a_reset_handshake() {
     assert!(answer.is_err());
     assert_eq!(attempts, 1);
 }
+
+#[test]
+fn a_socket_nobody_listens_on_tells_the_session_to_prove_the_server_again() {
+    let dir = std::path::Path::new("/tmp/.X11-unix");
+    std::fs::create_dir_all(dir).expect("socket dir");
+    let number = 50_000 + std::process::id() % 5_000;
+    let socket = dir.join(format!("X{number}"));
+    drop(std::os::unix::net::UnixListener::bind(&socket).expect("bind"));
+    let lost = std::cell::Cell::new(0);
+    let refused = super::connect_noting(&format!(":{number}"), || lost.set(lost.get() + 1));
+    std::fs::remove_file(&socket).expect("cleanup");
+    assert!(refused.is_err());
+    assert_eq!(lost.get(), 1);
+    let unparsable = super::connect_noting("not a display", || lost.set(lost.get() + 1));
+    assert!(unparsable.is_err());
+    assert_eq!(
+        lost.get(),
+        1,
+        "a name that cannot be parsed says nothing about a server"
+    );
+}

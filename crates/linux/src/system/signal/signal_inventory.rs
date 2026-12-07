@@ -271,6 +271,7 @@ pub(in crate::system) fn run_pass_with(
     let state = finish(deadline);
     let mut windows = without_ghosts(windows, &state);
     let ids = WindowIds::in_runtime_dir();
+    let caps = crate::system::display::session_capabilities::SessionCapabilities::current();
     remember_ids(&windows, &state, ids.as_ref());
     let stopped = of_stopped_apps(
         registry,
@@ -290,7 +291,7 @@ pub(in crate::system) fn run_pass_with(
             recovered,
             &state,
             |window| menu_focus::open_for_window(bus, window, deadline),
-            |client| focus_send::input_focus_in(client, deadline),
+            |client| focus_send::input_focus_in(&caps, client, deadline),
         ),
         state,
     ))

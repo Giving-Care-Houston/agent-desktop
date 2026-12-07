@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use agent_desktop_core::Deadline;
 
-use crate::system::display::display_server::DisplayServer;
+use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
 
 use super::map::ClientMatch;
 use super::stacking::stacking_read::StackingRead;
@@ -38,13 +38,13 @@ pub(in crate::system) fn bounded<T: Send + 'static>(
 /// connection being opened: a Wayland desktop's windows are not X11 evidence
 /// even when Xwayland is up.
 pub(super) fn route(
-    server: DisplayServer,
+    caps: &SessionCapabilities,
     read: impl FnOnce(String) -> StackingRead,
 ) -> StackingRead {
-    match server {
-        DisplayServer::X11(display) => read(display),
-        DisplayServer::Wayland => StackingRead::NotX11,
-        DisplayServer::Unavailable(..) => StackingRead::Unavailable,
+    match caps.desktop() {
+        DesktopTransport::X11Native(display) => read(display.clone()),
+        DesktopTransport::Wayland(_) => StackingRead::NotX11,
+        DesktopTransport::BusOnly(_) => StackingRead::Unavailable,
     }
 }
 

@@ -11,7 +11,8 @@ use super::stacking::stacking_read::StackingRead;
 use super::stacking::{bounded, capped, route};
 use super::window::popup_window::PopupWindow;
 use super::{X11Client, X11Source, X11State};
-use crate::system::display::display_server::{DisplayServer, session_server};
+use crate::system::display::session_capabilities::SessionCapabilities;
+use crate::system::x11::control_display::native_display;
 use crate::tree::Extents;
 use agent_desktop_core::Deadline;
 
@@ -46,7 +47,7 @@ impl DisplayReader {
 
 impl super::stacking::stacking_source::StackingSource for DisplayReader {
     fn read_within(&self, target_client: u32, caller: Deadline) -> StackingRead {
-        route(session_server(), |display| {
+        route(&SessionCapabilities::current(), |display| {
             let Some(deadline) = capped(caller) else {
                 return StackingRead::Unavailable;
             };
@@ -75,12 +76,10 @@ impl DisplayReader {
         caller: Deadline,
     ) -> Option<PopupWindow> {
         let deadline = capped(caller)?;
-        match session_server() {
-            DisplayServer::X11(display) => bounded(deadline, None, move || {
-                read_popup_window(&display, pid, size)
-            }),
-            DisplayServer::Wayland | DisplayServer::Unavailable(_) => None,
-        }
+        let display = native_display(&SessionCapabilities::current())?;
+        bounded(deadline, None, move || {
+            read_popup_window(&display, pid, size)
+        })
     }
 }
 
@@ -151,9 +150,7 @@ fn unique_popup(popups: &[PopupWindow]) -> Option<PopupWindow> {
 impl DisplayReader {
     pub(crate) fn popup_at(pid: u32, point: (i32, i32), caller: Deadline) -> Option<PopupWindow> {
         let deadline = capped(caller)?;
-        let DisplayServer::X11(display) = session_server() else {
-            return None;
-        };
+        let display = native_display(&SessionCapabilities::current())?;
         bounded(deadline, None, move || {
             unique_popup(
                 &read_popup_windows(&display, pid)?
@@ -171,9 +168,7 @@ impl DisplayReader {
         caller: Deadline,
     ) -> Option<PopupWindow> {
         let deadline = capped(caller)?;
-        let DisplayServer::X11(display) = session_server() else {
-            return None;
-        };
+        let display = native_display(&SessionCapabilities::current())?;
         bounded(deadline, None, move || {
             matching_popup(&read_popup_windows(&display, pid)?, screen, window)
         })
@@ -219,10 +214,7 @@ struct Atoms {
 }
 
 fn display_to_read() -> Option<String> {
-    match crate::system::display::display_server::session_server() {
-        crate::system::display::display_server::DisplayServer::X11(display) => Some(display),
-        _ => None,
-    }
+    native_display(&SessionCapabilities::current())
 }
 
 fn atom(connection: &RustConnection, name: &[u8]) -> Option<Atom> {

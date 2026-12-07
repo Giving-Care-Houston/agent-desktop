@@ -1,4 +1,6 @@
 use super::*;
+use crate::system::display::display_error::DisplayCause;
+use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
 use agent_desktop_core::{
     Deadline, InteractionLease, Modifier, MouseButton, MouseEvent, MouseEventKind, Point,
 };
@@ -6,6 +8,8 @@ use agent_desktop_core::{
 #[test]
 fn standalone_edges_refuse_before_backend_lookup() {
     let deadline = Deadline::detached_after(2_000).unwrap();
+    let caps =
+        SessionCapabilities::for_test(DesktopTransport::BusOnly(DisplayCause::NotConfigured), None);
     let lease = InteractionLease::guarded(deadline, ()).unwrap();
     for (kind, direction) in [(MouseEventKind::Down, "down"), (MouseEventKind::Up, "up")] {
         let event = MouseEvent {
@@ -14,8 +18,8 @@ fn standalone_edges_refuse_before_backend_lookup() {
             button: MouseButton::Left,
             modifiers: vec![Modifier::Ctrl],
         };
-        let error =
-            crate::input::deliver::mouse_event(&event, &lease).expect_err("held edge refusal");
+        let error = crate::input::deliver::mouse_event(&caps, &event, &lease)
+            .expect_err("held edge refusal");
         assert_eq!(error.code, ErrorCode::ActionNotSupported);
         assert_eq!(
             error.message,

@@ -283,7 +283,7 @@ impl KeySession for RemoteDesktop {
     }
 }
 
-fn unsupported_backend(error: impl std::fmt::Display) -> AdapterError {
+pub(crate) fn unsupported_backend(error: impl std::fmt::Display) -> AdapterError {
     AdapterError::new(
         ErrorCode::PlatformNotSupported,
         "The Mutter RemoteDesktop input capability could not be verified in this Wayland session",

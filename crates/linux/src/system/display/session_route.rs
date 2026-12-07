@@ -1,0 +1,158 @@
+//! The one chooser that turns the session's capabilities and an intent into a route.
+
+use agent_desktop_core::{AdapterError, Deadline, DeliverySemantics};
+
+use super::display_error::{DisplayCause, display_cause_error};
+use super::session_capabilities::{DesktopTransport, SessionCapabilities};
+use super::session_services::{Facts, Service, ServiceFact};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Intent {
+    Keyboard,
+    Pointer,
+    Capture,
+    Clipboard,
+    CursorOverlay,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Refusal {
+    NoDisplay(DisplayCause),
+    WaylandSession,
+    ServiceAbsent,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Route {
+    X11(String),
+    MutterRemoteDesktop,
+    PortalScreenshot,
+    WlClipboardTool,
+    Unknown,
+    Unavailable(Refusal),
+}
+
+impl Intent {
+    #[cfg(test)]
+    pub(crate) const ALL: [Self; 5] = [
+        Self::Keyboard,
+        Self::Pointer,
+        Self::Capture,
+        Self::Clipboard,
+        Self::CursorOverlay,
+    ];
+}
+
+fn through(fact: ServiceFact, route: Route) -> Route {
+    match fact {
+        ServiceFact::Present => route,
+        ServiceFact::Unread => Route::Unknown,
+        ServiceFact::Absent => Route::Unavailable(Refusal::ServiceAbsent),
+    }
+}
+
+fn on_wayland(facts: &Facts, intent: Intent) -> Route {
+    match intent {
+        Intent::Keyboard => through(facts.remote_desktop, Route::MutterRemoteDesktop),
+        Intent::Capture => through(facts.portal_screenshot, Route::PortalScreenshot),
+        Intent::Clipboard => through(facts.wl_clipboard_tools, Route::WlClipboardTool),
+        Intent::Pointer | Intent::CursorOverlay => Route::Unavailable(Refusal::WaylandSession),
+    }
+}
+
+pub(crate) fn route_for(caps: &SessionCapabilities, facts: &Facts, intent: Intent) -> Route {
+    match caps.desktop() {
+        DesktopTransport::X11Native(display) => Route::X11(display.clone()),
+        DesktopTransport::Wayland(_) => on_wayland(facts, intent),
+        DesktopTransport::BusOnly(cause) => Route::Unavailable(Refusal::NoDisplay(cause.clone())),
+    }
+}
+
+fn refused_before_delivery(mut error: AdapterError) -> AdapterError {
+    error.details.get_or_insert_with(|| serde_json::json!({}))["physical_delivery_started"] =
+        false.into();
+    error.with_disposition(DeliverySemantics::not_delivered())
+}
+
+fn refusal_error(refusal: Refusal) -> AdapterError {
+    refused_before_delivery(match refusal {
+        Refusal::NoDisplay(cause) => display_cause_error(&cause),
+        Refusal::WaylandSession => crate::system::focus::focus_cause::refusal(
+            crate::system::focus::focus_cause::Cause::WaylandSession,
+        ),
+        Refusal::ServiceAbsent => crate::input::wayland::remote_desktop::unsupported_backend(
+            "org.gnome.Mutter.RemoteDesktop has no owner on the session bus",
+        )
+        .with_details(serde_json::json!({ "backend": "org.gnome.Mutter.RemoteDesktop" })),
+    })
+}
+
+fn unread_error() -> AdapterError {
+    refused_before_delivery(
+        AdapterError::timeout("The session bus did not say which input service answers")
+            .with_suggestion("Retry once the session bus answers"),
+    )
+}
+
+/// The route for input from facts already read. A refusal and an unread
+/// service are errors that carry `physical_delivery_started: false`. A
+/// Wayland pointer stays a route so each pointer caller words its own refusal.
+pub(crate) fn input_route_with(
+    caps: &SessionCapabilities,
+    facts: &Facts,
+    intent: Intent,
+) -> Result<Route, AdapterError> {
+    match route_for(caps, facts, intent) {
+        Route::Unavailable(Refusal::WaylandSession) if intent == Intent::Pointer => {
+            Ok(Route::Unavailable(Refusal::WaylandSession))
+        }
+        Route::Unavailable(refusal) => Err(refusal_error(refusal)),
+        Route::Unknown => Err(unread_error()),
+        route => Ok(route),
+    }
+}
+
+pub(super) fn services_read_for(intent: Intent) -> &'static [Service] {
+    match intent {
+        Intent::Keyboard => &[Service::RemoteDesktop],
+        Intent::Pointer | Intent::Capture | Intent::Clipboard | Intent::CursorOverlay => &[],
+    }
+}
+
+/// The route for input. Only keyboard input on a Wayland session reads service facts.
+pub(crate) fn input_route(
+    caps: &SessionCapabilities,
+    intent: Intent,
+    deadline: Deadline,
+) -> Result<Route, AdapterError> {
+    let facts = match (caps.desktop(), intent) {
+        (DesktopTransport::Wayland(_), Intent::Keyboard) => {
+            caps.facts_of(services_read_for(intent), deadline)
+        }
+        _ => Facts::UNREAD,
+    };
+    input_route_with(caps, &facts, intent)
+}
+
+/// The route for a capture. A Wayland session routes to the portal without a
+/// service read, because the portal call itself reports a missing service.
+pub(crate) fn capture_route(caps: &SessionCapabilities) -> Result<Route, AdapterError> {
+    capture_route_with(caps, &Facts::UNREAD)
+}
+
+/// The capture route from facts already read: a portal known to be absent is
+/// a refusal, and one not yet read still routes to the portal call.
+pub(crate) fn capture_route_with(
+    caps: &SessionCapabilities,
+    facts: &Facts,
+) -> Result<Route, AdapterError> {
+    match route_for(caps, facts, Intent::Capture) {
+        Route::Unknown => Ok(Route::PortalScreenshot),
+        Route::Unavailable(refusal) => Err(refusal_error(refusal)),
+        route => Ok(route),
+    }
+}
+
+#[cfg(test)]
+#[path = "session_route_tests.rs"]
+mod tests;

@@ -1,4 +1,4 @@
-use crate::system::display::display_server::DisplayServer;
+use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
 use crate::tree::properties::node_read::COMPONENT_INTERFACE;
 use crate::tree::vocabulary::role_numbers::{
     DOCUMENT_FRAME, DOCUMENT_WEB, LIST, SCROLL_PANE, VIEWPORT,
@@ -22,8 +22,8 @@ const WHEEL_TARGETS: [u32; 8] = [
 /// Whether a node can take a wheel at its centre as a scroll: its role moves
 /// content under a wheel, it has bounds to aim at, and the session has a
 /// pointer leg. A Wayland session has none, so no node is eligible there.
-pub(crate) fn eligible(role: u32, interfaces: &[String], session: &DisplayServer) -> bool {
-    matches!(session, DisplayServer::X11(_)) && wheel_target(role, interfaces)
+pub(crate) fn eligible(role: u32, interfaces: &[String], session: &SessionCapabilities) -> bool {
+    matches!(session.desktop(), DesktopTransport::X11Native(_)) && wheel_target(role, interfaces)
 }
 
 /// The part of eligibility a node decides alone: a role that moves content

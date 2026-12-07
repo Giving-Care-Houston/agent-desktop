@@ -1,7 +1,6 @@
 use agent_desktop_core::{AdapterError, Deadline, DisplayInfo};
 
 use super::mutter::{OPTIONAL_SLICE, logical_monitors_within};
-use crate::system::display::display_server::DisplayServer;
 use crate::system::display::{decide_x11, fault_error};
 use crate::system::x11::{self, MonitorReader, MonitorSource};
 
@@ -18,5 +17,5 @@ pub(super) fn displays(
         Some(Err(fault)) => Err(fault_error(display, Some(fault))),
         None => Err(fault_error(display, None)),
     };
-    decide_x11(DisplayServer::X11(display.to_owned()), monitors, mutter).map(Some)
+    decide_x11(monitors, mutter).map(Some)
 }

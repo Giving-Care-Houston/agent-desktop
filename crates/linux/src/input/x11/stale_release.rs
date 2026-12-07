@@ -6,7 +6,9 @@ use agent_desktop_core::{AdapterError, Deadline};
 use super::held_journal::HeldJournal;
 use super::worker_slot::{self, WorkerSlot};
 use super::xtest_sink::XtestSink;
-use crate::system::display::display_server::{DisplayServer, session_server};
+use crate::system::display::session_capabilities::SessionCapabilities;
+use crate::system::display::session_route::{Intent, Route, route_for};
+use crate::system::display::session_services::Facts;
 use crate::system::{
     interaction::interaction_lease,
     x11::{self, PendingRead},
@@ -20,7 +22,8 @@ const CUTOFF: Duration = Duration::from_millis(1_500);
 /// stay stuck until the next physical input. It connects only when a record
 /// of a dead process exists.
 pub(crate) fn sweep() {
-    let DisplayServer::X11(display) = session_server() else {
+    let caps = SessionCapabilities::current();
+    let Route::X11(display) = route_for(&caps, &Facts::UNREAD, Intent::Keyboard) else {
         return;
     };
     let Some(journal) = HeldJournal::in_runtime_dir(&display) else {

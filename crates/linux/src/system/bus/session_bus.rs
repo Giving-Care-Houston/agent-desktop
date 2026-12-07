@@ -9,7 +9,7 @@ use zbus::connection::Builder;
 use super::bus_deadline::within;
 use super::bus_fault::BusFault;
 
-use crate::system::context::cached_connection::{self, CachedConnection};
+use crate::system::context::cached_connection::{self, CachedConnection, Endpoints};
 
 static SLOT: Mutex<Option<CachedConnection>> = Mutex::new(None);
 
@@ -41,9 +41,9 @@ fn unreachable(source: &zbus::Error) -> AdapterError {
     .with_platform_detail(source.to_string())
 }
 
-fn open(deadline: Deadline) -> Result<Connection, AdapterError> {
+fn open(endpoints: &Endpoints, deadline: Deadline) -> Result<Connection, AdapterError> {
     within(deadline, async {
-        Builder::session()
+        Builder::address(endpoints.session_address())
             .map_err(|error| unreachable(&error))?
             .build()
             .await
@@ -53,7 +53,7 @@ fn open(deadline: Deadline) -> Result<Connection, AdapterError> {
 
 impl SessionBus {
     pub(crate) fn get(deadline: Deadline) -> Result<Connection, AdapterError> {
-        cached_connection::get(&SLOT, deadline, |_| open(deadline))
+        cached_connection::get(&SLOT, deadline, |endpoints, _| open(endpoints, deadline))
     }
 
     pub(crate) fn forget(connection: &Connection) {

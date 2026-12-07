@@ -34,6 +34,13 @@ mod settle;
 #[path = "window_op_wayland_tests.rs"]
 mod wayland;
 
+pub(super) fn wayland_session() -> SessionCapabilities {
+    SessionCapabilities::for_test(
+        DesktopTransport::Wayland("/run/user/1000/wayland-0".into()),
+        Some(":0"),
+    )
+}
+
 #[path = "window_op_twin_tests.rs"]
 mod twin;
 
@@ -53,7 +60,7 @@ pub(super) struct World {
     pub(super) lift_result: Lifted,
     pub(super) overview: Option<bool>,
     pub(super) overview_reads: Cell<u32>,
-    pub(super) wayland: bool,
+    pub(super) caps: SessionCapabilities,
     pub(super) stopped: bool,
     pub(super) reaction: Option<fn(&[WindowWrite]) -> WindowFacts>,
     pub(super) remembered: RefCell<Option<Extents>>,
@@ -112,7 +119,7 @@ impl World {
             lift_result: Lifted::Cleared,
             overview: None,
             overview_reads: Cell::new(0),
-            wayland: false,
+            caps: SessionCapabilities::for_test(DesktopTransport::X11Native(":0".into()), None),
             stopped: false,
             reaction: None,
             remembered: RefCell::new(None),
@@ -209,8 +216,8 @@ impl OpWorld for World {
         *self.remembered.borrow()
     }
 
-    fn on_wayland(&self) -> bool {
-        self.wayland
+    fn caps(&self) -> &SessionCapabilities {
+        &self.caps
     }
 
     fn displays(&self) -> Vec<Rect> {

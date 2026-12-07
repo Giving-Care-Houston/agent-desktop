@@ -5,6 +5,7 @@ use std::time::Duration;
 use agent_desktop_core::AdapterError;
 
 use super::world::World;
+use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
 use crate::system::menu::nested_dialogs::NestedDialogs;
 use crate::system::process::liveness::Liveness;
 use crate::system::process::process_facts::ProcessFacts;
@@ -45,6 +46,13 @@ pub(super) fn facts(comm: &str) -> Lookup {
 
 /// A process and a clock for the close flow. The process changes state only
 /// as the fields below say, so each test names what the app does.
+pub(super) fn wayland_session() -> SessionCapabilities {
+    SessionCapabilities::for_test(
+        DesktopTransport::Wayland("/run/user/1000/wayland-0".into()),
+        Some(":0"),
+    )
+}
+
 pub(super) struct Fake {
     pub(super) state: Cell<Liveness>,
     pub(super) clock: Cell<Duration>,
@@ -62,7 +70,7 @@ pub(super) struct Fake {
     pub(super) signal_outcomes: RefCell<Vec<Result<Sent, AdapterError>>>,
     pub(super) expire_after_closes: Option<usize>,
     pub(super) log: RefCell<Vec<String>>,
-    pub(super) wayland: bool,
+    pub(super) caps: SessionCapabilities,
     pub(super) dialog_after: Option<Duration>,
     pub(super) second_dialog_after: Option<Duration>,
     pub(super) nested_after: Option<Duration>,
@@ -90,7 +98,7 @@ impl Fake {
             signal_outcomes: RefCell::new(Vec::new()),
             expire_after_closes: None,
             log: RefCell::new(Vec::new()),
-            wayland: false,
+            caps: SessionCapabilities::for_test(DesktopTransport::X11Native(":0".into()), None),
             dialog_after: None,
             second_dialog_after: None,
             nested_after: None,
@@ -229,8 +237,8 @@ impl World for Fake {
         Ok(Sent::Delivered)
     }
 
-    fn on_wayland(&self) -> bool {
-        self.wayland
+    fn caps(&self) -> &SessionCapabilities {
+        &self.caps
     }
 
     fn timeout_error(&self) -> AdapterError {

@@ -22,6 +22,10 @@ pub(crate) struct Wayland<'a> {
     pub(crate) search_path: Option<OsString>,
 }
 
+pub(super) fn tools_missing() -> AdapterError {
+    missing_tool("wl-copy and wl-paste")
+}
+
 fn missing_tool(name: &str) -> AdapterError {
     AdapterError::new(
         ErrorCode::PlatformNotSupported,
@@ -48,8 +52,8 @@ pub(crate) fn locate(name: &str, search_path: Option<&OsStr>) -> Option<PathBuf>
 }
 
 fn timed_out(delivery: DeliverySemantics) -> AdapterError {
-    crate::system::display::display_server::display_cause_error(
-        &crate::system::display::display_server::DisplayCause::Silent,
+    crate::system::display::display_error::display_cause_error(
+        &crate::system::display::display_error::DisplayCause::Silent,
     )
     .with_disposition(delivery)
 }

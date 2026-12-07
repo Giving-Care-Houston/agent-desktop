@@ -1,9 +1,6 @@
-#[cfg(target_os = "linux")]
-use std::os::unix::net::UnixListener;
+use std::path::Path;
 
-use super::{SocketProbe, local_number, reach_from, read_table};
-use crate::system::display::display_reach::Reach;
-use crate::system::display::display_server::Probe;
+use super::*;
 
 const HEADER: &str = "Num       RefCount Protocol Flags    Type St Inode Path\n";
 
@@ -67,7 +64,7 @@ fn only_local_display_names_have_a_number() {
 
 #[test]
 fn a_remote_display_is_assumed_reachable_because_it_is_not_probed() {
-    assert_eq!(SocketProbe.x11("host:0"), Reach::Connected);
+    assert_eq!(socket_reach(Endpoint::X11("host:0")), Reach::Connected);
 }
 
 #[cfg(target_os = "linux")]
@@ -76,11 +73,14 @@ fn the_kernel_table_sees_a_real_listener_and_then_its_stale_file() {
     let dir = std::env::temp_dir().join(format!("ad-probe-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("scratch dir");
     let live = dir.join("live");
-    let listener = UnixListener::bind(&live).expect("bind");
-    assert_eq!(SocketProbe.wayland(&live), Reach::Connected);
+    let listener = std::os::unix::net::UnixListener::bind(&live).expect("bind");
+    assert_eq!(socket_reach(Endpoint::Wayland(&live)), Reach::Connected);
     drop(listener);
-    assert_eq!(SocketProbe.wayland(&live), Reach::Refused);
-    assert_eq!(SocketProbe.wayland(&dir.join("absent")), Reach::Missing);
+    assert_eq!(socket_reach(Endpoint::Wayland(&live)), Reach::Refused);
+    assert_eq!(
+        socket_reach(Endpoint::Wayland(&dir.join("absent"))),
+        Reach::Missing
+    );
     std::fs::remove_dir_all(&dir).expect("cleanup");
 }
 
@@ -97,15 +97,15 @@ fn a_non_utf8_socket_name_does_not_hide_a_listening_x11_socket() {
         b"0000000000000000: 00000002 00000000 00010000 0001 01 4242 /tmp/.X11-unix/X0\n",
     );
     std::fs::write(&unix_table, bytes).expect("write table");
-    let table = read_table(&unix_table).expect("a table with raw bytes reads");
+    let rows = read_table(&unix_table).expect("a table with raw bytes reads");
     std::fs::remove_dir_all(&dir).expect("cleanup");
     assert_eq!(
-        reach_from(&table, "/tmp/.X11-unix/X0", true),
+        reach_from(&rows, "/tmp/.X11-unix/X0", true),
         Reach::Connected
     );
 }
 
 #[test]
 fn an_unreadable_table_is_an_error_the_caller_decides_on() {
-    assert!(read_table(std::path::Path::new("/nonexistent/ad-table")).is_err());
+    assert!(read_table(Path::new("/nonexistent/ad-table")).is_err());
 }

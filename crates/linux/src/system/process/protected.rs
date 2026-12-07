@@ -6,9 +6,10 @@ use agent_desktop_core::{AdapterError, Deadline, DeliverySemantics, ErrorCode};
 
 use crate::system::bus::bus_process::owner_process_id;
 use crate::system::bus::session_bus::SessionBus;
-use crate::system::display::display_env::DisplayEnv;
-use crate::system::display::display_probe::unix_table;
-use crate::system::display::display_server::{DisplayServer, session_server};
+use crate::system::display::display_error::display_cause_error;
+use crate::system::display::session_capabilities::{
+    DesktopTransport, SessionCapabilities, unix_table,
+};
 use crate::system::process::process_facts;
 use crate::system::process::process_lookup::Lookup;
 use crate::system::process::session_origin;
@@ -27,19 +28,10 @@ fn unknown() -> AdapterError {
     )
 }
 
-fn socket_of(server: DisplayServer) -> Result<PathBuf, AdapterError> {
-    match server {
-        DisplayServer::Wayland => {
-            let env = DisplayEnv::from_process();
-            let name = env.wayland.ok_or_else(unknown)?;
-            let path = PathBuf::from(name);
-            if path.is_absolute() {
-                Ok(path)
-            } else {
-                Ok(env.runtime_dir.ok_or_else(unknown)?.join(path))
-            }
-        }
-        DisplayServer::X11(display) => {
+fn socket_of(caps: &SessionCapabilities) -> Result<PathBuf, AdapterError> {
+    match caps.desktop() {
+        DesktopTransport::Wayland(socket) => Ok(socket.clone()),
+        DesktopTransport::X11Native(display) => {
             let number = display.strip_prefix(':').ok_or_else(unknown)?;
             let number = number.split('.').next().ok_or_else(unknown)?;
             if number.is_empty() || !number.bytes().all(|byte| byte.is_ascii_digit()) {
@@ -47,8 +39,9 @@ fn socket_of(server: DisplayServer) -> Result<PathBuf, AdapterError> {
             }
             Ok(PathBuf::from(format!("/tmp/.X11-unix/X{number}")))
         }
-        DisplayServer::Unavailable(why) => Err(crate::system::display::unreachable(why)
-            .with_disposition(DeliverySemantics::not_delivered())),
+        DesktopTransport::BusOnly(cause) => {
+            Err(display_cause_error(cause).with_disposition(DeliverySemantics::not_delivered()))
+        }
     }
 }
 
@@ -103,11 +96,10 @@ pub(in crate::system) struct DisplayOwner {
 }
 
 impl DisplayOwner {
-    pub(in crate::system) fn read(deadline: Deadline) -> Self {
-        let server = session_server();
-        let x11 = matches!(server, DisplayServer::X11(_));
+    pub(in crate::system) fn read(caps: &SessionCapabilities, deadline: Deadline) -> Self {
+        let x11 = matches!(caps.desktop(), DesktopTransport::X11Native(_));
         Self {
-            sockets: socket_of(server).and_then(|socket| listening_inodes(&socket)),
+            sockets: socket_of(caps).and_then(|socket| listening_inodes(&socket)),
             x11,
             manager: OnceCell::new(),
             deadline,
@@ -138,10 +130,11 @@ fn manager_owner(deadline: Deadline) -> Result<Option<u32>, AdapterError> {
 }
 
 pub(in crate::system) fn is_display_owner(
+    caps: &SessionCapabilities,
     pid: u32,
     deadline: Deadline,
 ) -> Result<bool, AdapterError> {
-    DisplayOwner::read(deadline).is_owner(pid)
+    DisplayOwner::read(caps, deadline).is_owner(pid)
 }
 
 async fn service_owner(pid: u32, connection: &zbus::Connection) -> Result<bool, AdapterError> {
@@ -190,6 +183,7 @@ fn shows_a_window(
 }
 
 fn answering_app_is_session_service(
+    caps: &SessionCapabilities,
     bus: &crate::system::SharedBus,
     registry: &Registry,
     pid: u32,
@@ -204,7 +198,11 @@ fn answering_app_is_session_service(
             )
         },
         || session_origin::runs_as_service(pid),
-        || session_origin::child_of_display_owner(pid, |parent| is_display_owner(parent, deadline)),
+        || {
+            session_origin::child_of_display_owner(pid, |parent| {
+                is_display_owner(caps, parent, deadline)
+            })
+        },
         || owns_session_bus_name(pid, deadline),
     )
 }
@@ -250,6 +248,7 @@ fn owns_session_bus_name(pid: u32, deadline: Deadline) -> Result<bool, AdapterEr
 }
 
 pub(crate) fn is_protected(
+    caps: &SessionCapabilities,
     bus: &crate::system::SharedBus,
     pid: u32,
     instance: &str,
@@ -260,7 +259,7 @@ pub(crate) fn is_protected(
     if !instance_matches() {
         return Err(unknown());
     }
-    let display_owner = is_display_owner(pid, deadline)?;
+    let display_owner = is_display_owner(caps, pid, deadline)?;
     if !instance_matches() {
         return Err(unknown());
     }
@@ -277,7 +276,8 @@ pub(crate) fn is_protected(
         .iter()
         .any(|app| app.root.pid() == pid && app.answered)
     {
-        let session_started = answering_app_is_session_service(bus, &registry, pid, deadline)?;
+        let session_started =
+            answering_app_is_session_service(caps, bus, &registry, pid, deadline)?;
         if !instance_matches() {
             return Err(unknown());
         }

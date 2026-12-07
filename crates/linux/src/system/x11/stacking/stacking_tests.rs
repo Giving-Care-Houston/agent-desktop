@@ -3,8 +3,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use super::*;
-use crate::system::display::display_cause::Cause;
-use crate::system::display::display_unavailable::Unavailable;
+use crate::system::display::session_capabilities::{
+    DesktopTransport, DisplayCause, SessionCapabilities,
+};
 use crate::system::x11::stacking::stacked_window::StackedWindow;
 use crate::system::x11::stacking::stacking_snapshot::StackingSnapshot;
 use crate::system::x11::window::desktop_placement::DesktopPlacement;
@@ -157,10 +158,14 @@ fn without_x11_evidence_a_window_has_no_state() {
     }
 }
 
+fn wayland() -> SessionCapabilities {
+    SessionCapabilities::for_test(DesktopTransport::Wayland("/run/w".into()), None)
+}
+
 #[test]
 fn a_wayland_session_answers_not_x11_without_a_connection() {
     let opened = Cell::new(false);
-    let read = route(DisplayServer::Wayland, |_| {
+    let read = route(&wayland(), |_| {
         opened.set(true);
         StackingRead::NoManager
     });
@@ -171,11 +176,9 @@ fn a_wayland_session_answers_not_x11_without_a_connection() {
 #[test]
 fn a_session_with_no_display_is_unavailable_without_a_connection() {
     let opened = Cell::new(false);
-    let none = Unavailable {
-        cause: Cause::NotConfigured,
-        detail: String::new(),
-    };
-    let read = route(DisplayServer::Unavailable(none), |_| {
+    let none =
+        SessionCapabilities::for_test(DesktopTransport::BusOnly(DisplayCause::NotConfigured), None);
+    let read = route(&none, |_| {
         opened.set(true);
         StackingRead::NoManager
     });

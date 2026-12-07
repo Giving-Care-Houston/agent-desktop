@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::time::Duration;
 
 use agent_desktop_core::{
@@ -6,17 +7,18 @@ use agent_desktop_core::{
 };
 use serde_json::json;
 
-use crate::input::backend::Backend;
 use crate::input::delivery::{Delivery, Gate};
 use crate::input::keyboard::keymap::Keymap;
 use crate::input::keyboard::keysym_step::KeysymStep;
 use crate::input::plan::Plan;
 use crate::system::SharedBus;
+use crate::system::display::session_capabilities::SessionCapabilities;
+use crate::system::display::session_route::{Intent, Route, input_route};
 use crate::tree::AtspiElement;
 
 /// The desktop observations and input used by each physical leg.
 pub(crate) trait PhysicalWorld {
-    fn backend(&self) -> Result<Backend, AdapterError>;
+    fn route(&self, intent: Intent, deadline: Deadline) -> Result<Route, AdapterError>;
     fn focus_target(&self, element: &AtspiElement, deadline: Deadline) -> Result<(), AdapterError>;
     fn target_focused(
         &self,
@@ -66,6 +68,7 @@ pub(crate) trait PhysicalWorld {
 }
 
 pub(crate) fn validate_pointer_receiver(
+    caps: &SessionCapabilities,
     bus: &SharedBus,
     element: &AtspiElement,
     point: &Point,
@@ -77,7 +80,10 @@ pub(crate) fn validate_pointer_receiver(
         &placed,
         element.scroll_container().is_some(),
     )?;
-    let on_x11 = matches!(crate::input::backend::backend(), Ok(Backend::X11(_)));
+    let on_x11 = matches!(
+        input_route(caps, Intent::Pointer, deadline),
+        Ok(Route::X11(_))
+    );
     let verdict =
         if on_x11 && element.frame().is_none() && crate::system::shell::is_shell_element(element) {
             crate::system::shell::hit::hit_test(bus, element, point.clone(), deadline)?
@@ -111,13 +117,28 @@ pub(crate) fn validate_pointer_receiver(
 }
 
 pub(crate) struct LiveWorld<'a> {
-    pub(crate) bus: &'a SharedBus,
-    pub(crate) lease: &'a InteractionLease,
+    bus: &'a SharedBus,
+    lease: &'a InteractionLease,
+    caps: Arc<SessionCapabilities>,
+}
+
+impl<'a> LiveWorld<'a> {
+    pub(crate) fn new(bus: &'a SharedBus, lease: &'a InteractionLease) -> Self {
+        Self::with_caps(bus, lease, SessionCapabilities::current())
+    }
+
+    pub(crate) fn with_caps(
+        bus: &'a SharedBus,
+        lease: &'a InteractionLease,
+        caps: Arc<SessionCapabilities>,
+    ) -> Self {
+        Self { bus, lease, caps }
+    }
 }
 
 impl PhysicalWorld for LiveWorld<'_> {
-    fn backend(&self) -> Result<Backend, AdapterError> {
-        crate::input::backend::backend()
+    fn route(&self, intent: Intent, deadline: Deadline) -> Result<Route, AdapterError> {
+        input_route(&self.caps, intent, deadline)
     }
 
     fn focus_target(&self, element: &AtspiElement, deadline: Deadline) -> Result<(), AdapterError> {
@@ -132,10 +153,10 @@ impl PhysicalWorld for LiveWorld<'_> {
         crate::input::physical::keyboard_focus::read(self.bus, element, deadline)
     }
 
-    fn keymap(&self, _deadline: Deadline) -> Result<Keymap, AdapterError> {
-        match self.backend()? {
-            Backend::X11(display) => crate::input::x11::session::live_keymap(&display, self.lease),
-            Backend::Wayland => Err(self.pointer_refusal("keymap")),
+    fn keymap(&self, deadline: Deadline) -> Result<Keymap, AdapterError> {
+        match self.route(Intent::Keyboard, deadline)? {
+            Route::X11(display) => crate::input::x11::session::live_keymap(&display, self.lease),
+            _ => Err(self.pointer_refusal("keymap")),
         }
     }
 
@@ -165,7 +186,7 @@ impl PhysicalWorld for LiveWorld<'_> {
         point: &Point,
         deadline: Deadline,
     ) -> Result<(), AdapterError> {
-        validate_pointer_receiver(self.bus, element, point, deadline)
+        validate_pointer_receiver(&self.caps, self.bus, element, point, deadline)
     }
 
     fn send_plans(
@@ -174,7 +195,7 @@ impl PhysicalWorld for LiveWorld<'_> {
         gate: Gate<'_>,
         _deadline: Deadline,
     ) -> Result<Delivery, AdapterError> {
-        crate::input::deliver::send_plans(plans, gate, self.lease)
+        crate::input::deliver::send_plans(&self.caps, plans, gate, self.lease)
     }
 
     fn send_keysyms(
@@ -183,7 +204,7 @@ impl PhysicalWorld for LiveWorld<'_> {
         gate: Gate<'_>,
         deadline: Deadline,
     ) -> Result<Delivery, AdapterError> {
-        crate::input::deliver::send_keysyms(chunks, gate, deadline)
+        crate::input::deliver::send_keysyms(&self.caps, chunks, gate, deadline)
     }
 
     fn pointer_refusal(&self, what: &'static str) -> AdapterError {

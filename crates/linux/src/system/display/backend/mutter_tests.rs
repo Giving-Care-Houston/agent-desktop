@@ -2,8 +2,7 @@ use agent_desktop_core::{DisplayInfo, ErrorCode};
 
 use super::*;
 use crate::system::capture::wayland_crop::pixel_rect;
-use crate::system::display::decide;
-use crate::system::display::display_server::DisplayServer;
+use crate::system::display::wayland_displays;
 
 const DESKTOP: (u32, u32) = (6200, 2880);
 
@@ -131,12 +130,7 @@ fn mixed_scale_desktop() -> Vec<DisplayInfo> {
             monitor(540, 0, 1.0, 0, false, "DP-2"),
         ],
     );
-    decide(
-        DisplayServer::Wayland,
-        None,
-        Some(assemble(reply).expect("two transforms this tool knows")),
-    )
-    .expect("the wayland list")
+    wayland_displays(assemble(reply).expect("two transforms this tool knows"))
 }
 
 #[test]

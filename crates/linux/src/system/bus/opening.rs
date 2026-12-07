@@ -9,13 +9,18 @@ use crate::system::bus::bus_deadline::within;
 use crate::system::bus::bus_stage::Stage;
 use crate::system::bus::client_lifecycle::{ClientEvent, ClientState};
 use crate::system::bus::{SharedBus, announce_if, classify, classify_at};
+use crate::system::context::cached_connection::Endpoints;
 
 pub(super) const BUS_SERVICE: &str = "org.a11y.Bus";
 pub(super) const BUS_PATH: &str = "/org/a11y/bus";
 
-fn discover_address(deadline: Deadline, reconnect: bool) -> Result<String, AdapterError> {
+fn discover_address(
+    endpoints: &Endpoints,
+    deadline: Deadline,
+    reconnect: bool,
+) -> Result<String, AdapterError> {
     within(deadline, async {
-        let session = Builder::session()
+        let session = Builder::address(endpoints.session_address())
             .map_err(|error| classify_at(Stage::SessionBus, &error))?
             .build()
             .await
@@ -38,10 +43,11 @@ fn discover_address(deadline: Deadline, reconnect: bool) -> Result<String, Adapt
 
 pub(super) fn connect(
     bus: &SharedBus,
+    endpoints: &Endpoints,
     deadline: Deadline,
     reconnect: bool,
 ) -> Result<Connection, AdapterError> {
-    let connection = open(deadline, reconnect)?;
+    let connection = open(endpoints, deadline, reconnect)?;
     announce_if(
         bus,
         ClientState::Closed,
@@ -60,10 +66,11 @@ pub(super) fn connect(
 /// bus, so it asks for the address the same way a reconnect does.
 pub(super) fn connect_probe(
     bus: &SharedBus,
+    endpoints: &Endpoints,
     deadline: Deadline,
     reconnect: bool,
 ) -> Result<Connection, AdapterError> {
-    let connection = open(deadline, reconnect)?;
+    let connection = open(endpoints, deadline, reconnect)?;
     announce_if(
         bus,
         ClientState::Closed,
@@ -74,9 +81,13 @@ pub(super) fn connect_probe(
     Ok(connection.into())
 }
 
-fn open(deadline: Deadline, reconnect: bool) -> Result<AsyncConnection, AdapterError> {
+fn open(
+    endpoints: &Endpoints,
+    deadline: Deadline,
+    reconnect: bool,
+) -> Result<AsyncConnection, AdapterError> {
     deadline.ensure_remaining()?;
-    let address = discover_address(deadline, reconnect)?;
+    let address = discover_address(endpoints, deadline, reconnect)?;
     deadline.ensure_remaining()?;
     within(deadline, async {
         Builder::address(address.as_str())

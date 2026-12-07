@@ -12,9 +12,9 @@ use super::owner_entry::{
     BUILD_IDENTITY_ENV, DISPLAY_ENV, MARKER_ENV, NONCE_ENV, PAYLOAD_FD_ENV, build_identity,
 };
 use crate::input::clipboard::payload::GENERATION;
+use crate::system::display::session_capabilities::DISPLAY_VARIABLE;
 
-const INHERITED_FROM_PARENT: [&str; 5] = [
-    "DISPLAY",
+const INHERITED_FROM_PARENT: [&str; 4] = [
     "XAUTHORITY",
     "XDG_RUNTIME_DIR",
     "AGENT_DESKTOP_HOME",
@@ -47,7 +47,7 @@ pub(crate) fn build_command(
             .filter_map(|name| parent_env(name).map(|value| (name, value))),
     );
     let own = [
-        ("DISPLAY", display.to_owned()),
+        (DISPLAY_VARIABLE, display.to_owned()),
         (DISPLAY_ENV, display.to_owned()),
         (MARKER_ENV, GENERATION.to_string()),
         (BUILD_IDENTITY_ENV, build_identity()),

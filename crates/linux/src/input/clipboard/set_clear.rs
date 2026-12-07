@@ -20,8 +20,10 @@ use super::payload::{Payload, payload_of};
 use super::route_fallback::ClipboardTools;
 use super::x11_read::{fault_error, read_x11};
 use super::x11_requestor::{SelectionServer, X11Server};
-use crate::system::display::display_server::{DisplayServer, session_server};
-use crate::system::display::route::{self, Route};
+use crate::system::display::display_error::display_cause_error;
+use crate::system::display::session_capabilities::SessionCapabilities;
+use crate::system::display::session_route::{Intent, Refusal, Route, route_for};
+use crate::system::display::session_services::{Facts, tools_fact};
 
 pub(crate) struct Env<'a> {
     pub(crate) helper: &'a Path,
@@ -243,71 +245,88 @@ pub(crate) fn clear_x11(display: &str, lease: &InteractionLease) -> Result<(), A
     with_env(PathBuf::new(), |env| clear_with(env, display, lease))
 }
 
-fn routed(server: DisplayServer) -> Result<Route, AdapterError> {
-    route::resolve(server).map_err(AdapterError::unsent)
+enum Target {
+    X11(String),
+    Tools,
+}
+
+fn routed(caps: &SessionCapabilities, tools: &ClipboardTools) -> Result<Target, AdapterError> {
+    let facts = Facts {
+        wl_clipboard_tools: tools_fact(tools.search_path.as_deref()),
+        ..Facts::UNREAD
+    };
+    match route_for(caps, &facts, Intent::Clipboard) {
+        Route::X11(display) => Ok(Target::X11(display)),
+        Route::WlClipboardTool => Ok(Target::Tools),
+        Route::Unavailable(Refusal::NoDisplay(cause)) => {
+            Err(AdapterError::unsent(display_cause_error(&cause)))
+        }
+        Route::Unavailable(Refusal::ServiceAbsent) => Err(super::wayland::tools_missing()),
+        Route::Unavailable(Refusal::WaylandSession)
+        | Route::MutterRemoteDesktop
+        | Route::PortalScreenshot
+        | Route::Unknown => Err(AdapterError::internal(
+            "The clipboard was routed to a service it does not use",
+        )),
+    }
 }
 
 pub(crate) fn get_from(
-    server: DisplayServer,
+    caps: &SessionCapabilities,
     tools: &ClipboardTools,
     format: ClipboardFormat,
     deadline: Deadline,
 ) -> Result<Option<ClipboardContent>, AdapterError> {
-    match routed(server)? {
-        Route::X11(display) => read_x11(&display, format, deadline),
-        Route::Wayland => tools.read(format, deadline),
+    match routed(caps, tools)? {
+        Target::X11(display) => read_x11(&display, format, deadline),
+        Target::Tools => tools.read(format, deadline),
     }
 }
 
 pub(crate) fn set_from(
-    server: DisplayServer,
+    caps: &SessionCapabilities,
     tools: &ClipboardTools,
     content: &ClipboardContent,
     lease: &InteractionLease,
 ) -> Result<(), AdapterError> {
-    match routed(server)? {
-        Route::X11(display) => set_x11(&display, content, lease),
-        Route::Wayland => tools.set(content, lease),
+    match routed(caps, tools)? {
+        Target::X11(display) => set_x11(&display, content, lease),
+        Target::Tools => tools.set(content, lease),
     }
 }
 
 pub(crate) fn clear_from(
-    server: DisplayServer,
+    caps: &SessionCapabilities,
     tools: &ClipboardTools,
     lease: &InteractionLease,
 ) -> Result<(), AdapterError> {
-    match routed(server)? {
-        Route::X11(display) => clear_x11(&display, lease),
-        Route::Wayland => tools.clear(lease),
+    match routed(caps, tools)? {
+        Target::X11(display) => clear_x11(&display, lease),
+        Target::Tools => tools.clear(lease),
     }
 }
 
 pub(crate) fn get_clipboard(
+    caps: &SessionCapabilities,
     format: ClipboardFormat,
     deadline: Deadline,
 ) -> Result<Option<ClipboardContent>, AdapterError> {
-    get_from(
-        session_server(),
-        &ClipboardTools::from_process(),
-        format,
-        deadline,
-    )
+    get_from(caps, &ClipboardTools::from_process(), format, deadline)
 }
 
 pub(crate) fn set_clipboard(
+    caps: &SessionCapabilities,
     content: &ClipboardContent,
     lease: &InteractionLease,
 ) -> Result<(), AdapterError> {
-    set_from(
-        session_server(),
-        &ClipboardTools::from_process(),
-        content,
-        lease,
-    )
+    set_from(caps, &ClipboardTools::from_process(), content, lease)
 }
 
-pub(crate) fn clear_clipboard(lease: &InteractionLease) -> Result<(), AdapterError> {
-    clear_from(session_server(), &ClipboardTools::from_process(), lease)
+pub(crate) fn clear_clipboard(
+    caps: &SessionCapabilities,
+    lease: &InteractionLease,
+) -> Result<(), AdapterError> {
+    clear_from(caps, &ClipboardTools::from_process(), lease)
 }
 
 #[cfg(test)]

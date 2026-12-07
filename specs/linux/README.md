@@ -58,3 +58,47 @@ Assumptions and limits:
 - A leader spawning a process after the sweep started is covered by the re-collect loop in `SweepSettle`; the sweep never ends while a
   live process remains.
 - Status and the health answers are read in one atomic step; the real bounded calls are separate exchanges with a time gap.
+
+
+## SessionEpoch.tla
+
+Models the epoch race measured by probe P1 (rows P1-2 to P1-8): the endpoint scope that `get` samples, the open that reads
+the environment again, the slot publish, `guid_for` plus the walk, the lost-bus state, and the `KNOWN` toolkit map.
+Two threads call `get`, one observation runs, and the environment can change at any step. Five constants switch the U5b fix elements.
+
+| Action | Rust function it names |
+|---|---|
+| GetSample | `system/context/cached_connection.rs` `get` (environment read, drop on scope change, reuse) |
+| GetOpen | `system/bus/opening.rs` open path (`FixOnce`: reads the sampled values, not the environment) |
+| GetPublish | `cached_connection::get` second lock (`FixCommit`: publish only if the scope is unchanged) |
+| CloseConnection | `cached_connection::forget` |
+| ObserveGuid, ObserveWalk | `tree/observe/token_scope.rs` `guid_for`, `tree/walk/walker.rs` (`FixOneConn`: one handle) |
+| UseToolkit | `tree/live_read/live_offscreen.rs` `toolkit_of` and `KNOWN` (`FixKnownKey`: key by bus, not unique name) |
+| FlipBus, FlipDesktopType | another thread editing the process environment |
+
+`FixLostKey` changes `Key`, the scope that `get` and `state` compare: bus authority only, not the full environment.
+
+Properties: `SlotCoherent`, `ObservationCoherent`, `NoCrossBusToolkit`, `NoStalePublish`, `CallsCoherent`, and the action property
+`LostSurvivesDesktopTypeEdit`.
+
+Assumptions and limits: two buses (A, B), two desktop types, two concurrent `get` calls (single shot), one observation, one
+unique name shared by both buses. The owner and process instance parts of the `KNOWN` key are not modeled; only the bus part is.
+Connection close is a nondeterministic step. No fairness is assumed (safety properties only).
+
+| Config | Meaning | TLC verdict (workers 1) |
+|---|---|---|
+| SessionEpochFixed.cfg | all five fixes | No error. 743732 states generated, 126992 distinct, depth 17 |
+| SessionEpoch.cfg | no fix (today's code) | `Invariant NoCrossBusToolkit is violated` (P1-7), depth 3 |
+| SessionEpochPreFixSlot.cfg | no fix, only `SlotCoherent` | `Invariant SlotCoherent is violated` (P1-3, P1-4) |
+| SessionEpochNoOnce.cfg | fixed, without read-once | `Invariant SlotCoherent is violated`, depth 6 |
+| SessionEpochNoCommit.cfg | fixed, without compare-and-commit | `Invariant NoStalePublish is violated`, depth 5 |
+| SessionEpochNoOneConn.cfg | fixed, without one handle per observation | `Invariant ObservationCoherent is violated`, depth 4 (P1-5) |
+| SessionEpochNoLostKey.cfg | fixed, lost state keyed by full scope | `Action property LostSurvivesDesktopTypeEdit is violated`, depth 4 (P1-2) |
+| SessionEpochNoKnownKey.cfg | fixed, `KNOWN` keyed by unique name | `Invariant NoCrossBusToolkit is violated`, depth 3 (P1-7) |
+
+Pre-fix trace for P1-3 (SessionEpochNoOnce, which differs from the pre-fix code only in the other fixes): GetSample(c1) with env A,
+FlipBus to B, GetOpen(c1) connects B, FlipBus back to A, GetPublish(c1) stores bus B under scope A. The slot stays wrong while env stays A (P1-4).
+
+Finding: with read-once on, compare-and-commit is not needed for `SlotCoherent`. It guards a different property,
+`NoStalePublish` (no publish under a scope that changed during the open). Without read-once, compare-and-commit alone does not
+fix `SlotCoherent`, because the environment can return to A before the publish.

@@ -1,7 +1,7 @@
 use x11rb::protocol::xproto::AtomEnum;
 
 use super::desktop_placement::DesktopPlacement;
-use crate::system::display::display_server::{DisplayServer, session_server};
+use crate::system::display::session_capabilities::SessionCapabilities;
 use crate::system::x11::control_display::{atoms, longs, open, property};
 use crate::system::x11::stacking::stacking_decode::{decode_current_desktop, decode_desktop};
 
@@ -31,9 +31,8 @@ impl Desktops {
 /// Reads the desktops of the session's X11 display, or `None` when the
 /// session is not X11 or the window manager publishes none.
 pub(crate) fn read() -> Option<Desktops> {
-    let DisplayServer::X11(display) = session_server() else {
-        return None;
-    };
+    let display =
+        crate::system::x11::control_display::native_display(&SessionCapabilities::current())?;
     let (connection, root) = open(&display)?;
     let [current, list, desktop] = <[u32; 3]>::try_from(atoms(
         &connection,

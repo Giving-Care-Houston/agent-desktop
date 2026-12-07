@@ -1,11 +1,11 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 use agent_desktop_core::Deadline;
 use futures_util::future::join4;
 use zbus::Connection;
 
-use crate::system::display::display_server::{DisplayServer, session_server};
+use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
 use crate::system::process::toolkit_id::ToolkitId;
 use crate::system::x11::stacking::frame_window_state;
 use crate::system::x11::window::frame_window::FrameWindow;
@@ -23,39 +23,86 @@ use crate::tree::surfaces::window_tie::WindowTie;
 use crate::tree::vocabulary::state_bits::{ICONIFIED, StateBits};
 use crate::tree::{AtspiElement, Extents};
 
-fn known_toolkits() -> &'static Mutex<HashMap<String, ToolkitId>> {
-    static KNOWN: OnceLock<Mutex<HashMap<String, ToolkitId>>> = OnceLock::new();
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct ToolkitKey {
+    bus_guid: String,
+    owner: String,
+    instance: String,
+}
+
+const MEMO_CAPACITY: usize = 256;
+
+#[derive(Default)]
+struct MemoState {
+    entries: HashMap<ToolkitKey, ToolkitId>,
+    order: VecDeque<ToolkitKey>,
+}
+
+impl MemoState {
+    fn insert(&mut self, key: ToolkitKey, toolkit: ToolkitId) {
+        if self.entries.insert(key.clone(), toolkit).is_none() {
+            self.order.push_back(key);
+        }
+        while self.order.len() > MEMO_CAPACITY {
+            if let Some(oldest) = self.order.pop_front() {
+                self.entries.remove(&oldest);
+            }
+        }
+    }
+}
+
+type ToolkitMemo = Mutex<MemoState>;
+
+fn known_toolkits() -> &'static ToolkitMemo {
+    static KNOWN: OnceLock<ToolkitMemo> = OnceLock::new();
     KNOWN.get_or_init(Mutex::default)
 }
 
-/// The toolkit of the application `element` belongs to. An application keeps
-/// its toolkit for as long as its unique bus name lives, so a name that was
-/// read is remembered and costs no call afterwards; a read that gave no
-/// toolkit name is not remembered.
-pub(crate) fn toolkit_of(bus: &SharedBus, element: &AtspiElement, deadline: Deadline) -> ToolkitId {
-    let remembered = known_toolkits()
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .get(element.bus_name())
-        .cloned();
+fn remembered_or_read(
+    memo: &ToolkitMemo,
+    key: Option<ToolkitKey>,
+    read: impl FnOnce() -> ToolkitId,
+) -> ToolkitId {
+    let remembered = key.as_ref().and_then(|key| {
+        memo.lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entries
+            .get(key)
+            .cloned()
+    });
     if let Some(known) = remembered {
         return known;
     }
+    let read = read();
+    if let (Some(key), Some(_)) = (key, read.name.as_ref()) {
+        memo.lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(key, read.clone());
+    }
+    read
+}
+
+/// The toolkit of the application `element` belongs to. An application keeps
+/// its toolkit for as long as its process instance owns its unique bus name on
+/// one bus, so a toolkit that was read is remembered under that bus guid, owner
+/// and instance and costs no call afterwards; a read that gave no toolkit name,
+/// or an application whose instance cannot be read, is not remembered.
+pub(crate) fn toolkit_of(bus: &SharedBus, element: &AtspiElement, deadline: Deadline) -> ToolkitId {
     let Ok(connection) = bus.get(deadline) else {
         return ToolkitId::default();
     };
-    let root = AtspiElement::new(element.bus_name(), REGISTRY_ROOT_PATH, element.pid());
-    let read = within(deadline, async {
-        read_toolkit(connection.inner(), &root).await
+    let key = crate::system::process::process_facts::read(element.pid()).map(|facts| ToolkitKey {
+        bus_guid: connection.inner().server_guid().to_string(),
+        owner: element.bus_name().to_owned(),
+        instance: facts.instance,
     });
-    let read = read.unwrap_or_default();
-    if read.name.is_some() {
-        known_toolkits()
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(element.bus_name().to_owned(), read.clone());
-    }
-    read
+    remembered_or_read(known_toolkits(), key, || {
+        let root = AtspiElement::new(element.bus_name(), REGISTRY_ROOT_PATH, element.pid());
+        within(deadline, async {
+            read_toolkit(connection.inner(), &root).await
+        })
+        .unwrap_or_default()
+    })
 }
 
 /// Whether the application of `element` reports screen positions that are
@@ -134,7 +181,10 @@ fn place(bus: &SharedBus, element: &AtspiElement, deadline: Deadline) -> Placeme
             .scroll_container()
             .and_then(|container| read_window_extents(bus, container, deadline)),
         wayland_unplaced: !reports_global_position(&toolkit)
-            && session_server() == DisplayServer::Wayland,
+            && matches!(
+                SessionCapabilities::current().desktop(),
+                DesktopTransport::Wayland(_)
+            ),
         toolkit,
         ..Placement::default()
     };
@@ -269,3 +319,7 @@ fn apply_popup(placed: &mut Placement, popup: Option<crate::system::x11::PopupWi
 #[cfg(test)]
 #[path = "popup_placement_tests.rs"]
 mod popup_tests;
+
+#[cfg(test)]
+#[path = "toolkit_memo_tests.rs"]
+mod toolkit_memo_tests;

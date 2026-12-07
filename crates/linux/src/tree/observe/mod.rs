@@ -303,23 +303,26 @@ pub(crate) fn observe_tree(
     root: ObservationRoot<'_>,
     request: &ObservationRequest,
 ) -> Result<ObservedTree, AdapterError> {
-    if let ObservationRoot::Window(window) = &root {
-        if request.surface == SnapshotSurface::Menu {
-            return observe_menu(bus, window, request);
+    bus.observing(|| {
+        if let ObservationRoot::Window(window) = &root {
+            if request.surface == SnapshotSurface::Menu {
+                return observe_menu(bus, window, request);
+            }
+            if shell::kinds::kind_of(request.surface).is_some() {
+                return shell::observe_shell(bus, window, request);
+            }
         }
-        if shell::kinds::kind_of(request.surface).is_some() {
-            return shell::observe_shell(bus, window, request);
+        if let ObservationRoot::Element { handle, .. } = &root {
+            let element = atspi_element(handle)?;
+            if element.is_menu_target() {
+                let context =
+                    super::menu::menu_context::for_element(bus, element, request.deadline)?
+                        .ok_or_else(super::menu::menu_resolve::menu_closed)?;
+                return observe_tree_with(bus, root, request, Some(&context));
+            }
         }
-    }
-    if let ObservationRoot::Element { handle, .. } = &root {
-        let element = atspi_element(handle)?;
-        if element.is_menu_target() {
-            let context = super::menu::menu_context::for_element(bus, element, request.deadline)?
-                .ok_or_else(super::menu::menu_resolve::menu_closed)?;
-            return observe_tree_with(bus, root, request, Some(&context));
-        }
-    }
-    observe_tree_with(bus, root, request, None)
+        observe_tree_with(bus, root, request, None)
+    })
 }
 
 /// `observe_tree` for a root that is not routed by surface, with the
@@ -332,7 +335,7 @@ fn observe_tree_with(
 ) -> Result<ObservedTree, AdapterError> {
     let guid = token_scope::guid_for(bus, &root, request.deadline);
     let mut walker = |element: &AtspiElement, limits: &WalkLimits, deadline: Deadline, purpose| {
-        walk_tree_for(bus, element, limits, deadline, purpose)
+        walk_tree_for(&bus.get(deadline)?, element, limits, deadline, purpose)
     };
     let mut pause = std::thread::sleep;
     use crate::system::x11::{self, MonitorReader, MonitorSource};
@@ -390,3 +393,7 @@ mod settle_tests;
 #[cfg(test)]
 #[path = "observe_sampling_tests.rs"]
 mod sampling_tests;
+
+#[cfg(test)]
+#[path = "observe_connection_tests.rs"]
+mod connection_tests;

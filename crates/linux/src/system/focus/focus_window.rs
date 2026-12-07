@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use agent_desktop_core::{AdapterError, Deadline, DeliverySemantics, InteractionLease, WindowInfo};
 
+use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
 use crate::system::process::process_lookup::Lookup;
 use crate::system::window::window_op::window_op_verdict::POLL;
 use crate::system::x11::X11State;
@@ -15,6 +16,7 @@ use crate::system::{SharedBus, shell, window::window_id};
 
 use super::focus_cause::{Cause, lift_refusal, modal_refusal, refusal};
 use super::focus_world;
+use super::key_dispatch;
 use super::restore_minimized::Lifted;
 use crate::system::window::window_client::{ClientWorld, client_of};
 use crate::system::x11::window::desktop_placement::DesktopPlacement;
@@ -25,14 +27,6 @@ const FIRST_LOOK: Duration = Duration::from_millis(100);
 /// already names it. Chromium and Electron report it after their own focus
 /// event, which took 1.8 s on an idle box and more on a loaded one.
 const FRAME_REPORT_GRACE: Duration = Duration::from_millis(6_000);
-
-/// Which display server the session uses.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::system) enum Session {
-    X11,
-    Wayland,
-    NoDisplay,
-}
 
 /// Whether `run` sent the window manager an activation request. `Quiet`
 /// covers every success that sent nothing: a window already active by both
@@ -53,7 +47,7 @@ impl Activation {
 /// Everything `focus_window` reads and writes, so the decision can be driven
 /// by a fixed desktop.
 pub(in crate::system) trait FocusWorld: ClientWorld {
-    fn session(&self) -> Session;
+    fn caps(&self) -> &SessionCapabilities;
     fn lookup(&self, pid: u32) -> Lookup;
     fn frame(&self) -> Result<FrameView, AdapterError>;
     fn clients(&self) -> X11State;
@@ -242,10 +236,10 @@ pub(in crate::system) fn run(
     if world.stopped(win.pid.get()) {
         return Err(AdapterError::app_unresponsive(&win.app));
     }
-    match world.session() {
-        Session::X11 => {}
-        Session::Wayland => return Err(refusal(Cause::WaylandSession)),
-        Session::NoDisplay => return Err(refusal(Cause::NoDisplay)),
+    match world.caps().desktop() {
+        DesktopTransport::X11Native(_) => {}
+        DesktopTransport::Wayland(_) => return Err(refusal(Cause::WaylandSession)),
+        DesktopTransport::BusOnly(_) => return Err(refusal(Cause::NoDisplay)),
     }
     let frame = world.frame()?;
     let (active, clients) = match world.clients() {
@@ -325,9 +319,10 @@ pub(in crate::system) fn focus_window(
         return Ok(Activation::Quiet);
     }
     let deadline = lease.deadline();
-    crate::system::display::display_server::require(deadline)
+    let caps = SessionCapabilities::current();
+    key_dispatch::require_display(&caps, deadline)
         .map_err(|error| error.with_disposition(DeliverySemantics::not_delivered()))?;
-    let world = focus_world::LiveWorld::new(bus, win, deadline)?;
+    let world = focus_world::LiveWorld::new(bus, win, caps, deadline)?;
     run(&world, win, deadline)
 }
 

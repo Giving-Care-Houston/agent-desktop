@@ -8,8 +8,7 @@ use zbus::zvariant::OwnedValue;
 use crate::system::bus::bus_deadline::within;
 use crate::system::bus::bus_slice::within_slice;
 use crate::system::bus::session_bus::SessionBus;
-use crate::system::display::decide;
-use crate::system::display::display_server::DisplayServer;
+use crate::system::display::wayland_displays;
 
 const SERVICE: &str = "org.gnome.Mutter.DisplayConfig";
 const PATH: &str = "/org/gnome/Mutter/DisplayConfig";
@@ -216,7 +215,7 @@ pub(super) fn displays(deadline: Deadline) -> Result<Option<Vec<DisplayInfo>>, A
     let Some(logical) = logical_monitors(deadline)? else {
         return Ok(None);
     };
-    decide(DisplayServer::Wayland, None, Some(logical)).map(Some)
+    Ok(Some(wayland_displays(logical)))
 }
 
 #[cfg(test)]

@@ -136,14 +136,15 @@ pub(super) fn run(
     wanted: Option<bool>,
     invoke: impl FnOnce() -> Result<ActionResult, AdapterError>,
 ) -> Result<ActionResult, AdapterError> {
-    use crate::system::display::display_server::{DisplayServer, session_server};
+    use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
     use crate::tree::properties::toolkit_trust::{ToolkitKind, kind};
     use crate::tree::vocabulary::{role_numbers::COMBO_BOX, state_bits::EXPANDED};
 
+    let session = SessionCapabilities::current();
     if view.role() == Some(COMBO_BOX)
         && wanted != Some(false)
         && view.state(EXPANDED) != Some(true)
-        && matches!(session_server(), DisplayServer::Wayland)
+        && matches!(session.desktop(), DesktopTransport::Wayland(_))
         && kind(&crate::tree::live_read::live_offscreen::toolkit_of(
             target.bus,
             target.element,
@@ -151,9 +152,7 @@ pub(super) fn run(
         )) == ToolkitKind::Qt
     {
         require_qt_popup_backend(
-            crate::system::display::display_env::DisplayEnv::from_process()
-                .display
-                .is_some(),
+            session.scope().display().is_some(),
             crate::system::x11::control::toplevels_of(target.element.pid(), target.deadline),
         )?;
     }

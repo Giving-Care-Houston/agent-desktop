@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use super::*;
-use crate::system::display::display_env::SESSION_ENDPOINT_VARIABLES;
+use crate::system::display::session_capabilities::SESSION_ENDPOINT_VARIABLES;
 
 fn options() -> LaunchOptions {
     LaunchOptions::default()
