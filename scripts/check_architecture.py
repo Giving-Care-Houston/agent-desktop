@@ -1021,7 +1021,7 @@ def linux_reached_files(linux_src, sources, mod_target):
         production = types.SimpleNamespace(code=production_code(src.code), lit=src.lit)
         for name, attrs, path_lit in mod_decls(production):
             for target in mod_target(known[f], path_lit, name):
-                if not cfg_test(attrs) and target in known and not TEST_FILE.search(target.replace(os.sep, "/")):
+                if not cfg_test(attrs) and target in known and not TEST_FILE.search(os.path.relpath(target, linux_src).replace(os.sep, "/")):
                     stack.append(target)
     return {known[f] for f in reached}
 
