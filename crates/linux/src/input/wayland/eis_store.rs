@@ -1,6 +1,6 @@
-//! The permission store's owner, resolved before a grant is read: any
-//! session client can claim the well-known name, and the answer decides
-//! whether a restore starts without the user seeing a dialog.
+//! The portal and permission store owners, resolved before a session or grant
+//! is read: any session client can claim a well-known name, so each call
+//! activates an installed service when needed and pins its unique bus name.
 
 use agent_desktop_core::{AdapterError, Deadline};
 use zbus::Connection;
@@ -8,6 +8,50 @@ use zbus::Connection;
 use super::{
     BUS_DAEMON, BUS_PATH, NOT_FOUND, STORE_PATH, STORE_SERVICE, STORE_TABLE, bus_error, within,
 };
+
+const NAME_HAS_NO_OWNER: &str = "org.freedesktop.DBus.Error.NameHasNoOwner";
+
+/// Resolves the unique bus owner of `service`, activating it on demand when
+/// the bus reports `NameHasNoOwner`.
+pub(super) async fn resolve_service_owner(
+    connection: &Connection,
+    service: &str,
+    what: &str,
+) -> Result<String, AdapterError> {
+    match get_name_owner(connection, service).await {
+        Ok(owner) => Ok(owner),
+        Err(zbus::Error::MethodError(name, _, _)) if name.as_str() == NAME_HAS_NO_OWNER => {
+            connection
+                .call_method(
+                    Some(BUS_DAEMON),
+                    BUS_PATH,
+                    Some(BUS_DAEMON),
+                    "StartServiceByName",
+                    &(service, 0u32),
+                )
+                .await
+                .map_err(|error| bus_error(what, &error))?;
+            get_name_owner(connection, service)
+                .await
+                .map_err(|error| bus_error(what, &error))
+        }
+        Err(error) => Err(bus_error(what, &error)),
+    }
+}
+
+async fn get_name_owner(connection: &Connection, service: &str) -> Result<String, zbus::Error> {
+    connection
+        .call_method(
+            Some(BUS_DAEMON),
+            BUS_PATH,
+            Some(BUS_DAEMON),
+            "GetNameOwner",
+            &(service,),
+        )
+        .await?
+        .body()
+        .deserialize()
+}
 
 /// Whether `token` is granted, answered by the store's pinned unique owner.
 /// The owner and its process id are read first, so a name claimed by another
@@ -18,7 +62,7 @@ pub(super) fn holds(
     deadline: Deadline,
 ) -> Result<bool, AdapterError> {
     within(deadline, async {
-        let owner: String = call_owner(connection).await?;
+        let owner = resolve_service_owner(connection, STORE_SERVICE, "permission store").await?;
         let _pid: u32 = connection
             .call_method(
                 Some(BUS_DAEMON),
@@ -41,20 +85,4 @@ pub(super) fn holds(
             Err(error) => Err(bus_error("permission store", &error)),
         }
     })
-}
-
-async fn call_owner(connection: &Connection) -> Result<String, AdapterError> {
-    connection
-        .call_method(
-            Some(BUS_DAEMON),
-            BUS_PATH,
-            Some(BUS_DAEMON),
-            "GetNameOwner",
-            &(STORE_SERVICE,),
-        )
-        .await
-        .map_err(|error| bus_error("permission store", &error))?
-        .body()
-        .deserialize()
-        .map_err(|error| bus_error("permission store", &error))
 }

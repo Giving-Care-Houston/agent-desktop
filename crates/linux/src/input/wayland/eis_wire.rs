@@ -82,22 +82,8 @@ impl BusPortal {
         if let Some(owner) = &self.owner {
             return Ok(owner.clone());
         }
-        let owner: String = within(deadline, async {
-            let reply = self
-                .connection
-                .call_method(
-                    Some(BUS_DAEMON),
-                    BUS_PATH,
-                    Some(BUS_DAEMON),
-                    "GetNameOwner",
-                    &(PORTAL_SERVICE,),
-                )
-                .await
-                .map_err(|error| bus_error("GetNameOwner", &error))?;
-            reply
-                .body()
-                .deserialize()
-                .map_err(|error| bus_error("GetNameOwner", &error))
+        let owner = within(deadline, async {
+            store::resolve_service_owner(&self.connection, PORTAL_SERVICE, "GetNameOwner").await
         })?;
         Ok(self.owner.insert(owner).clone())
     }
