@@ -121,8 +121,8 @@ impl<W: EisConnection> EisSink<W> {
                     y: *y as f32,
                 }),
                 Edge::Axis { dx, dy } => emits.push(Emit::Scroll {
-                    dx: *dx as f32,
-                    dy: *dy as f32,
+                    dx: (*dx as f32) * 15.0,
+                    dy: (*dy as f32) * 15.0,
                 }),
                 Edge::Frame | Edge::Sync => {}
             }

@@ -47,6 +47,7 @@ pub(super) fn gate_of(desktop: &DesktopTransport) -> Result<(), AdapterError> {
 /// A Wayland session cannot activate a window, so the only window that takes
 /// input is one that is already active: its frame reports ACTIVE and it is the
 /// one frame of the whole session that does. Anything else keeps the refusal.
+#[cfg(test)]
 pub(super) fn already_active(
     frame: &FrameView,
     active_frames: Option<&[(String, String)]>,

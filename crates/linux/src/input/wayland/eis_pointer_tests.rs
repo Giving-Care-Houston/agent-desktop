@@ -63,7 +63,7 @@ fn a_position_outside_the_region_of_its_output_is_refused_before_anything_is_sen
 fn a_scroll_edge_is_sent_as_a_scroll() {
     let (result, script) = moved("scroll", Edge::Axis { dx: 0.0, dy: -1.0 });
     result.unwrap();
-    assert_eq!(script.calls(), ["scroll:0:-1", "Close"]);
+    assert_eq!(script.calls(), ["scroll:0:-15", "Close"]);
 }
 
 fn area(x: u32, width: u32, mapping: Option<&str>) -> Area {

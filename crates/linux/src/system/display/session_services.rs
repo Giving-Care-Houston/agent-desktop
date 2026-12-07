@@ -171,11 +171,19 @@ pub(crate) fn read_live(
     }
 }
 
+pub(crate) fn tool_fact(tool: &str, search_path: Option<&std::ffi::OsStr>) -> ServiceFact {
+    if crate::input::clipboard::wayland::locate(tool, search_path).is_some() {
+        ServiceFact::Present
+    } else {
+        ServiceFact::Absent
+    }
+}
+
 pub(crate) fn tools_fact(search_path: Option<&std::ffi::OsStr>) -> ServiceFact {
-    let found = CLIPBOARD_TOOLS
+    if CLIPBOARD_TOOLS
         .iter()
-        .all(|tool| crate::input::clipboard::wayland::locate(tool, search_path).is_some());
-    if found {
+        .all(|tool| tool_fact(tool, search_path) == ServiceFact::Present)
+    {
         ServiceFact::Present
     } else {
         ServiceFact::Absent

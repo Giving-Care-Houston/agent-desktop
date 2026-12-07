@@ -1,7 +1,7 @@
 use std::io::ErrorKind;
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use agent_desktop_core::{AdapterError, Deadline, DeliverySemantics, ErrorCode};
 use reis::PendingRequestResult;
@@ -35,7 +35,6 @@ pub(crate) struct ReisLink {
     emulating: Vec<Device>,
     down: usize,
     sequence: u32,
-    started: Instant,
 }
 
 impl ReisLink {
@@ -72,7 +71,6 @@ impl ReisLink {
             emulating: Vec::new(),
             down: 0,
             sequence: 0,
-            started: Instant::now(),
         })
     }
 
@@ -127,7 +125,17 @@ impl ReisLink {
     }
 
     fn microseconds(&self) -> u64 {
-        u64::try_from(self.started.elapsed().as_micros()).unwrap_or(u64::MAX)
+        let mut ts = libc::timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        let ok = unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts) } == 0;
+        if !ok {
+            return 0;
+        }
+        let secs = u64::try_from(ts.tv_sec).unwrap_or(0);
+        let nsec = u64::try_from(ts.tv_nsec).unwrap_or(0);
+        secs.saturating_mul(1_000_000).saturating_add(nsec / 1_000)
     }
 
     pub(crate) fn peer_pid(&self) -> Result<u32, std::io::Error> {

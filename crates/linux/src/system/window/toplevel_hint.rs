@@ -66,6 +66,7 @@ pub(crate) fn classify(title: &str, app_hint: Option<&str>, handles: &[ToplevelH
 /// frame that reports itself the one active window. A compositor that gives
 /// no activation state has no record to disagree, and a record that names no
 /// toplevel, several, or one with another title does.
+#[cfg(test)]
 pub(crate) fn activated_agrees(title: &str, handles: &[ToplevelHint]) -> bool {
     let mut known = handles
         .iter()
