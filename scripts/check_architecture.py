@@ -215,7 +215,7 @@ HOST_MARKER_ALLOWLIST = {"crates/macos/src/system/process/legacy_host.rs"}
 # U7 +1/+88: status readiness reducer over route_for.
 # PR3 554/58811, -3/+938 over PR2: the SessionCapabilities record, its one route chooser and the status reducer (U5a to U7); the restack cut -0/-21.
 LINUX_RUNTIME_FILE_BUDGET = 551
-LINUX_RUNTIME_LINE_BUDGET = 58241
+LINUX_RUNTIME_LINE_BUDGET = 58245
 
 KILL_ALLOWED = {
     "crates/linux/src/system/process/signal.rs",
@@ -1018,7 +1018,7 @@ def linux_reached_files(linux_src, sources, mod_target):
         production = types.SimpleNamespace(code=production_code(src.code), lit=src.lit)
         for name, attrs, path_lit in mod_decls(production):
             for target in mod_target(known[f], path_lit, name):
-                if not cfg_test(attrs) and target in known and not TEST_FILE.search(target.replace(os.sep, "/")):
+                if not cfg_test(attrs) and target in known and not TEST_FILE.search(os.path.relpath(target, linux_src).replace(os.sep, "/")):
                     stack.append(target)
     return {known[f] for f in reached}
 

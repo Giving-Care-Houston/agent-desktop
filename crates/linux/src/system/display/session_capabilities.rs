@@ -132,13 +132,11 @@ pub(super) fn canonical_display(display: &str) -> String {
 }
 
 fn failure(variable: &str, value: &str, reach: Reach) -> (bool, String) {
-    match reach {
-        Reach::Missing => (
-            false,
-            format!("{variable}={value} names a server that is not running"),
-        ),
-        _ => (true, format!("{variable}={value} refused the connection")),
-    }
+    let why = match reach {
+        Reach::Missing => "names a server that is not running",
+        _ => "refused the connection",
+    };
+    (reach != Reach::Missing, format!("{variable}={value} {why}"))
 }
 
 /// Chooses the desktop transport from the scope and what answers, with no
@@ -186,7 +184,9 @@ impl Memo {
         reach: &dyn Fn(Endpoint<'_>) -> Reach,
     ) -> Arc<SessionCapabilities> {
         let mut slot = self.0.lock().unwrap_or_else(|error| error.into_inner());
-        if let Some(held) = slot.as_ref().filter(|held| held.scope == scope) {
+        if let Some(held) = slot.as_ref().filter(|held| held.scope == scope)
+            && !matches!(&held.desktop, DesktopTransport::Wayland(p) if reach(Endpoint::Wayland(p)) != Reach::Connected)
+        {
             return Arc::clone(held);
         }
         let built = Arc::new(SessionCapabilities::build(scope, reach));
