@@ -175,3 +175,5 @@ mod session_generation;
 pub(crate) mod session_route;
 pub(crate) mod session_services;
 pub(crate) mod session_status;
+pub(crate) mod wayland_outputs;
+pub(crate) mod wayland_registry;

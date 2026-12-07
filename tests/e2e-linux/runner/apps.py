@@ -143,7 +143,7 @@ def launch(tier: Tier, app: str, args: tuple[str, ...] = (), *, settle_s: float 
     if app.endswith(("qt_window.py", "zoo_qt.py", "qt_twins.py")):
         command = [os.environ.get("AGENT_DESKTOP_QT_PYTHON", "python3"), app]
         env.update(QT_ACCESSIBILITY="1", QT_LINUX_ACCESSIBILITY_ALWAYS_ON="1",
-                   QT_QPA_PLATFORM="wayland" if tier.name == "wayland" else "xcb")
+                   QT_QPA_PLATFORM="wayland" if tier.name in ("wayland", "wayland-wlr") else "xcb")
     elif app.endswith(("zoo_gtk3.py", "zoo_gtk4.py", "replace_gtk4.py")):
         command = ["python3", app]
         env["GTK_USE_PORTAL"] = "0"

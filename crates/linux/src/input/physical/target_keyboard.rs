@@ -178,6 +178,7 @@ pub(crate) fn key_sender(route: &Route) -> KeySender {
     match route {
         Route::X11(_) => KeySender::Plans,
         Route::MutterRemoteDesktop
+        | Route::VirtualDevices
         | Route::PortalScreenshot
         | Route::WlClipboardTool
         | Route::Unknown
@@ -220,6 +221,8 @@ pub(crate) fn physical_step(route: &Route, operation: &'static str) -> ActionSte
     let label = match (route, typing) {
         (Route::X11(_), true) => "XTEST.type_text",
         (Route::X11(_), false) => "XTEST.press_key",
+        (Route::VirtualDevices, true) => "VirtualKeyboard.type_text",
+        (Route::VirtualDevices, false) => "VirtualKeyboard.press_key",
         (
             Route::MutterRemoteDesktop
             | Route::PortalScreenshot

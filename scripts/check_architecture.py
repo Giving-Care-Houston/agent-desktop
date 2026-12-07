@@ -121,7 +121,8 @@ WAYLAND_VARIANT = re.compile(r"Wayland(?:Native)?")
 CONNECT_HOMES = {
     "crates/linux/src/system/x11/bounded.rs": "the bounded X11 connect every X11 read goes through",
     "crates/linux/src/input/clipboard/owner/owner_wire.rs": "the clipboard owner process's own X11 connection",
-    "crates/linux/src/system/display/backend/wayland_output.rs": "the Wayland output query, until the display seam moves it",
+    "crates/linux/src/system/display/wayland_registry.rs": "the one bounded Wayland connect every Wayland read goes through",
+    "crates/linux/src/input/wayland/virtual_seat.rs": "the virtual keyboard and pointer connection of the WaylandSink, until it reuses the registry connect",
 }
 CONNECT_CALL = re.compile(
     r"(?<![A-Za-z0-9_])(?:(?:RustConnection|XCBConnection)\s*::\s*connect\w*|x11rb\s*::\s*connect(?![A-Za-z0-9_])"
@@ -144,7 +145,6 @@ SINGLE_IMPL_TRAIT_ALLOWLIST = {
     "crates/linux/src/input/clipboard/owner/owner_spawn.rs::HandshakeProbe",
     "crates/linux/src/input/clipboard/x11_read.rs::Requestor",
     "crates/linux/src/input/clipboard/x11_requestor.rs::SelectionServer",
-    "crates/linux/src/input/wayland/sink.rs::WaylandSink",  # one production impl (RemoteDesktop) until U22 adds VirtualDevices
     "crates/linux/src/system/menu/menu_surface.rs::PopupReader",
     "crates/linux/src/system/menu/menu_wait.rs::MenuWorld",
     "crates/linux/src/system/process/process_state.rs::Observer",
@@ -193,8 +193,18 @@ HOST_MARKER_ALLOWLIST = {"crates/macos/src/system/process/legacy_host.rs"}
 # PR6 445/61536, -55/+872 over PR5: focus, capture and overlay on SurfaceState (U14 +0/+480), the lifecycle services (U15 -27/+188), shell, tray and notifications (U16 -29/-93), the U15 and U16 fixes and the G3 notification disposition (+1/+332, of it +194 for the message list a mutation opens and the working surface list); the restack cut -0/-35.
 # PR7 395/62148, -50/+612 over PR6: the tree observation layer (U17 -32/-113), the actions layer judged by readback (U18 -21/+230), the set-focus gate, the five-state foreground report, the verbless check box and field focus by pointer, and the one-step headed combo select (+3/+518); the restack cut -0/-23.
 # PR8 399/64147, +4/+1999 over PR7, a capability raise: the clipboard on the bounded runner (U20 -6/+18), one decide for every physical route with the WaylandSink trait, its Mutter RemoteDesktop implementation and the edge journal (U19 +1/+1135), the daemonizing clipboard server kept alive (+0/+3); the top fixes +9/+843 over 390/63304: the review fixes (the runtime directory checked before GrabFocus, focus writes kept in later refusals, held input recordable before any write, the release a delivery reported kept on its result, the first read after a notification press bounded by the command deadline), the consent-surface refusals and the RemoteDesktop owner check, Chromium view ids, the xfwm4 stacking fallback, the GTK 4 GrabFocus fallback through the preparation reducer, the mutter capture, check box, Qt window-xy and scaled snapshot bounds fixes, the PhysicalWorld trait replaced by pure decisions, the dead-code pass (+1/-775), and the final review fixes (+1/+345: the switch role, the portal request handle, the focus owner proof and the restore lift, the clipboard read-back by bytes and owner retirement, the sandbox runtime base and process-group checks, the held record read whole with its answered release reported, the read-only sweep deadline, a truthful refusal after a sent focus click).
-LINUX_RUNTIME_FILE_BUDGET = 399
-LINUX_RUNTIME_LINE_BUDGET = 64147
+# PR8 398/63802, +3/+1654 over PR7, a capability raise: the clipboard on the bounded runner (U20 -6/+18), one decide for every physical route with the WaylandSink trait, its Mutter RemoteDesktop implementation and the edge journal (U19 +1/+1135), the daemonizing clipboard server kept alive (+0/+3); the top fixes +8/+498 over 390/63304: the review fixes (the runtime directory checked before GrabFocus, focus writes kept in later refusals, held input recordable before any write, the release a delivery reported kept on its result, the first read after a notification press bounded by the command deadline), the consent-surface refusals and the RemoteDesktop owner check, Chromium view ids, the xfwm4 stacking fallback, the GTK 4 GrabFocus fallback through the preparation reducer, the mutter capture, check box, Qt window-xy and scaled snapshot bounds fixes, the PhysicalWorld trait replaced by pure decisions, and the dead-code pass (+1/-775).
+# PR6 445/61450, -55/+786 over PR5: focus, capture and overlay on SurfaceState (U14 +0/+480), the lifecycle services (U15 -27/+188), shell, tray and notifications (U16 -29/-93), the U15 and U16 fixes and the G3 notification disposition (+1/+246, of it +108 for the headed message list); the restack cut -0/-35.
+# PR7 395/62062, -50/+612 over PR6: the tree observation layer (U17 -32/-113), the actions layer judged by readback (U18 -21/+230), the set-focus gate, the five-state foreground report, the verbless check box and field focus by pointer, and the one-step headed combo select (+3/+518); the restack cut -0/-23.
+# PR8 390/63218, -5/+1156 over PR7, a capability raise: the clipboard on the bounded runner (U20 -6/+18), one decide for every physical route with the WaylandSink trait, its Mutter RemoteDesktop implementation and the edge journal (U19 +1/+1135), the daemonizing clipboard server kept alive (+0/+3).
+# PR9 399/65080, +9/+1862 over PR8, a capability raise: the Wayland registry and output layout behind one bounded connect (U21), keys and pointer through the virtual keyboard and virtual pointer as a second WaylandSink with the keyboard route, the active-window rule and the pointer pipeline (U22).
+# PR9 399/65084, +9/+1866 over PR8, a capability raise: the Wayland registry and output layout behind one bounded connect (U21), keys and pointer through the virtual keyboard and virtual pointer as a second WaylandSink with the keyboard route, the active-window rule and the pointer pipeline (U22).
+# PR9 399/65095, +9/+1877 over PR8, a capability raise: the Wayland registry and output layout behind one bounded connect (U21), keys and pointer through the virtual keyboard and virtual pointer as a second WaylandSink with the keyboard route, the active-window rule and the pointer pipeline (U22).
+# PR9 399/65123, +9/+1905 over PR8, a capability raise: the Wayland registry and output layout behind one bounded connect (U21), keys and pointer through the virtual keyboard and virtual pointer as a second WaylandSink with the keyboard route, the active-window rule and the pointer pipeline (U22).
+# PR9 399/65263, +9/+2045 over PR8, a capability raise: the Wayland registry and output layout behind one bounded connect (U21), keys and pointer through the virtual keyboard and virtual pointer as a second WaylandSink with the keyboard route, the active-window rule and the pointer pipeline (U22).
+# PR9 407/65777, +9/+1975 over PR8 (398/63802), the same capability raise rebuilt on the final PR8: the sweep, route and delivery APIs of the restack replace the ones the U22 hookup was written against.
+LINUX_RUNTIME_FILE_BUDGET = 408
+LINUX_RUNTIME_LINE_BUDGET = 66123
 TEST_FILE = re.compile(r"(^|/)tests/|_tests\.rs$|test_support")
 TEST_MODULE = re.compile(r"#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]\s*(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+\w+\s*\{")
 

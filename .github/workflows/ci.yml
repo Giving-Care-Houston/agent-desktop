@@ -377,6 +377,11 @@ jobs:
           fi
           echo "OK: core crate has no platform or async-bus dependencies on normal, build, or dev edges"
 
+      - name: Wayland backend feature gate
+        run: |
+          bash scripts/check-wayland-backend-features-selftest.sh
+          bash scripts/check-wayland-backend-features.sh
+
       - name: Clippy
         run: cargo clippy --locked -p agent-desktop-core -p agent-desktop-linux -p agent-desktop -p agent-desktop-ffi --all-targets -- -D warnings
 

@@ -109,6 +109,35 @@ fn remove_last(held: &mut Vec<u32>, code: u32) {
     }
 }
 
+/// Whether a dead process left a record on a Wayland input service, whichever
+/// compositor served it then. Asked before connecting.
+pub(crate) fn has_dead_wayland_record(dir: &std::path::Path) -> bool {
+    let Ok(listing) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    listing.flatten().any(|file| {
+        let path = file.path();
+        let pid = path
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .and_then(|stem| stem.parse::<u32>().ok());
+        let parsed: Option<serde_json::Value> = std::fs::read(&path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok());
+        let wayland = parsed
+            .as_ref()
+            .and_then(|value| crate::input::held_scope::HeldScope::from_json(&value["scope"]))
+            .is_some_and(|scope| scope.transport != "x11");
+        let instance = parsed
+            .as_ref()
+            .and_then(|value| value["instance"].as_str())
+            .unwrap_or_default();
+        wayland
+            && path.extension().and_then(|ext| ext.to_str()) == Some("json")
+            && pid.is_some_and(|pid| !process_is_alive(pid, instance))
+    })
+}
+
 impl HeldJournal {
     pub(crate) fn record_edges(&self, keysyms: &[u32], buttons: &[u32]) -> std::io::Result<()> {
         if keysyms.is_empty() && buttons.is_empty() {
@@ -197,3 +226,7 @@ fn release_entry(
     }
     Ok(posted)
 }
+
+#[cfg(test)]
+#[path = "held_edges_tests.rs"]
+mod tests;

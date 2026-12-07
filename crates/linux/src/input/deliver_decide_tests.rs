@@ -64,9 +64,13 @@ fn an_x11_session_decides_the_x11_route_for_every_gesture() {
 
 #[test]
 fn a_wayland_session_with_no_pointer_route_refuses_wayland_session_before_delivery() {
+    let no_virtual_pointer = Facts {
+        virtual_pointer: ServiceFact::Absent,
+        ..present()
+    };
     let error = refusal(decide(
         &wayland(),
-        &present(),
+        &no_virtual_pointer,
         &request(Gesture::Pointer("mouse_event"), Scope::Seat),
     ));
     assert_eq!(cause_of(&error), Some("wayland_session"));
@@ -176,6 +180,42 @@ fn key_down_is_refused_before_any_display_lookup_and_a_silent_display_costs_noth
     );
     assert!(matches!(
         decide(&caps, &Facts::UNREAD, &standalone),
+        Decision::Refused(_)
+    ));
+}
+
+#[test]
+fn a_wayland_keyboard_with_no_remote_desktop_takes_the_virtual_keyboard_when_it_is_advertised() {
+    let only_virtual = |fact| Facts {
+        remote_desktop: ServiceFact::Absent,
+        virtual_keyboard: fact,
+        ..Facts::UNREAD
+    };
+    let keys = request(Gesture::Keys, Scope::Seat);
+    assert!(matches!(
+        decide(&wayland(), &only_virtual(ServiceFact::Present), &keys),
+        Decision::VirtualDevices
+    ));
+    for fact in [ServiceFact::Absent, ServiceFact::Unread] {
+        assert!(matches!(
+            decide(&wayland(), &only_virtual(fact), &keys),
+            Decision::Refused(_)
+        ));
+    }
+    assert!(matches!(
+        decide(&wayland(), &present(), &keys),
+        Decision::MutterRemoteDesktop
+    ));
+    let scoped = request(Gesture::Keys, Scope::Window(window()));
+    let error = refusal(decide(
+        &wayland(),
+        &only_virtual(ServiceFact::Present),
+        &scoped,
+    ));
+    assert_eq!(cause_of(&error), Some("exact_window_focus_unconfirmed"));
+    let shell = request(Gesture::ShellClick, Scope::Seat);
+    assert!(matches!(
+        decide(&wayland(), &only_virtual(ServiceFact::Present), &shell),
         Decision::Refused(_)
     ));
 }

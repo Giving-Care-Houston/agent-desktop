@@ -66,6 +66,24 @@ pub(crate) fn display_mapping(reason: Uncalibrated) -> AdapterError {
     }))
 }
 
+/// The refusal for a pointer aimed through a ref at a native Wayland surface:
+/// its accessibility extents are surface-local unless the frame is mapped to a
+/// display window and calibrated, so no position on the layout can be proved
+/// for it. Nothing is sent.
+pub(crate) fn native_surface_refusal(placed: &Placement) -> Option<AdapterError> {
+    if placed.x11.is_some() {
+        return None;
+    }
+    let reason = match placed.transform {
+        Some(Transform::Calibrated(_)) => return None,
+        Some(Transform::Uncalibrated(reason)) => reason,
+        None => Uncalibrated::NoNativeEvidence,
+    };
+    Some(display_mapping(reason).with_suggestion(
+        "Use the semantic action on the element, click a screen point with 'mouse-click --xy', or run the app in a sandbox where the display mapping is measured",
+    ))
+}
+
 /// [`pointer_refusal_via`] on the bus. A read that fails proves nothing, so it
 /// answers no refusal and leaves the failure to the read that needs it.
 pub(crate) fn pointer_position_refusal(

@@ -146,12 +146,13 @@ fn focus_only_policy_denies_a_click() {
 }
 
 #[test]
-fn only_a_wayland_session_refuses_the_pointer() {
+fn only_a_wayland_session_takes_the_surface_refusal_for_the_pointer() {
     assert!(is_wayland_pointer(&Route::Unavailable(
         Refusal::WaylandSession
     )));
     assert!(!is_wayland_pointer(&Route::X11(":0".into())));
-    assert!(!is_wayland_pointer(&Route::MutterRemoteDesktop));
+    assert!(is_wayland_pointer(&Route::VirtualDevices));
+    assert!(is_wayland_pointer(&Route::MutterRemoteDesktop));
 }
 
 #[test]

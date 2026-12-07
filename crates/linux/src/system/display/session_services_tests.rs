@@ -26,7 +26,7 @@ fn an_unread_fact_is_asked_again_and_a_later_present_is_kept() {
     assert_eq!(kept.remote_desktop, ServiceFact::Present);
     assert_eq!(kept.portal_screenshot, ServiceFact::Absent);
     assert!(!again.take().contains(&Service::RemoteDesktop));
-    assert_eq!(asked.get(), 3);
+    assert_eq!(asked.get(), 5);
 }
 
 #[test]

@@ -19,7 +19,12 @@ use crate::system::display::session_route::{Intent, Refusal, Route, input_route}
 use crate::tree::{AtspiElement, atspi_element};
 
 fn is_wayland_pointer(route: &Route) -> bool {
-    matches!(route, Route::Unavailable(Refusal::WaylandSession))
+    matches!(
+        route,
+        Route::Unavailable(Refusal::WaylandSession)
+            | Route::VirtualDevices
+            | Route::MutterRemoteDesktop
+    )
 }
 
 pub(crate) struct ClickSpec {
@@ -60,7 +65,7 @@ pub(crate) fn click_steps(
     ensure_headed_click_policy(policy)?;
     ensure_budget(deadline)?;
     if is_wayland_pointer(&world.route(Intent::Pointer, deadline)?) {
-        return Err(crate::input::wayland::edge_send::pointer_refusal("click"));
+        return Err(world.surface_refusal(element, "click", deadline));
     }
     let _scope = crate::system::window::surface_share::SurfaceScope::open();
     let at = aim_point(world, element, spec.verified.as_ref(), deadline)?;
@@ -95,7 +100,7 @@ pub(crate) fn scroll_steps(
     ensure_headed_click_policy(policy)?;
     ensure_budget(deadline)?;
     if is_wayland_pointer(&world.route(Intent::Pointer, deadline)?) {
-        return Err(crate::input::wayland::edge_send::pointer_refusal("scroll"));
+        return Err(world.surface_refusal(element, "scroll", deadline));
     }
     let _scope = crate::system::window::surface_share::SurfaceScope::open();
     let at = aim_point(world, element, None, deadline)?;
@@ -238,7 +243,7 @@ pub(crate) fn click_shell(
                 deadline,
             )?;
         }
-        Decision::MutterRemoteDesktop => {
+        Decision::MutterRemoteDesktop | Decision::VirtualDevices => {
             world.validate_pointer(node, &point, deadline)?;
             let delivery = crate::input::wayland::pointer_send::send(
                 &MouseEvent {

@@ -9,9 +9,14 @@ use agent_desktop_core::{AdapterError, Deadline, DeliverySemantics};
 use serde_json::json;
 
 use super::desktop_error::semantic_action_refusal;
-use super::layout::refuse_unreachable;
+use super::edge_report::{
+    Progress, attempted, pointer_progress, shaped, with_fields, with_progress,
+};
+use super::layout::{refuse_unmapped, refuse_unreachable};
 use super::remote_desktop::RemoteDesktop;
-use super::sink::{Edge, Kept, SessionSlot, SinkNeed, WaylandSink};
+use super::sink::{Edge, Kept, SessionSlot, SinkKind, SinkNeed, WaylandSink};
+use super::virtual_devices::VirtualDevices;
+use super::virtual_keymap::modifier_of;
 use crate::input::deliver::{Delivery, Gate};
 use crate::input::held_journal::HeldJournal;
 use crate::input::held_journal::edges::EdgeLedger;
@@ -42,87 +47,6 @@ impl Batch {
 /// Ends the session an earlier delivery left open, before the process exits.
 pub fn end_input_session() {
     KEPT.end();
-}
-
-#[derive(Default)]
-struct Progress {
-    events: u32,
-    emitted: bool,
-    keyboard: bool,
-}
-
-fn with_fields(error: AdapterError, fields: serde_json::Value) -> AdapterError {
-    let mut details = error.details.clone().unwrap_or_else(|| json!({}));
-    if let (Some(map), Some(extra)) = (details.as_object_mut(), fields.as_object()) {
-        map.extend(
-            extra
-                .iter()
-                .map(|(key, value)| (key.clone(), value.clone())),
-        );
-    }
-    error.with_details(details)
-}
-
-pub(crate) fn with_progress(mut error: AdapterError, delivered_events: u32) -> AdapterError {
-    if delivered_events > 0 || error.disposition == DeliverySemantics::uncertain() {
-        error.message = if delivered_events == 0 {
-            "A keyboard event was attempted but its delivery could not be confirmed".to_owned()
-        } else {
-            format!(
-                "At least {delivered_events} keyboard events were confirmed before Wayland delivery stopped (including any bootstrap keys); further delivery is uncertain"
-            )
-        };
-        error.suggestion = Some(
-            "Read the target's state before retrying; keyboard input may already have been sent"
-                .to_owned(),
-        );
-        return with_fields(
-            error,
-            json!({
-                "physical_delivery_started": true,
-                "delivered_events": delivered_events,
-            }),
-        )
-        .with_disposition(DeliverySemantics::uncertain());
-    }
-    if error.disposition != DeliverySemantics::Unknown {
-        return error;
-    }
-    with_fields(error, json!({ "physical_delivery_started": false }))
-        .with_disposition(DeliverySemantics::not_delivered())
-}
-
-fn pointer_progress(error: AdapterError, disposition: DeliverySemantics) -> AdapterError {
-    with_fields(error, json!({ "physical_delivery_started": true }))
-        .with_disposition(disposition)
-        .with_suggestion("Inspect the target with 'snapshot' before retrying; some physical input may already have been delivered")
-}
-
-fn attempted(error: AdapterError, progress: &Progress) -> AdapterError {
-    if error.disposition != DeliverySemantics::Unknown {
-        return error;
-    }
-    if !progress.keyboard {
-        return pointer_progress(error, DeliverySemantics::uncertain());
-    }
-    with_fields(
-        error,
-        json!({
-            "physical_delivery_started": true,
-            "delivered_events": progress.events,
-        }),
-    )
-    .with_disposition(DeliverySemantics::uncertain())
-}
-
-fn shaped(error: AdapterError, progress: &Progress) -> AdapterError {
-    if progress.keyboard {
-        return with_progress(error, progress.events);
-    }
-    if progress.emitted && error.disposition != DeliverySemantics::uncertain() {
-        return pointer_progress(error, DeliverySemantics::delivered_unverified());
-    }
-    error
 }
 
 fn settle(duration: Duration, deadline: Deadline) {
@@ -184,10 +108,7 @@ pub(crate) fn drive(
     deadline: Deadline,
 ) -> Result<u32, AdapterError> {
     let mut progress = Progress {
-        keyboard: batches
-            .iter()
-            .flat_map(|batch| &batch.edges)
-            .any(|edge| matches!(edge, Edge::Key { .. })),
+        keyboard: types_keys(batches),
         ..Progress::default()
     };
     for batch in batches {
@@ -205,6 +126,15 @@ pub(crate) fn drive(
         settle(batch.settle, deadline);
     }
     Ok(progress.events)
+}
+
+/// Whether a plan presses a key that produces text or a command. A modifier
+/// edge is modifier state only and sends no key event.
+pub(crate) fn types_keys(batches: &[Batch]) -> bool {
+    batches
+        .iter()
+        .flat_map(|batch| &batch.edges)
+        .any(|edge| matches!(edge, Edge::Key { keysym, .. } if modifier_of(*keysym).is_none()))
 }
 
 fn lead_batches() -> Vec<Batch> {
@@ -251,8 +181,15 @@ struct Call<'a> {
     deadline: Deadline,
 }
 
-fn attempt(
-    kept: Option<Kept<RemoteDesktop>>,
+struct Route<S: WaylandSink + Send + 'static> {
+    connect: fn(Deadline) -> Result<S, AdapterError>,
+    slot: Option<&'static SessionSlot<S>>,
+    bootstrap: bool,
+}
+
+fn attempt<S: WaylandSink + Send + 'static>(
+    route: &Route<S>,
+    kept: Option<Kept<S>>,
     call: &Call<'_>,
     gate: Gate<'_>,
 ) -> Result<Delivery, AdapterError> {
@@ -265,8 +202,7 @@ fn attempt(
             if root.is_none() {
                 return Err(no_private_runtime());
             }
-            let mut sink =
-                RemoteDesktop::connect(deadline).map_err(|error| with_progress(error, 0))?;
+            let mut sink = (route.connect)(deadline).map_err(|error| with_progress(error, 0))?;
             let scope = sink
                 .open(call.need, deadline)
                 .map_err(|error| with_progress(error, 0))?;
@@ -288,14 +224,14 @@ fn attempt(
         }
     };
     let mut ledger = EdgeLedger::new(journal);
-    let lead = if resumed || !call.need.keyboard {
+    let lead = if resumed || !call.need.keyboard || !route.bootstrap || !types_keys(call.plan) {
         Vec::new()
     } else {
         lead_batches()
     };
     let plan: Vec<Batch> = lead.iter().chain(call.plan).cloned().collect();
     let outcome = drive(&mut sink, &plan, &mut ledger, gate, deadline);
-    let keep = outcome.is_ok() && call.retains;
+    let keep = outcome.is_ok() && call.retains && route.slot.is_some();
     let finished = Deadline::detached_after(RECOVERY_BUDGET_MS)
         .map_err(|error| with_progress(error, 0))
         .and_then(|recovery| sink.finish(keep, recovery));
@@ -305,8 +241,8 @@ fn attempt(
     ledger.close();
     let delivered = outcome?;
     finished.map_err(|error| pointer_progress(error, DeliverySemantics::delivered_unverified()))?;
-    if keep {
-        KEPT.keep(Kept { sink, scope });
+    if let (true, Some(slot)) = (keep, route.slot) {
+        slot.keep(Kept { sink, scope });
     }
     Ok(Delivery {
         delivered_events: delivered.saturating_sub(lead.len() as u32),
@@ -314,14 +250,44 @@ fn attempt(
     })
 }
 
-fn run(call: &Call<'_>, gate: Gate<'_>) -> Result<Delivery, AdapterError> {
-    let kept = if call.retains { KEPT.take() } else { None };
+fn run<S: WaylandSink + Send + 'static>(
+    route: &Route<S>,
+    call: &Call<'_>,
+    gate: Gate<'_>,
+) -> Result<Delivery, AdapterError> {
+    let kept = route
+        .slot
+        .filter(|_| call.retains)
+        .and_then(SessionSlot::take);
     let reused = kept.is_some();
-    let mut outcome = attempt(kept, call, &mut *gate);
+    let mut outcome = attempt(route, kept, call, &mut *gate);
     if reused && outcome.as_ref().is_err_and(sent_nothing) {
-        outcome = attempt(None, call, gate);
+        outcome = attempt(route, None, call, gate);
     }
     reported(outcome)
+}
+
+fn run_on(kind: SinkKind, call: &Call<'_>, gate: Gate<'_>) -> Result<Delivery, AdapterError> {
+    match kind {
+        SinkKind::RemoteDesktop => run(
+            &Route {
+                connect: RemoteDesktop::connect,
+                slot: Some(&KEPT),
+                bootstrap: true,
+            },
+            call,
+            gate,
+        ),
+        SinkKind::VirtualDevices => run(
+            &Route {
+                connect: |_| Ok(VirtualDevices::default()),
+                slot: None,
+                bootstrap: false,
+            },
+            call,
+            gate,
+        ),
+    }
 }
 
 pub(crate) fn send_chunks(
@@ -329,8 +295,20 @@ pub(crate) fn send_chunks(
     gate: Gate<'_>,
     deadline: Deadline,
 ) -> Result<Delivery, AdapterError> {
+    send_chunks_via(SinkKind::RemoteDesktop, chunks, gate, deadline)
+}
+
+pub(crate) fn send_chunks_via(
+    kind: SinkKind,
+    chunks: &[Vec<KeysymStep>],
+    gate: Gate<'_>,
+    deadline: Deadline,
+) -> Result<Delivery, AdapterError> {
     for chunk in chunks {
-        refuse_unreachable(chunk)?;
+        match kind {
+            SinkKind::RemoteDesktop => refuse_unreachable(chunk)?,
+            SinkKind::VirtualDevices => refuse_unmapped(chunk)?,
+        }
     }
     let plan = keysym_batches(chunks);
     if plan.is_empty() {
@@ -349,18 +327,22 @@ pub(crate) fn send_chunks(
         retains: true,
         deadline,
     };
-    run(&call, gate)
+    run_on(kind, &call, gate)
 }
 
 /// Sends pointer batches on a session of their own that ends with the call.
 pub(crate) fn send_pointer(
+    kind: SinkKind,
     output: String,
     plan: &[Batch],
     gate: Gate<'_>,
     deadline: Deadline,
 ) -> Result<Delivery, AdapterError> {
     let need = SinkNeed {
-        keyboard: false,
+        keyboard: plan
+            .iter()
+            .flat_map(|batch| &batch.edges)
+            .any(|edge| matches!(edge, Edge::Key { .. })),
         pointer_output: Some(output),
     };
     let call = Call {
@@ -369,7 +351,7 @@ pub(crate) fn send_pointer(
         retains: false,
         deadline,
     };
-    run(&call, gate)
+    run_on(kind, &call, gate)
 }
 
 pub(crate) fn pointer_refusal(what: &'static str) -> AdapterError {

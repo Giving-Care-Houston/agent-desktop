@@ -11,9 +11,9 @@ use crate::system::{SharedBus, bus::window_id, shell};
 
 use super::focus_cause::{Cause, lift_refusal, modal_refusal, refusal};
 use super::focus_plan::{
-    Poll, Wait, active_of, authorize, failed_wait, first_client, frame_reports_active, gate_of,
-    lift_cause, looked, may_be_active, process_verdict, send_failure, silent_dialog, stamped,
-    timeout_cause, view_of, wait_step, was_ignored,
+    Poll, Wait, active_of, already_active, authorize, failed_wait, first_client,
+    frame_reports_active, gate_of, lift_cause, looked, may_be_active, process_verdict,
+    send_failure, silent_dialog, stamped, timeout_cause, view_of, wait_step, was_ignored,
 };
 use super::focus_txn::FocusTxn;
 use super::key_dispatch;
@@ -203,6 +203,21 @@ pub(in crate::system) fn run(
     outcome.map_err(|error| stamped(error, prior_delivery))
 }
 
+/// The activation of a window on a Wayland session: nothing is sent, and a
+/// window that is already the active one is satisfied.
+fn keep_active(txn: &FocusTxn, win: &WindowInfo) -> Result<Activation, AdapterError> {
+    process_verdict(process_facts::lookup(win.pid.get()), win)?;
+    if proc_stat::is_stopped(win.pid.get()) {
+        return Err(AdapterError::app_unresponsive(&win.app));
+    }
+    already_active(
+        &txn.frame()?,
+        txn.active_frames().as_deref(),
+        txn.own_frame(),
+    )?;
+    Ok(Activation::Quiet)
+}
+
 fn view_of_txn(
     txn: &FocusTxn,
     client: u32,
@@ -230,6 +245,9 @@ pub(in crate::system) fn focus_window(
     key_dispatch::require_display(&caps, deadline)
         .map_err(|error| error.with_disposition(DeliverySemantics::not_delivered()))?;
     let txn = FocusTxn::new(bus, win, caps, deadline)?;
+    if txn.caps().wayland_desktop() {
+        return keep_active(&txn, win);
+    }
     run(&txn, win, deadline)
 }
 

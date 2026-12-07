@@ -233,6 +233,7 @@ fn press_in(request: Press<'_>) -> Result<ActionResult, AdapterError> {
     let route = match decision {
         Decision::X11 { display } => Route::X11(display),
         Decision::MutterRemoteDesktop => Route::MutterRemoteDesktop,
+        Decision::VirtualDevices => Route::VirtualDevices,
         Decision::Refused(error) => return Err(error),
     };
     physical.held_input_recordable(&route)?;

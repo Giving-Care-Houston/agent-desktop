@@ -249,3 +249,32 @@ pub(super) fn serve(address: &str, script: &Arc<Script>) -> Connection {
     }
     zbus::block_on(builder.build()).expect("the scripted compositor serves the bus")
 }
+
+use crate::tree::test_support::atspi_seam::{Scene, drive as seam_drive, in_child};
+
+pub(super) fn run(
+    test: &str,
+    configure: impl FnOnce(&Script),
+    check: impl FnOnce(&Scene),
+    judge: impl FnOnce(&Script),
+) {
+    let served: Arc<Mutex<Option<Arc<Script>>>> = Arc::default();
+    let slot = Arc::clone(&served);
+    seam_drive(
+        test,
+        &[],
+        move |seam| {
+            let script = Script::watching(seam.runtime_dir().join("agent-desktop-input"));
+            configure(&script);
+            let peer = serve(seam.session_address(), &script);
+            *slot.lock().expect("slot") = Some(script);
+            (peer, Vec::new())
+        },
+        check,
+    );
+    if in_child() {
+        return;
+    }
+    let script = served.lock().expect("slot").clone().expect("served");
+    judge(&script);
+}

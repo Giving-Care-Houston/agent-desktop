@@ -44,6 +44,23 @@ pub(super) fn gate_of(desktop: &DesktopTransport) -> Result<(), AdapterError> {
     }
 }
 
+/// A Wayland session cannot activate a window, so the only window that takes
+/// input is one that is already active: its frame reports ACTIVE and it is the
+/// one frame of the whole session that does. Anything else keeps the refusal.
+pub(super) fn already_active(
+    frame: &FrameView,
+    active_frames: Option<&[(String, String)]>,
+    own: (&str, &str),
+) -> Result<(), AdapterError> {
+    let unique = active_frames
+        .is_some_and(|frames| frames.len() == 1 && frames[0].0 == own.0 && frames[0].1 == own.1);
+    if frame.active == Some(true) && unique {
+        Ok(())
+    } else {
+        Err(refusal(Cause::WaylandSession))
+    }
+}
+
 pub(super) fn active_of(clients: X11Read<ClientList>) -> Result<Option<u32>, AdapterError> {
     match clients {
         X11Read::Ready(ClientList { active, .. }) => Ok(active),

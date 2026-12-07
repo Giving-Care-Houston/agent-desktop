@@ -304,8 +304,9 @@ impl SessionCapabilities {
 
     /// The facts of the wanted services only, each read once it is settled.
     pub(crate) fn facts_of(&self, wanted: &[Service], deadline: Deadline) -> Facts {
-        self.services
-            .read_of(wanted, &|service| read_live(service, deadline))
+        self.services.read_of(wanted, &|service| {
+            read_live(service, &self.desktop, deadline)
+        })
     }
 
     /// The service facts of this epoch, each read once it is settled.

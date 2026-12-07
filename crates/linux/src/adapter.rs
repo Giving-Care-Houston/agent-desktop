@@ -8,6 +8,8 @@ use crate::system::display::session_capabilities::SessionCapabilities;
 use crate::system::display::session_route::{Intent, Refusal, Route, route_for};
 use crate::system::display::session_services::Facts;
 
+const VIRTUAL_POINTER_PROBE_MS: u64 = 1_000;
+
 fn wayland_pointer_session() -> bool {
     matches!(
         route_for(
@@ -54,7 +56,15 @@ impl Default for LinuxAdapter {
 
 impl InputOps for LinuxAdapter {
     fn physical_pointer_refusal(&self) -> Option<AdapterError> {
-        wayland_pointer_session()
+        let virtual_pointer = || {
+            Deadline::detached_after(VIRTUAL_POINTER_PROBE_MS).is_ok_and(|probe| {
+                crate::input::wayland::pointer_virtual::selected(
+                    &SessionCapabilities::current(),
+                    probe,
+                )
+            })
+        };
+        (wayland_pointer_session() && !virtual_pointer())
             .then(|| crate::input::wayland::edge_send::pointer_refusal("physical pointer input"))
     }
 

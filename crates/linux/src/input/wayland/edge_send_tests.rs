@@ -1,5 +1,4 @@
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
 
 use agent_desktop_core::{
     AdapterError, Deadline, DeliverySemantics, ErrorCode, ProcessId, WindowInfo,
@@ -10,10 +9,10 @@ use super::*;
 use crate::input::deliver::{Decision, Gesture, Request, Scope, decided};
 use crate::input::held_journal::HeldJournal;
 use crate::input::held_scope::runtime_root;
-use crate::input::wayland::mutter_peer::{Answer, Script, serve};
+use crate::input::wayland::mutter_peer::{Answer, Script, run as scripted};
 use crate::input::wayland::sink::{SinkNeed, WaylandSink};
 use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
-use crate::tree::test_support::atspi_seam::{Scene, drive as seam_drive, in_child};
+use crate::tree::test_support::atspi_seam::Scene;
 
 pub(super) const KEY_A: u32 = 0x61;
 const KEY_B: u32 = 0x62;
@@ -47,25 +46,7 @@ pub(super) fn run_at(
     check: impl FnOnce(&Scene),
     judge: impl FnOnce(&Script),
 ) {
-    let served: Arc<Mutex<Option<Arc<Script>>>> = Arc::default();
-    let slot = Arc::clone(&served);
-    seam_drive(
-        &format!("{module}{name}"),
-        &[],
-        move |seam| {
-            let script = Script::watching(seam.runtime_dir().join("agent-desktop-input"));
-            configure(&script);
-            let peer = serve(seam.session_address(), &script);
-            *slot.lock().expect("slot") = Some(script);
-            (peer, Vec::new())
-        },
-        check,
-    );
-    if in_child() {
-        return;
-    }
-    let script = served.lock().expect("slot").clone().expect("served");
-    judge(&script);
+    scripted(&format!("{module}{name}"), configure, check, judge);
 }
 
 fn lead() -> Vec<String> {
@@ -188,7 +169,10 @@ fn a_lost_reply_is_uncertain_with_the_events_delivered_and_the_held_key_is_relea
         },
         |script| {
             let calls = script.calls();
-            let tail = &calls[calls.len() - 3..];
+            let tail: Vec<&str> = calls[calls.len() - 3..]
+                .iter()
+                .map(String::as_str)
+                .collect();
             assert_eq!(tail, ["key:61:down", "key:61:up", "Stop"]);
             assert_eq!(script.journal_when("Stop").as_deref(), Some(""));
         },

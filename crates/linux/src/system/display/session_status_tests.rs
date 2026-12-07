@@ -46,11 +46,17 @@ fn every_facts() -> Vec<Facts> {
     for remote_desktop in FACTS {
         for portal_screenshot in FACTS {
             for wl_clipboard_tools in FACTS {
-                all.push(Facts {
-                    remote_desktop,
-                    portal_screenshot,
-                    wl_clipboard_tools,
-                });
+                for virtual_keyboard in FACTS {
+                    for virtual_pointer in FACTS {
+                        all.push(Facts {
+                            remote_desktop,
+                            portal_screenshot,
+                            wl_clipboard_tools,
+                            virtual_keyboard,
+                            virtual_pointer,
+                        });
+                    }
+                }
             }
         }
     }
@@ -87,7 +93,7 @@ fn status_agrees_with_the_delivery_decision_for_every_record_and_fact() {
                 };
                 let delivered = matches!(
                     decide(&caps, &facts, &request),
-                    Decision::X11 { .. } | Decision::MutterRemoteDesktop
+                    Decision::X11 { .. } | Decision::MutterRemoteDesktop | Decision::VirtualDevices
                 );
                 assert_eq!(
                     value["routes"][route],
