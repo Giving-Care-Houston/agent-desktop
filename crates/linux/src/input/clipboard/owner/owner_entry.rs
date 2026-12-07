@@ -58,6 +58,9 @@ impl OwnerEnv {
 /// What the helper's `main` calls. An absent or foreign marker, or another
 /// build identity, is a usage error that never reaches the X server.
 pub fn run_from_env() -> i32 {
+    if std::env::var_os(crate::system::permissions::consent_helper::MARKER_ENV).is_some() {
+        return crate::system::permissions::consent_helper::run_from_env();
+    }
     let env = OwnerEnv::from_process();
     if env.is_for_this_build() {
         run_owner(env)

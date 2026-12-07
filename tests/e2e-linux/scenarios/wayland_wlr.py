@@ -7,6 +7,7 @@ from pathlib import Path
 from oracle import atspi_raw, clipboard as oracle_clipboard, wlroots
 from runner.helper import changed, command, managed, one, ref, remove, require, root
 from runner.legs import implementation
+from runner.report import LegSkipped
 from runner.verdict import LegContext
 
 EXTRA_ORIGIN = (-1920, 0)
@@ -52,6 +53,7 @@ def list_displays_match_outputs(ctx: LegContext) -> None:
 
 
 OWNER_NAME = "agent-desktop-linux-clipboard-owner"
+DATA_CONTROL = "ext_data_control_manager_v1"
 TEXT = "text/plain;charset=utf-8"
 
 
@@ -76,6 +78,11 @@ def owner_pids(ctx: LegContext) -> list[int]:
 
 @implementation("wayland_wlr.clipboard_owner_lifetime")
 def clipboard_owner_lifetime(ctx: LegContext) -> None:
+    if not wlroots.advertises(ctx.tier, DATA_CONTROL):
+        raise LegSkipped(
+            f"the compositor advertises no {DATA_CONTROL}, so the clipboard goes through wl-copy "
+            "and there is no detached owner to kill"
+        )
     read = lambda: oracle_clipboard.foreign_get(ctx.tier, TEXT)
     ctx.before("clipboard.selection", read())
     try:

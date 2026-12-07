@@ -134,7 +134,20 @@ class GateTests(unittest.TestCase):
         self.assertEqual({row.outcome for row in outcomes}, {report.TIER_UNAVAILABLE})
         self.assertTrue(all("sway" in row.detail for row in outcomes))
         self.assertEqual(report.count_failures(outcomes), len(outcomes))
-        self.assertEqual([leg.id for leg in wlr_legs], ["sandbox.wayland_isolated_type", "sandbox.wayland_nested_window", "wayland_wlr.list_displays_match_outputs", "wayland_wlr.clipboard_owner_lifetime"])
+        self.assertEqual(
+            sorted(leg.id for leg in wlr_legs),
+            sorted([
+                "sandbox.wayland_isolated_type",
+                "sandbox.wayland_nested_window",
+                "wayland_wlr.list_displays_match_outputs",
+                "wayland_wlr.clipboard_owner_lifetime",
+                "wayland_wlr.press_reaches_the_focused_window",
+                "wayland_wlr.press_into_an_unfocused_window_is_refused",
+                "wayland_wlr.mouse_click_xy_lands_once",
+                "wayland_wlr.ref_click_is_refused_for_a_native_surface",
+                "wayland_wlr.ref_drag_is_refused_for_a_native_surface",
+            ]),
+        )
 
     def test_all_tools_found_passes(self):
         with tempfile.TemporaryDirectory() as root:
@@ -225,6 +238,7 @@ class ReportTests(unittest.TestCase):
         accepted = [
             report.LegOutcome("a", "x11-openbox", "headless", report.PASS),
             report.LegOutcome("b", "x11-openbox", "headless", report.REFUSED),
+            report.LegOutcome("c", "wayland-wlr", "headed", report.SKIPPED, detail="no ext_data_control"),
         ]
         self.assertEqual(report.count_failures(accepted), 0)
         self.assertEqual(report.exit_code(report.count_failures(accepted), False), 0)
@@ -233,6 +247,15 @@ class ReportTests(unittest.TestCase):
                 report.LegOutcome("z", "x11-openbox", "headless", rejected)
             ]
             self.assertEqual(report.exit_code(report.count_failures(outcomes), False), 1)
+
+    def test_a_skipped_leg_is_named_with_its_reason_and_is_not_a_pass(self):
+        outcomes = [
+            report.LegOutcome("a", "wayland-wlr", "headed", report.PASS),
+            report.LegOutcome("b", "wayland-wlr", "headed", report.SKIPPED, detail="the compositor lacks the global"),
+        ]
+        text = report.render(outcomes)
+        self.assertIn("skipped          b  -- the compositor lacks the global", text)
+        self.assertIn("summary: pass 1, skipped 1", text)
 
     def test_render_groups_by_tier_and_mode(self):
         outcomes = [

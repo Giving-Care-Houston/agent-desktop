@@ -2,6 +2,7 @@
 //! journals every down edge, gates before every batch that presses or moves,
 //! pauses between batches, and releases what the call holds when a batch fails.
 
+use std::path::PathBuf;
 use std::thread::sleep;
 use std::time::Duration;
 
@@ -9,25 +10,23 @@ use agent_desktop_core::{AdapterError, Deadline, DeliverySemantics};
 use serde_json::json;
 
 use super::desktop_error::semantic_action_refusal;
+use super::edge_plan::{keysym_batches, lead_batches};
 use super::edge_report::{
-    Progress, attempted, pointer_progress, shaped, with_fields, with_progress,
+    Progress, attempted, pointer_progress, shaped, types_keys, with_fields, with_progress,
 };
+use super::eis_sink::EisSink;
 use super::layout::{refuse_unmapped, refuse_unreachable};
 use super::remote_desktop::RemoteDesktop;
-use super::sink::{Edge, Kept, SessionSlot, SinkKind, SinkNeed, WaylandSink};
+use super::sink::{Edge, Kept, PointerTarget, SessionSlot, SinkKind, SinkNeed, WaylandSink};
 use super::virtual_devices::VirtualDevices;
-use super::virtual_keymap::modifier_of;
 use crate::input::deliver::{Delivery, Gate};
 use crate::input::held_journal::HeldJournal;
 use crate::input::held_journal::edges::EdgeLedger;
 use crate::input::held_scope::{no_private_runtime, runtime_root};
 use crate::input::held_sweep::reported;
-use crate::input::keyboard::key_names::KEYSYM_SHIFT_L;
 use crate::input::keyboard::keysym_step::KeysymStep;
 
 const RECOVERY_BUDGET_MS: u64 = 1_000;
-const DRAIN: Duration = Duration::from_millis(150);
-const SHIFT_SETTLE: Duration = Duration::from_millis(100);
 
 static KEPT: SessionSlot<RemoteDesktop> = SessionSlot::new();
 
@@ -130,46 +129,6 @@ pub(crate) fn drive(
 
 /// Whether a plan presses a key that produces text or a command. A modifier
 /// edge is modifier state only and sends no key event.
-pub(crate) fn types_keys(batches: &[Batch]) -> bool {
-    batches
-        .iter()
-        .flat_map(|batch| &batch.edges)
-        .any(|edge| matches!(edge, Edge::Key { keysym, .. } if modifier_of(*keysym).is_none()))
-}
-
-fn lead_batches() -> Vec<Batch> {
-    let shift = |down| {
-        vec![Edge::Key {
-            keysym: KEYSYM_SHIFT_L,
-            down,
-        }]
-    };
-    vec![
-        Batch::of(shift(true), Duration::ZERO),
-        Batch::of(shift(false), SHIFT_SETTLE),
-    ]
-}
-
-fn keysym_batches(chunks: &[Vec<KeysymStep>]) -> Vec<Batch> {
-    let mut batches: Vec<Batch> = chunks
-        .iter()
-        .flatten()
-        .map(|step| {
-            Batch::of(
-                vec![Edge::Key {
-                    keysym: step.keysym,
-                    down: step.down,
-                }],
-                Duration::ZERO,
-            )
-        })
-        .collect();
-    if let Some(last) = batches.last_mut() {
-        last.settle = DRAIN;
-    }
-    batches
-}
-
 fn sent_nothing(error: &AdapterError) -> bool {
     error.disposition == DeliverySemantics::not_delivered()
 }
@@ -181,20 +140,26 @@ struct Call<'a> {
     deadline: Deadline,
 }
 
-struct Route<S: WaylandSink + Send + 'static> {
-    connect: fn(Deadline) -> Result<S, AdapterError>,
-    slot: Option<&'static SessionSlot<S>>,
-    bootstrap: bool,
+pub(crate) struct Keeper<S> {
+    take: fn() -> Option<Kept<S>>,
+    keep: fn(Kept<S>),
 }
 
-fn attempt<S: WaylandSink + Send + 'static>(
+pub(crate) struct Route<S> {
+    pub(crate) connect: fn(Deadline) -> Result<S, AdapterError>,
+    pub(crate) keeper: Option<Keeper<S>>,
+    pub(crate) bootstrap: bool,
+    pub(crate) root: fn() -> Option<PathBuf>,
+}
+
+fn attempt<S: WaylandSink>(
     route: &Route<S>,
     kept: Option<Kept<S>>,
     call: &Call<'_>,
     gate: Gate<'_>,
 ) -> Result<Delivery, AdapterError> {
     let deadline = call.deadline;
-    let root = runtime_root();
+    let root = (route.root)();
     let resumed = kept.is_some();
     let (mut sink, scope) = match kept {
         Some(kept) => (kept.sink, kept.scope),
@@ -203,8 +168,17 @@ fn attempt<S: WaylandSink + Send + 'static>(
                 return Err(no_private_runtime());
             }
             let mut sink = (route.connect)(deadline).map_err(|error| with_progress(error, 0))?;
+            let need = SinkNeed {
+                keysyms: call
+                    .plan
+                    .iter()
+                    .flat_map(|batch| &batch.edges)
+                    .filter_map(Edge::keysym)
+                    .collect(),
+                ..call.need.clone()
+            };
             let scope = sink
-                .open(call.need, deadline)
+                .open(&need, deadline)
                 .map_err(|error| with_progress(error, 0))?;
             (sink, scope)
         }
@@ -231,7 +205,7 @@ fn attempt<S: WaylandSink + Send + 'static>(
     };
     let plan: Vec<Batch> = lead.iter().chain(call.plan).cloned().collect();
     let outcome = drive(&mut sink, &plan, &mut ledger, gate, deadline);
-    let keep = outcome.is_ok() && call.retains && route.slot.is_some();
+    let keep = outcome.is_ok() && call.retains && route.keeper.is_some();
     let finished = Deadline::detached_after(RECOVERY_BUDGET_MS)
         .map_err(|error| with_progress(error, 0))
         .and_then(|recovery| sink.finish(keep, recovery));
@@ -241,8 +215,8 @@ fn attempt<S: WaylandSink + Send + 'static>(
     ledger.close();
     let delivered = outcome?;
     finished.map_err(|error| pointer_progress(error, DeliverySemantics::delivered_unverified()))?;
-    if let (true, Some(slot)) = (keep, route.slot) {
-        slot.keep(Kept { sink, scope });
+    if let (true, Some(keeper)) = (keep, &route.keeper) {
+        (keeper.keep)(Kept { sink, scope });
     }
     Ok(Delivery {
         delivered_events: delivered.saturating_sub(lead.len() as u32),
@@ -250,15 +224,16 @@ fn attempt<S: WaylandSink + Send + 'static>(
     })
 }
 
-fn run<S: WaylandSink + Send + 'static>(
+fn run<S: WaylandSink>(
     route: &Route<S>,
     call: &Call<'_>,
     gate: Gate<'_>,
 ) -> Result<Delivery, AdapterError> {
     let kept = route
-        .slot
+        .keeper
+        .as_ref()
         .filter(|_| call.retains)
-        .and_then(SessionSlot::take);
+        .and_then(|keeper| (keeper.take)());
     let reused = kept.is_some();
     let mut outcome = attempt(route, kept, call, &mut *gate);
     if reused && outcome.as_ref().is_err_and(sent_nothing) {
@@ -272,8 +247,12 @@ fn run_on(kind: SinkKind, call: &Call<'_>, gate: Gate<'_>) -> Result<Delivery, A
         SinkKind::RemoteDesktop => run(
             &Route {
                 connect: RemoteDesktop::connect,
-                slot: Some(&KEPT),
+                keeper: Some(Keeper {
+                    take: || KEPT.take(),
+                    keep: |kept| KEPT.keep(kept),
+                }),
                 bootstrap: true,
+                root: runtime_root,
             },
             call,
             gate,
@@ -281,8 +260,19 @@ fn run_on(kind: SinkKind, call: &Call<'_>, gate: Gate<'_>) -> Result<Delivery, A
         SinkKind::VirtualDevices => run(
             &Route {
                 connect: |_| Ok(VirtualDevices::default()),
-                slot: None,
+                keeper: None,
                 bootstrap: false,
+                root: runtime_root,
+            },
+            call,
+            gate,
+        ),
+        SinkKind::PortalEis => run(
+            &Route {
+                connect: EisSink::connect,
+                keeper: None,
+                bootstrap: false,
+                root: runtime_root,
             },
             call,
             gate,
@@ -308,6 +298,7 @@ pub(crate) fn send_chunks_via(
         match kind {
             SinkKind::RemoteDesktop => refuse_unreachable(chunk)?,
             SinkKind::VirtualDevices => refuse_unmapped(chunk)?,
+            SinkKind::PortalEis => {}
         }
     }
     let plan = keysym_batches(chunks);
@@ -320,6 +311,8 @@ pub(crate) fn send_chunks_via(
     let need = SinkNeed {
         keyboard: true,
         pointer_output: None,
+        sole_output_size: None,
+        keysyms: Vec::new(),
     };
     let call = Call {
         need: &need,
@@ -330,10 +323,27 @@ pub(crate) fn send_chunks_via(
     run_on(kind, &call, gate)
 }
 
+#[cfg(test)]
+pub(crate) fn send_batches_over<S: WaylandSink>(
+    route: &Route<S>,
+    need: &SinkNeed,
+    plan: &[Batch],
+    gate: Gate<'_>,
+    deadline: Deadline,
+) -> Result<Delivery, AdapterError> {
+    let call = Call {
+        need,
+        plan,
+        retains: false,
+        deadline,
+    };
+    run(route, &call, gate)
+}
+
 /// Sends pointer batches on a session of their own that ends with the call.
 pub(crate) fn send_pointer(
     kind: SinkKind,
-    output: String,
+    target: PointerTarget,
     plan: &[Batch],
     gate: Gate<'_>,
     deadline: Deadline,
@@ -343,7 +353,9 @@ pub(crate) fn send_pointer(
             .iter()
             .flat_map(|batch| &batch.edges)
             .any(|edge| matches!(edge, Edge::Key { .. })),
-        pointer_output: Some(output),
+        pointer_output: Some(target.output),
+        sole_output_size: target.sole_output_size,
+        keysyms: Vec::new(),
     };
     let call = Call {
         need: &need,

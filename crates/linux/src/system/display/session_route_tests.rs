@@ -40,12 +40,138 @@ fn a_wayland_route_follows_its_own_service_fact() {
         let route = |fact| route_for(&caps, &Facts::filled(fact), intent);
         assert_eq!(route(ServiceFact::Present), present, "{intent:?}");
         assert_eq!(route(ServiceFact::Unread), Route::Unknown, "{intent:?}");
+        let absent = if intent == Intent::Keyboard {
+            Refusal::NoGrant
+        } else {
+            Refusal::ServiceAbsent
+        };
         assert_eq!(
             route(ServiceFact::Absent),
-            Route::Unavailable(Refusal::ServiceAbsent),
+            Route::Unavailable(absent),
             "{intent:?}"
         );
     }
+}
+
+#[test]
+fn input_takes_the_portal_grant_only_when_no_compositor_service_carries_it() {
+    use ServiceFact::{Absent, Present, Unread};
+    let caps = wayland(None);
+    let route = |intent, remote_desktop, virtual_keyboard, portal_grant| {
+        let facts = Facts {
+            remote_desktop,
+            virtual_keyboard,
+            portal_grant,
+            ..Facts::UNREAD
+        };
+        route_for(&caps, &facts, intent)
+    };
+    for grant in [Present, Absent, Unread] {
+        assert_eq!(
+            route(Intent::Keyboard, Present, Absent, grant),
+            Route::MutterRemoteDesktop
+        );
+        assert_eq!(
+            route(Intent::Keyboard, Absent, Present, grant),
+            Route::VirtualDevices
+        );
+    }
+    assert_eq!(
+        route(Intent::Keyboard, Absent, Absent, Present),
+        Route::PortalEis
+    );
+    assert_eq!(
+        route(Intent::Keyboard, Absent, Absent, Absent),
+        Route::Unavailable(Refusal::NoGrant)
+    );
+    assert_eq!(
+        route(Intent::Keyboard, Absent, Absent, Unread),
+        Route::Unknown
+    );
+    assert_eq!(
+        route(Intent::Keyboard, Absent, Unread, Present),
+        Route::Unknown
+    );
+    for intent in [Intent::Pointer, Intent::ShellPointer] {
+        assert_eq!(
+            route(intent, Absent, Absent, Present),
+            Route::PortalEis,
+            "{intent:?}"
+        );
+    }
+    assert_eq!(
+        route(Intent::Pointer, Present, Absent, Present),
+        Route::Unavailable(Refusal::WaylandSession)
+    );
+    assert_eq!(
+        route(Intent::ShellPointer, Present, Absent, Present),
+        Route::MutterRemoteDesktop
+    );
+    assert_eq!(
+        route(Intent::Pointer, Absent, Absent, Absent),
+        Route::Unavailable(Refusal::NoGrant)
+    );
+    assert_eq!(
+        route(Intent::Pointer, Absent, Absent, Unread),
+        Route::Unknown
+    );
+}
+
+#[test]
+fn a_pointer_with_no_grant_is_denied_and_names_the_request() {
+    let caps = wayland(None);
+    let facts = Facts {
+        remote_desktop: ServiceFact::Absent,
+        virtual_pointer: ServiceFact::Absent,
+        portal_grant: ServiceFact::Absent,
+        ..Facts::UNREAD
+    };
+    let error = input_route_with(&caps, &facts, Intent::Pointer).expect_err("no grant");
+    assert_eq!(error.code, ErrorCode::PermDenied);
+    assert!(
+        error
+            .suggestion
+            .as_deref()
+            .is_some_and(|text| text.contains("permissions --request"))
+    );
+    assert_eq!(error.disposition, DeliverySemantics::not_delivered());
+}
+
+#[test]
+fn the_portal_grant_is_read_only_when_no_compositor_service_carries_the_input() {
+    use crate::system::display::session_services::Service;
+    let facts_of = |remote_desktop, virtual_keyboard| {
+        let mut asked: Vec<Vec<Service>> = Vec::new();
+        let facts = read_input_facts(Intent::Keyboard, &mut |wanted| {
+            asked.push(wanted.to_vec());
+            Facts {
+                remote_desktop,
+                virtual_keyboard,
+                portal_grant: if wanted == [Service::PortalGrant] {
+                    ServiceFact::Present
+                } else {
+                    ServiceFact::Unread
+                },
+                ..Facts::UNREAD
+            }
+        });
+        (
+            facts.portal_grant,
+            asked.iter().any(|w| w == &[Service::PortalGrant]),
+        )
+    };
+    assert_eq!(
+        facts_of(ServiceFact::Present, ServiceFact::Unread),
+        (ServiceFact::Unread, false)
+    );
+    assert_eq!(
+        facts_of(ServiceFact::Absent, ServiceFact::Present),
+        (ServiceFact::Unread, false)
+    );
+    assert_eq!(
+        facts_of(ServiceFact::Absent, ServiceFact::Absent),
+        (ServiceFact::Present, true)
+    );
 }
 
 #[test]
@@ -61,7 +187,7 @@ fn a_wayland_route_reads_only_the_fact_of_its_own_service() {
     );
     assert_eq!(
         route_for(&caps, &only_portal, Intent::Keyboard),
-        Route::Unavailable(Refusal::ServiceAbsent)
+        Route::Unavailable(Refusal::NoGrant)
     );
 }
 
@@ -180,7 +306,7 @@ fn a_keyboard_route_reads_the_remote_desktop_and_no_other_service() {
     );
     assert_eq!(
         services_read_for(Intent::Pointer),
-        &[Service::VirtualPointer]
+        &[Service::RemoteDesktop, Service::VirtualPointer]
     );
     for intent in [Intent::Capture, Intent::Clipboard] {
         assert!(services_read_for(intent).is_empty(), "{intent:?}");

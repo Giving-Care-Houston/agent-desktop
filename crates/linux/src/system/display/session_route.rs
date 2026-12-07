@@ -21,6 +21,7 @@ pub(crate) enum Refusal {
     NoDisplay(DisplayCause),
     WaylandSession,
     ServiceAbsent,
+    NoGrant,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -28,6 +29,7 @@ pub(crate) enum Route {
     X11(String),
     MutterRemoteDesktop,
     VirtualDevices,
+    PortalEis,
     PortalScreenshot,
     WlClipboardTool,
     Unknown,
@@ -54,19 +56,38 @@ fn through(fact: ServiceFact, route: Route) -> Route {
     }
 }
 
+fn portal(facts: &Facts) -> Route {
+    match facts.portal_grant {
+        ServiceFact::Present => Route::PortalEis,
+        ServiceFact::Unread => Route::Unknown,
+        ServiceFact::Absent => Route::Unavailable(Refusal::NoGrant),
+    }
+}
+
 fn on_wayland(facts: &Facts, intent: Intent) -> Route {
     match intent {
-        Intent::ShellPointer => through(facts.remote_desktop, Route::MutterRemoteDesktop),
-        Intent::Keyboard => match facts.remote_desktop {
-            ServiceFact::Absent => through(facts.virtual_keyboard, Route::VirtualDevices),
+        Intent::ShellPointer => match facts.remote_desktop {
+            ServiceFact::Absent => portal(facts),
             fact => through(fact, Route::MutterRemoteDesktop),
+        },
+        Intent::Keyboard => match (facts.remote_desktop, facts.virtual_keyboard) {
+            (ServiceFact::Absent, ServiceFact::Absent) => portal(facts),
+            (ServiceFact::Absent, fact) => through(fact, Route::VirtualDevices),
+            (fact, _) => through(fact, Route::MutterRemoteDesktop),
+        },
+        Intent::Pointer => match (
+            facts.virtual_pointer,
+            facts.remote_desktop,
+            facts.portal_grant,
+        ) {
+            (ServiceFact::Present, _, _) => Route::VirtualDevices,
+            (_, ServiceFact::Absent, ServiceFact::Present) => Route::PortalEis,
+            (_, ServiceFact::Absent, ServiceFact::Absent) => Route::Unavailable(Refusal::NoGrant),
+            (_, ServiceFact::Absent, ServiceFact::Unread) => Route::Unknown,
+            _ => Route::Unavailable(Refusal::WaylandSession),
         },
         Intent::Capture => through(facts.portal_screenshot, Route::PortalScreenshot),
         Intent::Clipboard => through(facts.wl_clipboard_tools, Route::WlClipboardTool),
-        Intent::Pointer => match facts.virtual_pointer {
-            ServiceFact::Present => Route::VirtualDevices,
-            _ => Route::Unavailable(Refusal::WaylandSession),
-        },
         Intent::CursorOverlay => Route::Unavailable(Refusal::WaylandSession),
     }
 }
@@ -91,6 +112,9 @@ fn refusal_error(refusal: Refusal) -> AdapterError {
         Refusal::WaylandSession => crate::system::focus::focus_cause::refusal(
             crate::system::focus::focus_cause::Cause::WaylandSession,
         ),
+        Refusal::NoGrant => {
+            crate::input::wayland::eis::no_grant("the session has no portal RemoteDesktop grant")
+        }
         Refusal::ServiceAbsent => crate::input::wayland::desktop_error::unsupported_backend(
             "org.gnome.Mutter.RemoteDesktop has no owner on the session bus",
         )
@@ -126,28 +150,34 @@ pub(crate) fn input_route_with(
 pub(super) fn services_read_for(intent: Intent) -> &'static [Service] {
     match intent {
         Intent::Keyboard | Intent::ShellPointer => &[Service::RemoteDesktop],
-        Intent::Pointer => &[Service::VirtualPointer],
+        Intent::Pointer => &[Service::RemoteDesktop, Service::VirtualPointer],
         Intent::Capture | Intent::Clipboard | Intent::CursorOverlay => &[],
     }
 }
 
-/// The service facts an input decision needs: only keyboard and shell pointer
-/// input on a Wayland session read them.
+pub(super) fn read_input_facts(intent: Intent, read: &mut dyn FnMut(&[Service]) -> Facts) -> Facts {
+    let mut facts = read(services_read_for(intent));
+    if intent == Intent::Keyboard && facts.remote_desktop == ServiceFact::Absent {
+        facts = read(&[Service::RemoteDesktop, Service::VirtualKeyboard]);
+    }
+    let compositor_carries = facts.remote_desktop == ServiceFact::Present
+        || (intent == Intent::Keyboard && facts.virtual_keyboard == ServiceFact::Present)
+        || (intent == Intent::Pointer && facts.virtual_pointer == ServiceFact::Present);
+    if !compositor_carries {
+        facts.portal_grant = read(&[Service::PortalGrant]).portal_grant;
+    }
+    facts
+}
+
+/// The service facts an input decision needs: only keyboard and pointer
+/// input on a Wayland session read them. The portal grant is read only when
+/// no compositor service carries the input.
 pub(crate) fn input_facts(caps: &SessionCapabilities, intent: Intent, deadline: Deadline) -> Facts {
     match (caps.desktop(), intent) {
         (
             DesktopTransport::Wayland(_),
             Intent::Keyboard | Intent::ShellPointer | Intent::Pointer,
-        ) => {
-            let facts = caps.facts_of(services_read_for(intent), deadline);
-            if intent == Intent::Keyboard && facts.remote_desktop == ServiceFact::Absent {
-                return caps.facts_of(
-                    &[Service::RemoteDesktop, Service::VirtualKeyboard],
-                    deadline,
-                );
-            }
-            facts
-        }
+        ) => read_input_facts(intent, &mut |wanted| caps.facts_of(wanted, deadline)),
         _ => Facts::UNREAD,
     }
 }

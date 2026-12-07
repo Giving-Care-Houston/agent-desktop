@@ -6,7 +6,7 @@ use crate::input::keyboard::key_plan::plan_keysyms;
 use crate::input::keyboard::text_plan::plan_text_keysyms;
 use crate::input::wayland::edge_send::{send_chunks_via, send_pointer};
 use crate::input::wayland::pointer_send::click_edges;
-use crate::input::wayland::sink::SinkKind;
+use crate::input::wayland::sink::{PointerTarget, SinkKind};
 
 fn live() -> Deadline {
     Deadline::after(10_000).expect("a deadline")
@@ -85,7 +85,7 @@ fn live_clicks_a_point_and_scrolls() {
     let batches = click_edges(&output, &Point { x: 100., y: 100. }, &MouseButton::Left);
     send_pointer(
         SinkKind::VirtualDevices,
-        output,
+        PointerTarget::named(output),
         &batches,
         &mut || Ok(()),
         live(),
@@ -101,6 +101,8 @@ fn live_holds_a_virtual_keyboard_open_for_the_seat() {
     let need = SinkNeed {
         keyboard: true,
         pointer_output: None,
+        sole_output_size: None,
+        keysyms: Vec::new(),
     };
     devices
         .open(&need, live())

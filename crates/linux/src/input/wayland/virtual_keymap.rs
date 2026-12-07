@@ -60,38 +60,54 @@ struct MapKey {
     symbols: Vec<String>,
 }
 
-fn keymap_keys() -> &'static [MapKey] {
-    static KEYS: OnceLock<Vec<MapKey>> = OnceLock::new();
-    KEYS.get_or_init(|| parse_keymap(KEYMAP_TEXT))
+/// The keys of one xkb keymap text: the evdev code of each key and the symbols
+/// of its first group by level. `single_group` is false when a key names more
+/// than one group, which a layout switch could change under a sent key.
+pub(crate) struct KeyTable {
+    keys: Vec<MapKey>,
+    single_group: bool,
 }
 
-fn parse_keymap(text: &str) -> Vec<MapKey> {
-    let mut codes: Vec<(&str, u32)> = Vec::new();
-    let mut keys = Vec::new();
-    for line in text.lines().map(str::trim) {
-        if let Some((name, rest)) = line.strip_prefix('<').and_then(|l| l.split_once('>')) {
-            let number = rest.trim().trim_start_matches('=').trim_end_matches(';');
-            if let Ok(code) = number.trim().parse::<u32>() {
-                codes.push((name, code));
-            }
-        } else if let Some(rest) = line.strip_prefix("key <") {
-            let Some((name, body)) = rest.split_once('>') else {
-                continue;
-            };
-            let Some((_, list)) = body.split_once('[') else {
-                continue;
-            };
-            let list = list.split(']').next().unwrap_or_default();
-            let symbols = list.split(',').map(|s| s.trim().to_owned()).collect();
-            if let Some((_, code)) = codes.iter().find(|(n, _)| *n == name.trim()) {
-                keys.push(MapKey {
-                    code: *code,
-                    symbols,
-                });
+pub(crate) fn embedded() -> &'static KeyTable {
+    static TABLE: OnceLock<KeyTable> = OnceLock::new();
+    TABLE.get_or_init(|| KeyTable::parse(KEYMAP_TEXT))
+}
+
+impl KeyTable {
+    pub(crate) fn parse(text: &str) -> Self {
+        let mut codes: Vec<(&str, u32)> = Vec::new();
+        let mut keys = Vec::new();
+        let mut single_group = true;
+        for line in text.lines().map(str::trim) {
+            if let Some((name, rest)) = line.strip_prefix('<').and_then(|l| l.split_once('>')) {
+                let number = rest.trim().trim_start_matches('=').trim_end_matches(';');
+                if let Ok(code) = number.trim().parse::<u32>() {
+                    codes.push((name, code));
+                }
+            } else if let Some(rest) = line.strip_prefix("key <") {
+                let Some((name, body)) = rest.split_once('>') else {
+                    continue;
+                };
+                single_group &= !body.contains("Group2");
+                let Some((_, list)) = body.rsplit_once('[') else {
+                    continue;
+                };
+                let list = list.split(']').next().unwrap_or_default();
+                let symbols = list.split(',').map(|s| s.trim().to_owned()).collect();
+                if let Some((_, code)) = codes.iter().find(|(n, _)| *n == name.trim()) {
+                    keys.push(MapKey {
+                        code: *code,
+                        symbols,
+                    });
+                }
             }
         }
+        Self { keys, single_group }
     }
-    keys
+
+    pub(crate) fn single_group(&self) -> bool {
+        self.single_group
+    }
 }
 
 fn symbol_name_of(ch: char) -> Option<String> {
@@ -106,22 +122,6 @@ fn symbol_name_of(ch: char) -> Option<String> {
 
 fn evdev_code(map_code: u32) -> u32 {
     map_code - KEYCODE_OFFSET
-}
-
-fn stroke_for_char(ch: char) -> Option<Stroke> {
-    let wanted = symbol_name_of(ch)?;
-    keymap_keys().iter().find_map(|key| {
-        let level = key.symbols.iter().position(|s| *s == wanted)?;
-        let modifiers = if level == 0 {
-            ModifierMask::NONE
-        } else {
-            ModifierMask::SHIFT
-        };
-        Some(Stroke {
-            code: evdev_code(key.code),
-            modifiers,
-        })
-    })
 }
 
 const NAMED_KEYS: [(u32, &str); 13] = [
@@ -150,13 +150,42 @@ const MODIFIER_KEYSYMS: [(u32, ModifierMask); 8] = [
     (0xffec, ModifierMask::SUPER),
 ];
 
-fn stroke_for_named(wanted: &str) -> Option<Stroke> {
-    keymap_keys().iter().find_map(|map_key| {
-        (map_key.symbols.first().map(String::as_str) == Some(wanted)).then_some(Stroke {
-            code: evdev_code(map_key.code),
-            modifiers: ModifierMask::NONE,
+impl KeyTable {
+    fn stroke_for_char(&self, ch: char) -> Option<Stroke> {
+        let wanted = symbol_name_of(ch)?;
+        self.keys.iter().find_map(|key| {
+            let level = key.symbols.iter().position(|s| *s == wanted)?;
+            let modifiers = match level {
+                0 => ModifierMask::NONE,
+                1 => ModifierMask::SHIFT,
+                _ => return None,
+            };
+            Some(Stroke {
+                code: evdev_code(key.code),
+                modifiers,
+            })
         })
-    })
+    }
+
+    /// The key whose unshifted symbol is `wanted`.
+    pub(crate) fn stroke_for_named(&self, wanted: &str) -> Option<Stroke> {
+        self.keys.iter().find_map(|map_key| {
+            (map_key.symbols.first().map(String::as_str) == Some(wanted)).then_some(Stroke {
+                code: evdev_code(map_key.code),
+                modifiers: ModifierMask::NONE,
+            })
+        })
+    }
+
+    /// The evdev key and shift level that produce `keysym` on this map.
+    pub(crate) fn stroke_for_keysym(&self, keysym: u32) -> Option<Stroke> {
+        if let Some((_, name)) = NAMED_KEYS.iter().find(|(known, _)| *known == keysym) {
+            return self.stroke_for_named(name);
+        }
+        char::from_u32(keysym)
+            .filter(|ch| ch.is_ascii() && !ch.is_ascii_control())
+            .and_then(|ch| self.stroke_for_char(ch))
+    }
 }
 
 /// The modifier a keysym stands for: it changes the modifier state and sends
@@ -169,12 +198,7 @@ pub(crate) fn modifier_of(keysym: u32) -> Option<ModifierMask> {
 
 /// The evdev key and shift level that produce `keysym` on the embedded map.
 pub(crate) fn stroke_for_keysym(keysym: u32) -> Option<Stroke> {
-    if let Some((_, name)) = NAMED_KEYS.iter().find(|(known, _)| *known == keysym) {
-        return stroke_for_named(name);
-    }
-    char::from_u32(keysym)
-        .filter(|ch| ch.is_ascii() && !ch.is_ascii_control())
-        .and_then(stroke_for_char)
+    embedded().stroke_for_keysym(keysym)
 }
 
 #[cfg(test)]

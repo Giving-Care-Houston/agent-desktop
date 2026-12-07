@@ -11,7 +11,7 @@ use agent_desktop_core::{
 use super::edge_send::send_pointer;
 use super::pointer_gesture::batches_of;
 use super::pointer_map::mapping_unavailable;
-use super::sink::SinkKind;
+use super::sink::{PointerTarget, SinkKind};
 use crate::input::keyboard::keymap::Keymap;
 use crate::input::mouse::drag_plan::plan_drag;
 use crate::input::mouse::pointer_plan::{plan_click, plan_move};
@@ -22,13 +22,16 @@ use crate::system::display::session_capabilities::{DesktopTransport, SessionCapa
 use crate::system::display::session_route::{Intent, Route, input_route};
 use crate::system::display::wayland_outputs::{OutputLayout, read_path};
 
-/// Whether a physical pointer on this session goes through a virtual pointer:
-/// the route decision found the manager among the compositor's globals.
-pub(crate) fn selected(caps: &SessionCapabilities, deadline: Deadline) -> bool {
-    matches!(
-        input_route(caps, Intent::Pointer, deadline),
-        Ok(Route::VirtualDevices)
-    )
+/// The sink a physical pointer on this session goes through, from the route
+/// decision: the virtual pointer where the compositor advertises it, else the
+/// portal input connection when a grant exists and no compositor service
+/// carries the input.
+pub(crate) fn selected(caps: &SessionCapabilities, deadline: Deadline) -> Option<SinkKind> {
+    match input_route(caps, Intent::Pointer, deadline) {
+        Ok(Route::VirtualDevices) => Some(SinkKind::VirtualDevices),
+        Ok(Route::PortalEis) => Some(SinkKind::PortalEis),
+        _ => None,
+    }
 }
 
 fn layout_of(caps: &SessionCapabilities, deadline: Deadline) -> Result<OutputLayout, AdapterError> {
@@ -40,6 +43,7 @@ fn layout_of(caps: &SessionCapabilities, deadline: Deadline) -> Result<OutputLay
 
 fn send(
     caps: &SessionCapabilities,
+    kind: SinkKind,
     plans: &[Plan],
     modifiers: &[Modifier],
     lease: &InteractionLease,
@@ -47,17 +51,22 @@ fn send(
     let deadline = lease.deadline();
     let layout = layout_of(caps, deadline)?;
     let (output, batches) = batches_of(&layout, plans, modifiers)?;
-    send_pointer(
-        SinkKind::VirtualDevices,
+    let sole_output_size = match layout.outputs.as_slice() {
+        [only] => u32::try_from(only.width)
+            .ok()
+            .zip(u32::try_from(only.height).ok()),
+        _ => None,
+    };
+    let target = PointerTarget {
         output,
-        &batches,
-        &mut || Ok(()),
-        deadline,
-    )
+        sole_output_size,
+    };
+    send_pointer(kind, target, &batches, &mut || Ok(()), deadline)
 }
 
 pub(crate) fn mouse_event(
     caps: &SessionCapabilities,
+    kind: SinkKind,
     event: &MouseEvent,
     lease: &InteractionLease,
 ) -> Result<OperationReport, AdapterError> {
@@ -78,7 +87,7 @@ pub(crate) fn mouse_event(
             return Err(AdapterError::not_supported("standalone_pointer_edge"));
         }
     };
-    let delivery = send(caps, &plans, &event.modifiers, lease)?;
+    let delivery = send(caps, kind, &plans, &event.modifiers, lease)?;
     Ok(with_event_count(
         OperationReport::pointer_dispatched(event, false),
         &delivery,
@@ -87,11 +96,12 @@ pub(crate) fn mouse_event(
 
 pub(crate) fn drag(
     caps: &SessionCapabilities,
+    kind: SinkKind,
     params: &DragParams,
     lease: &InteractionLease,
 ) -> Result<OperationReport, AdapterError> {
     let plan = plan_drag(params, lease.deadline())?;
-    let delivery = send(caps, &[plan], &[], lease)?;
+    let delivery = send(caps, kind, &[plan], &[], lease)?;
     Ok(with_event_count(
         OperationReport::drag_dispatched(params),
         &delivery,

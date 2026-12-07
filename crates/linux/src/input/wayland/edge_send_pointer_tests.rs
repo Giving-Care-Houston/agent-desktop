@@ -8,6 +8,7 @@ use agent_desktop_core::{
 use super::tests::{details, live, run_at};
 use crate::input::wayland::mutter_peer::Answer;
 use crate::input::wayland::pointer_send;
+use crate::input::wayland::sink::SinkKind;
 
 const TEST: &str = "input::wayland::edge_send::pointer_tests::";
 
@@ -45,6 +46,7 @@ fn shell_click_allowing(gates: usize) -> Result<(), AdapterError> {
     let (event, displays) = click();
     let mut seen = 0;
     pointer_send::send(
+        SinkKind::RemoteDesktop,
         &event,
         &displays,
         &mut || {
@@ -158,8 +160,14 @@ fn a_button_up_near_the_deadline_gets_its_own_budget_and_is_sent_once() {
         |_| {
             let (event, displays) = click();
             let deadline = Deadline::after(700).expect("a deadline");
-            pointer_send::send(&event, &displays, &mut || Ok(()), deadline)
-                .expect("the up is answered inside its own budget");
+            pointer_send::send(
+                SinkKind::RemoteDesktop,
+                &event,
+                &displays,
+                &mut || Ok(()),
+                deadline,
+            )
+            .expect("the up is answered inside its own budget");
         },
         |script| assert_eq!(ups(script), 1),
     );

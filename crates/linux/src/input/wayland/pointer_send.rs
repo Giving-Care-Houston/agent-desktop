@@ -6,7 +6,7 @@ use agent_desktop_core::{
 };
 
 use super::edge_send::{Batch, send_pointer};
-use super::sink::{Edge, SinkKind};
+use super::sink::{Edge, PointerTarget, SinkKind};
 use crate::input::deliver::{Delivery, Gate};
 use crate::input::physical::shell_aim::display_under;
 
@@ -59,6 +59,7 @@ pub(crate) fn click_edges(output: &str, local: &Point, button: &MouseButton) -> 
 }
 
 pub(crate) fn send(
+    kind: SinkKind,
     event: &MouseEvent,
     displays: &[DisplayInfo],
     gate: Gate<'_>,
@@ -71,9 +72,17 @@ pub(crate) fn send(
         )
         .with_disposition(DeliverySemantics::not_delivered())
     })?;
+    let sole_output_size = match displays {
+        [only] => Some((only.bounds.width as u32, only.bounds.height as u32)),
+        _ => None,
+    };
+    let target = PointerTarget {
+        output: connector.clone(),
+        sole_output_size,
+    };
     send_pointer(
-        SinkKind::RemoteDesktop,
-        connector.clone(),
+        kind,
+        target,
         &click_edges(&connector, &local, &event.button),
         gate,
         deadline,

@@ -139,6 +139,9 @@ def _run_leg(impl, leg, tier_obj, tier_name: str, mode: str, suite_dir: Path, ve
             detail = "; ".join(failures)
     except TierUnavailable:
         raise
+    except report.LegSkipped as error:
+        outcome = report.SKIPPED
+        detail = str(error)
     except NotImplementedError as error:
         outcome = report.BLOCKED
         detail = str(error)

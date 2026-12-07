@@ -11,6 +11,7 @@ use super::held_journal::HeldJournal;
 use super::held_journal::edges::has_dead_wayland_record;
 use super::held_scope::{HeldScope, runtime_root};
 use super::release_state::with_emergency_release;
+use super::wayland::eis_sink::EisSink;
 use super::wayland::remote_desktop::RemoteDesktop;
 use super::wayland::sink::{SinkNeed, WaylandSink};
 use super::wayland::virtual_devices::VirtualDevices;
@@ -139,6 +140,11 @@ fn sweep_wayland(caps: &SessionCapabilities, root: PathBuf, report: Deadline) {
         Ok(Route::VirtualDevices) => {
             sweep_sink(&mut VirtualDevices::default(), root, report, deadline);
         }
+        Ok(Route::PortalEis) => {
+            if let Ok(mut sink) = EisSink::connect(deadline) {
+                sweep_sink(&mut sink, root, report, deadline);
+            }
+        }
         _ => {}
     }
 }
@@ -164,6 +170,8 @@ fn sweep_sink(sink: &mut dyn WaylandSink, root: PathBuf, report: Deadline, deadl
     let need = SinkNeed {
         keyboard: true,
         pointer_output: None,
+        sole_output_size: None,
+        keysyms: Vec::new(),
     };
     if let Ok(scope) = sink.open(&need, deadline) {
         HeldJournal::at(root, scope, std::process::id()).release_readable_edges(sink, deadline);

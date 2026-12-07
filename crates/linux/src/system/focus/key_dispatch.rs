@@ -234,6 +234,7 @@ fn press_in(request: Press<'_>) -> Result<ActionResult, AdapterError> {
         Decision::X11 { display } => Route::X11(display),
         Decision::MutterRemoteDesktop => Route::MutterRemoteDesktop,
         Decision::VirtualDevices => Route::VirtualDevices,
+        Decision::PortalEis => Route::PortalEis,
         Decision::Refused(error) => return Err(error),
     };
     physical.held_input_recordable(&route)?;

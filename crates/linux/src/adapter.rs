@@ -62,6 +62,7 @@ impl InputOps for LinuxAdapter {
                     &SessionCapabilities::current(),
                     probe,
                 )
+                .is_some()
             })
         };
         (wayland_pointer_session() && !virtual_pointer())
