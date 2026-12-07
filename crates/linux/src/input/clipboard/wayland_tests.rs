@@ -3,21 +3,15 @@ use std::collections::VecDeque;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, Ordering};
 
 use super::*;
-
-static NEXT: AtomicU32 = AtomicU32::new(0);
 
 struct Tools(PathBuf);
 
 impl Tools {
     fn with(names: &[&str]) -> Self {
-        let dir = std::env::temp_dir().join(format!(
-            "ad-wl-tools-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::SeqCst)
-        ));
+        let dir =
+            crate::system::test_support::scratch_dir::ScratchDir::new("ad-wl-tools").into_path();
         fs::create_dir_all(&dir).expect("a tools directory");
         for name in names {
             let path = dir.join(name);

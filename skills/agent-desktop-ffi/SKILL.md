@@ -78,11 +78,6 @@ ABI. A bare `@eN` ref returns
   to 64 ASCII alphanumeric, `-`, or `_` characters. A null ID behaves like
   `ad_adapter_create()`. An invalid ID returns null (read `ad_last_error_*`).
 
-- **Signal handlers on Linux.** While a sandbox provider command runs, the library installs
-  SIGHUP, SIGINT and SIGTERM handlers that stop the command's process group, then chains to
-  the handlers your host had installed. It restores them when the last command ends. A signal
-  your host ignored stays ignored.
-
 - **Ref actions.** `ad_execute_by_ref` is the primary action entrypoint. It loads
   the RefStore, resolves the ref strictly (`STALE_REF` when the snapshot has no
   such ref or the element changed, `AMBIGUOUS_TARGET` on several candidates), runs

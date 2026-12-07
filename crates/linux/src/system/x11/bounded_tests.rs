@@ -234,6 +234,68 @@ fn blocked_resolvers_hold_capacity_after_timeout_and_recover_on_exit() {
     assert_eq!(POOL.start(|| 42).finish(deadline(2_000)), Some(42));
 }
 
+#[test]
+fn saturated_readers_wait_for_capacity_and_all_finish() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static POOL: super::ReaderPool = super::ReaderPool::new(2);
+    let running = Arc::new(AtomicUsize::new(0));
+    let peak = Arc::new(AtomicUsize::new(0));
+    let mut releases = Vec::new();
+    let mut first = Vec::new();
+    for index in 0..2usize {
+        let (release, blocked) = channel::<()>();
+        releases.push(release);
+        let running = running.clone();
+        let peak = peak.clone();
+        first.push(POOL.start(move || {
+            let now = running.fetch_add(1, Ordering::SeqCst) + 1;
+            peak.fetch_max(now, Ordering::SeqCst);
+            blocked.recv().expect("release the reader");
+            running.fetch_sub(1, Ordering::SeqCst);
+            index
+        }));
+    }
+    let mut later = Vec::new();
+    for index in 2..4usize {
+        let running = running.clone();
+        let peak = peak.clone();
+        later.push(POOL.start(move || {
+            let now = running.fetch_add(1, Ordering::SeqCst) + 1;
+            peak.fetch_max(now, Ordering::SeqCst);
+            running.fetch_sub(1, Ordering::SeqCst);
+            index
+        }));
+    }
+    assert!(
+        later.iter().all(|pending| pending.worker.is_none()),
+        "a saturated pool must queue the read instead of spawning it"
+    );
+    assert_eq!(*POOL.active.lock().unwrap(), 2);
+    let waiting: Vec<_> = later
+        .into_iter()
+        .map(|pending| std::thread::spawn(move || pending.finish(deadline(3_000))))
+        .collect();
+    for release in releases {
+        release.send(()).expect("release");
+    }
+    let mut answers: Vec<_> = first
+        .into_iter()
+        .map(|pending| pending.finish(deadline(3_000)))
+        .chain(
+            waiting
+                .into_iter()
+                .map(|handle| handle.join().expect("waiter")),
+        )
+        .map(|answer| answer.expect("every queued read finishes"))
+        .collect();
+    answers.sort_unstable();
+    assert_eq!(answers, [0, 1, 2, 3]);
+    assert_eq!(peak.load(Ordering::SeqCst), 2);
+    assert_eq!(*POOL.active.lock().unwrap(), 0);
+}
+
 fn reset() -> super::ConnectError {
     super::ConnectError::IoError(std::io::Error::from(std::io::ErrorKind::ConnectionReset))
 }

@@ -117,11 +117,8 @@ impl Rig {
             ));
         }
         let caps = Arc::new(seam.caps());
-        let places = std::env::temp_dir().join(format!(
-            "ad-op-places-{}-{}",
-            std::process::id(),
-            child.id()
-        ));
+        let places =
+            crate::system::test_support::scratch_dir::ScratchDir::new("ad-op-places").into_path();
         Self {
             seam,
             caps,

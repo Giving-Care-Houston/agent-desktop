@@ -1,7 +1,7 @@
 use super::WindowIds;
 
-fn store(name: &str) -> (WindowIds, std::path::PathBuf) {
-    let dir = std::env::temp_dir().join(format!("ad-ids-{name}-{}", std::process::id()));
+fn store(_name: &str) -> (WindowIds, std::path::PathBuf) {
+    let dir = crate::system::test_support::scratch_dir::ScratchDir::new("ad-ids").into_path();
     let _ = std::fs::remove_dir_all(&dir);
     (WindowIds::at(dir.clone()), dir)
 }

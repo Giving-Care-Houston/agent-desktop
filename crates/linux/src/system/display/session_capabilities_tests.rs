@@ -211,8 +211,8 @@ fn a_responsive_bus_with_no_display_variables_is_bus_only_and_refuses_every_inte
 
 #[test]
 fn a_socket_file_with_no_listener_is_a_refused_cause() {
-    let dir = std::env::temp_dir().join(format!("ad-caps-refused-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("scratch dir");
+    let dir =
+        crate::system::test_support::scratch_dir::ScratchDir::new("ad-caps-refused").into_path();
     let socket = dir.join("wayland-stale");
     drop(std::os::unix::net::UnixListener::bind(&socket).expect("bind"));
     let stale = scope(&[("WAYLAND_DISPLAY", socket.to_str().expect("utf8 path"))]);
@@ -358,8 +358,8 @@ fn xauthority_is_part_of_the_epoch() {
 
 #[test]
 fn a_socket_file_touched_in_place_is_a_new_epoch() {
-    let dir = std::env::temp_dir().join(format!("ad-caps-ctime-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("scratch dir");
+    let dir =
+        crate::system::test_support::scratch_dir::ScratchDir::new("ad-caps-ctime").into_path();
     let socket = dir.join("wayland-ctime");
     let _listener = std::os::unix::net::UnixListener::bind(&socket).expect("bind");
     let vars = [("WAYLAND_DISPLAY", socket.to_str().expect("utf8 path"))];
@@ -374,8 +374,8 @@ fn a_socket_file_touched_in_place_is_a_new_epoch() {
 
 #[test]
 fn a_plain_current_and_every_route_open_no_connection_to_a_live_endpoint() {
-    let dir = std::env::temp_dir().join(format!("ad-caps-quiet-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("scratch dir");
+    let dir =
+        crate::system::test_support::scratch_dir::ScratchDir::new("ad-caps-quiet").into_path();
     let socket = dir.join("wayland-quiet");
     let listener = std::os::unix::net::UnixListener::bind(&socket).expect("bind");
     listener.set_nonblocking(true).expect("nonblocking");

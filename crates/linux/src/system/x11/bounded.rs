@@ -3,7 +3,6 @@ use std::net::{Shutdown, SocketAddr, TcpStream, ToSocketAddrs};
 use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -16,6 +15,8 @@ use x11rb::reexports::x11rb_protocol::{
     xauth::get_auth,
 };
 use x11rb::rust_connection::{DefaultStream, RustConnection};
+
+use super::reader_pool::{Deferred, Permit, ReaderPool};
 
 type Sockets = Arc<Mutex<(bool, Vec<UnixStream>)>>;
 
@@ -273,51 +274,43 @@ pub(crate) struct PendingRead<T> {
     receiver: Option<Receiver<T>>,
     worker: Option<thread::JoinHandle<()>>,
     sockets: Sockets,
-}
-
-struct ReaderPool {
-    active: AtomicUsize,
-    limit: usize,
-}
-
-struct Permit(&'static ReaderPool);
-
-impl Drop for Permit {
-    fn drop(&mut self) {
-        self.0.active.fetch_sub(1, Ordering::Release);
-    }
+    deferred: Option<Deferred<T>>,
 }
 
 impl ReaderPool {
-    const fn new(limit: usize) -> Self {
-        Self {
-            active: AtomicUsize::new(0),
-            limit,
-        }
-    }
-
     fn start<T: Send + 'static>(
         &'static self,
         read: impl FnOnce() -> T + Send + 'static,
     ) -> PendingRead<T> {
-        let (sender, receiver) = channel();
-        let sockets = Arc::new(Mutex::new((false, Vec::new())));
         let mut pending = PendingRead {
             receiver: None,
             worker: None,
-            sockets,
+            sockets: Arc::new(Mutex::new((false, Vec::new()))),
+            deferred: None,
         };
-        if self
-            .active
-            .fetch_update(Ordering::Acquire, Ordering::Relaxed, |active| {
-                (active < self.limit).then_some(active + 1)
-            })
-            .is_err()
-        {
-            return pending;
+        match self.try_acquire() {
+            Some(permit) => pending.launch(permit, Box::new(read)),
+            None => pending.deferred = Some((self, Box::new(read))),
         }
-        let permit = Permit(self);
-        let registered = pending.sockets.clone();
+        pending
+    }
+}
+
+/// Limits even workers blocked in DNS/NSS before a cancellable socket exists.
+/// The worker owns its permit until exit, including after caller timeout.
+static READERS: ReaderPool = ReaderPool::new(16);
+
+/// Starts a bounded read; saturation or spawn failure returns an absent answer.
+pub(crate) fn start<T: Send + 'static>(
+    read: impl FnOnce() -> T + Send + 'static,
+) -> PendingRead<T> {
+    READERS.start(read)
+}
+
+impl<T: Send + 'static> PendingRead<T> {
+    fn launch(&mut self, permit: Permit, read: Box<dyn FnOnce() -> T + Send>) {
+        let (sender, receiver) = channel();
+        let registered = self.sockets.clone();
         let worker = thread::Builder::new()
             .name("x11-read".to_owned())
             .spawn(move || {
@@ -336,27 +329,23 @@ impl ReaderPool {
                 CURRENT.with_borrow_mut(|current| *current = None);
             })
             .ok();
-        pending.receiver = worker.as_ref().map(|_| receiver);
-        pending.worker = worker;
-        pending
+        if worker.is_some() {
+            self.receiver = Some(receiver);
+        }
+        self.worker = worker;
     }
-}
 
-/// Limits even workers blocked in DNS/NSS before a cancellable socket exists.
-/// The worker owns its permit until exit, including after caller timeout.
-static READERS: ReaderPool = ReaderPool::new(16);
-
-/// Starts a bounded read; saturation or spawn failure returns an absent answer.
-pub(crate) fn start<T: Send + 'static>(
-    read: impl FnOnce() -> T + Send + 'static,
-) -> PendingRead<T> {
-    READERS.start(read)
-}
-
-impl<T> PendingRead<T> {
     /// The answer, or `None` when the deadline passes first, the thread
-    /// panicked, or the thread was never spawned.
+    /// panicked, or the thread was never spawned. A read queued behind a full
+    /// pool waits for a permit until the deadline and then runs, so reads
+    /// beyond the limit are delayed instead of discarded.
     pub(crate) fn finish(mut self, deadline: Deadline) -> Option<T> {
+        if self.receiver.is_none()
+            && let Some((pool, read)) = self.deferred.take()
+            && let Some(permit) = pool.wait_for_permit(deadline)
+        {
+            self.launch(permit, read);
+        }
         let answer = self
             .receiver
             .take()

@@ -82,6 +82,34 @@ fn an_element_not_walked_from_its_frame_has_no_token() {
 }
 
 #[test]
+fn a_content_fingerprint_is_marked_and_an_older_token_is_not() {
+    let row = below(&frame(), ":1.7", "/org/a11y/atspi/accessible/11");
+    let plain = encode(GUID, &row, &button("Save"), None).expect("a token");
+    assert!(!plain.ends_with("|c"));
+    assert!(!decode(&plain).expect("decodes").content);
+
+    let marked = encode(GUID, &row, &button("Save"), Some("Item 001")).expect("a token");
+    assert!(marked.ends_with("|c"));
+    let decoded = decode(&marked).expect("decodes");
+    assert!(decoded.content);
+    assert_eq!(
+        decoded.paths,
+        decode(&plain).expect("decodes").paths,
+        "the mark does not change the chain"
+    );
+
+    let legacy = marked.trim_end_matches("|c");
+    assert!(!decode(legacy).expect("decodes").content);
+}
+
+#[test]
+fn a_blank_content_text_is_not_marked() {
+    let row = below(&frame(), ":1.7", "/org/a11y/atspi/accessible/11");
+    let token = encode(GUID, &row, &button("Save"), Some("   ")).expect("a token");
+    assert!(!token.ends_with("|c"));
+}
+
+#[test]
 fn other_retained_values_are_not_linux_tokens() {
     assert_eq!(decode("axtok1:00ff"), None);
     assert_eq!(decode("linux-menu:v1:a:0:3:abc:def"), None);
