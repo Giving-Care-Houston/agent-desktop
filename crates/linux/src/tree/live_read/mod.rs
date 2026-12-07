@@ -21,6 +21,8 @@ use super::resolve::resolve_errors::stopped_aware_timeout;
 use super::{AtspiElement, Extents, atspi_element};
 use crate::system::x11::{MonitorFault, PendingRead, X11Monitor};
 use crate::system::{SharedBus, within};
+use crate::tree::capabilities::inner_toggle::{INNER_TOGGLE_SCAN, is_container, is_inner_toggle};
+use crate::tree::list_children;
 
 pub(crate) struct BusReader<'a> {
     bus: &'a SharedBus,
@@ -158,12 +160,61 @@ pub(crate) fn element_via(
         reader.placement(element, deadline)
     };
     let mut live = live_element(&node.read, &node.evidence, &placed, global)?;
+    inherit_inner_click(reader, element, &node.read, &mut live, deadline);
     closed_menu::reach_closed_menu_item(reader, element, &node.read, &placed.toolkit, &mut live);
     if element.is_menu_target() {
         let context = super::menu::menu_context::for_element(reader.bus, element, deadline)?;
         live = retain_menu_object(live, element, context);
     }
     Ok(live)
+}
+
+/// Records the click a container button inherits from the toggle it wraps,
+/// so an action aimed at the container finds the action its click performs.
+fn inherit_inner_click(
+    reader: &mut BusReader<'_>,
+    element: &AtspiElement,
+    node: &crate::tree::ObservedRead,
+    live: &mut LiveElement,
+    deadline: Deadline,
+) {
+    let container = is_container(node.node.traits.role.present().copied(), &node.node.actions);
+    if !container || !advertises_click(reader, element, deadline) {
+        return;
+    }
+    let click = agent_desktop_core::actions::capability::CLICK;
+    if !live.available_actions.iter().any(|action| action == click) {
+        live.available_actions.push(click.to_owned());
+    }
+}
+
+/// Whether the application answers a container button's click through a child
+/// toggle. The children are listed once, inside the deadline, and the first
+/// answer decides.
+fn advertises_click(
+    reader: &mut BusReader<'_>,
+    element: &AtspiElement,
+    deadline: Deadline,
+) -> bool {
+    let Ok(children) = within(deadline, async {
+        list_children(reader.connection, element).await
+    }) else {
+        return false;
+    };
+    for (owner, path) in children.into_iter().take(INNER_TOGGLE_SCAN) {
+        let mut child = AtspiElement::new(owner, path, element.pid());
+        child.set_ancestry(crate::tree::element::ancestry::child(element, None));
+        let Ok(node) = reader.read(&child) else {
+            continue;
+        };
+        if is_inner_toggle(
+            node.read.node.traits.role.present().copied(),
+            &node.read.node.actions,
+        ) {
+            return true;
+        }
+    }
+    false
 }
 
 pub(crate) fn pointer_via(

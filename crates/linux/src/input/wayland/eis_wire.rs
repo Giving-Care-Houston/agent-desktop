@@ -25,6 +25,9 @@ const SESSION: &str = "org.freedesktop.portal.Session";
 const STORE_SERVICE: &str = "org.freedesktop.impl.portal.PermissionStore";
 const STORE_PATH: &str = "/org/freedesktop/impl/portal/PermissionStore";
 const STORE_TABLE: &str = "remote-desktop";
+#[path = "eis_store.rs"]
+mod store;
+
 const NOT_FOUND: &str = "org.freedesktop.portal.Error.NotFound";
 const PERSIST_UNTIL_REVOKED: u32 = 2;
 const CLOSE_GRACE_MS: u64 = 1_000;
@@ -343,18 +346,7 @@ impl BusPortal {
         token: &str,
         deadline: Deadline,
     ) -> Result<bool, AdapterError> {
-        within(deadline, async {
-            let proxy = Proxy::new(&self.connection, STORE_SERVICE, STORE_PATH, STORE_SERVICE)
-                .await
-                .map_err(|error| bus_error("permission store", &error))?;
-            match proxy.call_method("Lookup", &(STORE_TABLE, token)).await {
-                Ok(_) => Ok(true),
-                Err(zbus::Error::MethodError(name, _, _)) if name.as_str() == NOT_FOUND => {
-                    Ok(false)
-                }
-                Err(error) => Err(bus_error("permission store", &error)),
-            }
-        })
+        store::holds(&self.connection, token, deadline)
     }
 }
 

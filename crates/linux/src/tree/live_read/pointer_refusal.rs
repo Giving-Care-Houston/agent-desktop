@@ -22,7 +22,9 @@ use agent_desktop_core::Rect;
 /// nothing tells apart, or whose scale and place could not be proved, read
 /// from one node and the pointer placement. A node with a pointer rectangle
 /// proves nothing. A measured window whose X11 client could not be read has
-/// no origin to aim from.
+/// no origin to aim from. A native Wayland surface that reports no placement
+/// at all has no position to prove either, and says so before the caller
+/// spends its budget waiting for bounds that never arrive.
 pub(crate) fn refusal_of(node: &NodeEvidence, placed: &Placement) -> Option<AdapterError> {
     if pointer_rect(&node.read, placed).is_some() {
         return None;
@@ -35,7 +37,9 @@ pub(crate) fn refusal_of(node: &NodeEvidence, placed: &Placement) -> Option<Adap
         Some(Transform::Calibrated(_)) if placed.x11.is_none() && placed.popup_origin.is_none() => {
             Some(display_mapping(Uncalibrated::NoNativeEvidence))
         }
-        Some(Transform::Calibrated(_)) | None => None,
+        Some(Transform::Calibrated(_)) => None,
+        None if placed.wayland_unplaced => Some(display_mapping(Uncalibrated::NoNativeEvidence)),
+        None => None,
     }
 }
 
