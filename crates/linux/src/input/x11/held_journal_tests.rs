@@ -7,8 +7,8 @@ use crate::input::held_input::HeldInput;
 use crate::input::keyboard::keymap_edit::KeymapEdit;
 use crate::input::x11::fake_sink::{FakeSink, Recorded};
 
-fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("ad-journal-{name}-{}", std::process::id()));
+fn scratch(_name: &str) -> PathBuf {
+    let dir = crate::system::test_support::scratch_dir::ScratchDir::new("ad-journal").into_path();
     let _ = std::fs::remove_dir_all(&dir);
     dir
 }

@@ -264,9 +264,6 @@ impl SharedBus {
 pub(crate) mod tests;
 
 #[cfg(test)]
-mod recovery_fixture;
-
-#[cfg(test)]
 mod recovery_tests;
 
 #[cfg(test)]
@@ -360,3 +357,6 @@ pub(crate) mod bus_slice {
 }
 pub(super) mod bus_stage;
 pub(crate) mod session_bus;
+
+#[cfg(test)]
+mod recovery_fixture;

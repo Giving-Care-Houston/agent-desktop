@@ -123,12 +123,8 @@ struct Report {
 
 impl Report {
     fn of(launch: &LaunchOptions) -> Self {
-        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-        let directory = std::env::temp_dir().join(format!(
-            "launch-report-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
+        let directory =
+            crate::system::test_support::scratch_dir::ScratchDir::new("launch-report").into_path();
         std::fs::create_dir_all(&directory).expect("report directory");
         let directory_argument = directory.to_string_lossy().into_owned();
         let plan = plan_of(&["/bin/sh", "-c", REPORTER, "sh", &directory_argument]);

@@ -118,9 +118,10 @@ pub(super) struct Fixture {
 }
 
 impl Fixture {
-    pub(super) fn start(tag: &str) -> Self {
+    pub(super) fn start(_tag: &str) -> Self {
         let directory = Scratch(
-            std::env::temp_dir().join(format!("ad-bus-recovery-{tag}-{}", std::process::id())),
+            crate::system::test_support::scratch_dir::ScratchDir::new("ad-bus-recovery")
+                .into_path(),
         );
         std::fs::create_dir_all(directory.0.join("services")).expect("the services directory");
         let marker = directory.0.join("activation");
