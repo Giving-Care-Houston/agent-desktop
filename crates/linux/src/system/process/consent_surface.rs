@@ -155,12 +155,9 @@ fn frame_holds(client: &X11Client, point: &Point) -> bool {
     (left..right).contains(&point.x) && (top..bottom).contains(&point.y)
 }
 
-/// The topmost shown client whose frame holds `point`, top first in `stack`,
-/// or in the list's own order when no stacking was read.
+/// The topmost shown client whose frame holds `point`, top first in `stack`.
 fn topmost_at<'a>(list: &'a ClientList, stack: &[u32], point: &Point) -> Option<&'a X11Client> {
-    let listed: Vec<u32> = list.clients.iter().map(|client| client.id).collect();
-    let order = if stack.is_empty() { &listed } else { stack };
-    order
+    stack
         .iter()
         .rev()
         .filter_map(|id| list.clients.iter().find(|client| client.id == *id))
@@ -239,7 +236,18 @@ pub(crate) fn refuse_consent_surface_at(
     if !pointer_ungrabbed(caps, deadline) {
         return refuse_if_portal_active(deadline);
     }
-    let stack = read_client_stack(caps).unwrap_or_default();
+    let Some(stack) = read_client_stack(caps, deadline) else {
+        return refuse_if_portal_active(deadline);
+    };
+    deadline.ensure_remaining()?;
+    if stack.len() != list.clients.len()
+        || list
+            .clients
+            .iter()
+            .any(|client| !stack.contains(&client.id))
+    {
+        return refuse_if_portal_active(deadline);
+    }
     points
         .iter()
         .try_for_each(|point| match placement_at(&list, &stack, point) {
