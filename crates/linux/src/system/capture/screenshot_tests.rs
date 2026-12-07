@@ -39,6 +39,11 @@ fn a_window_on_a_wayland_session_is_unsupported_and_reads_no_display() {
     )
     .expect_err("unsupported");
     assert_eq!(error.code, ErrorCode::PlatformNotSupported);
+    assert!(
+        error
+            .message
+            .contains("no authoritative join between a toplevel")
+    );
     assert_eq!(error.disposition, DeliverySemantics::not_delivered());
     assert!(error.suggestion.is_some());
 }
@@ -114,4 +119,32 @@ fn the_wayland_route_waits_for_a_person_whatever_the_command_deadline_is() {
             "{command_ms} ms gave {waited:?}"
         );
     }
+}
+
+#[test]
+fn a_copy_that_made_no_image_and_a_stopped_output_fall_to_the_portal() {
+    let image = || ImageBuffer {
+        data: vec![],
+        format: agent_desktop_core::ImageFormat::Png,
+        width: 1,
+        height: 1,
+        scale_factor: 1.0,
+    };
+    assert!(prefer_copy(Ok(Some(Ok(image())))).unwrap().is_some());
+    assert!(prefer_copy(Ok(None)).unwrap().is_none());
+    for failure in [
+        CopyFailure::Unsupported("x".into()),
+        CopyFailure::failed("x"),
+        CopyFailure::Stopped("gone".into()),
+    ] {
+        assert!(prefer_copy(Ok(Some(Err(failure)))).unwrap().is_none());
+    }
+    assert!(prefer_copy(Err(AdapterError::new(ErrorCode::Timeout, "t"))).is_err());
+}
+
+#[test]
+fn a_copy_that_spent_the_deadline_ends_the_capture_instead_of_opening_the_portal() {
+    let timed_out = CopyFailure::Failed(AdapterError::new(ErrorCode::Timeout, "deadline"));
+    let ended = prefer_copy(Ok(Some(Err(timed_out)))).expect_err("timeout is terminal");
+    assert_eq!(ended.code, ErrorCode::Timeout);
 }

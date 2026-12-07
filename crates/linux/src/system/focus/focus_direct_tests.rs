@@ -104,5 +104,8 @@ fn a_wayland_desktop_refuses_activation_naming_the_session_before_any_write() {
     reap(child);
     assert_eq!(error.code, ErrorCode::ActionNotSupported);
     assert_eq!(cause_of(&error), Some("wayland_session"));
+    let details = error.details.as_ref().expect("details");
+    assert_eq!(details["correlation"], "none");
+    assert_eq!(details["reason"], "no_authoritative_join");
     assert_eq!(error.disposition, DeliverySemantics::not_delivered());
 }

@@ -30,6 +30,10 @@ fn a_native_wayland_window_has_no_client_and_is_refused_as_a_wayland_session_bef
     .expect_err("refused");
     assert_eq!(error.code, ErrorCode::ActionNotSupported);
     assert_eq!(cause(&error), "wayland_session");
+    assert_eq!(
+        error.details.as_ref().expect("details")["correlation"],
+        "none"
+    );
     assert_eq!(error.disposition, DeliverySemantics::not_delivered());
     assert!(rig.written().is_empty());
 }

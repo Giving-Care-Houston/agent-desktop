@@ -65,7 +65,6 @@ impl RegistryRecord {
         }
     }
 
-    #[allow(dead_code)]
     pub(crate) fn is_valid(&self) -> bool {
         !self.invalid
     }
@@ -74,7 +73,6 @@ impl RegistryRecord {
         self.invalid = true;
     }
 
-    #[allow(dead_code)]
     pub(crate) fn version_of(&self, interface: &str) -> Option<u32> {
         self.advertised(interface)
             .first()
@@ -230,6 +228,77 @@ impl<S: HoldsRegistry> Link<S> {
         }
     }
 
+    /// Dispatches until `done` holds. `Ok(false)` is a deadline that ran out
+    /// first; a broken stream is an error.
+    pub(crate) fn wait(
+        &mut self,
+        state: &mut S,
+        deadline: Deadline,
+        done: impl Fn(&S) -> bool,
+    ) -> Result<bool, AdapterError> {
+        let broken = |error: &dyn std::fmt::Display| {
+            AdapterError::internal(format!("The Wayland stream failed: {error}"))
+        };
+        loop {
+            self.queue.dispatch_pending(state).map_err(|e| broken(&e))?;
+            if done(state) {
+                return Ok(true);
+            }
+            if deadline.is_expired() {
+                return Ok(false);
+            }
+            self.flush()?;
+            let Some(guard) = self.queue.prepare_read() else {
+                continue;
+            };
+            let left = deadline.remaining();
+            let timeout = Timespec {
+                tv_sec: i64::try_from(left.as_secs()).unwrap_or(i64::MAX),
+                tv_nsec: i64::from(left.subsec_nanos()),
+            };
+            let polled = poll(
+                &mut [PollFd::new(&guard.connection_fd(), PollFlags::IN)],
+                Some(&timeout),
+            );
+            if matches!(polled, Ok(ready) if ready > 0) {
+                if let Err(error) = guard.read() {
+                    if !would_block(&error) {
+                        return Err(broken(&error));
+                    }
+                }
+            }
+        }
+    }
+
+    pub(crate) fn flush(&self) -> Result<(), AdapterError> {
+        match self.connection.flush() {
+            Err(error) if !would_block(&error) => Err(AdapterError::internal(format!(
+                "The Wayland stream failed: {error}"
+            ))),
+            _ => Ok(()),
+        }
+    }
+
+    /// Flushes, then waits for the stream to become readable until `deadline` and takes in what
+    /// arrived. `Ok(true)` is a live connection, also when the deadline ran out with nothing to read.
+    pub(crate) fn pump(&mut self, state: &mut S, deadline: Deadline) -> Result<bool, AdapterError> {
+        if self.queue.dispatch_pending(state).is_err() || self.flush().is_err() {
+            return Ok(false);
+        }
+        let Some(guard) = self.queue.prepare_read() else {
+            return Ok(self.queue.dispatch_pending(state).is_ok());
+        };
+        match wait_for(guard.connection_fd(), PollFlags::IN, deadline) {
+            Ok(true) => {}
+            Ok(false) => return Ok(false),
+            Err(_) => return Ok(true),
+        }
+        if guard.read().is_err_and(|error| !would_block(&error)) {
+            return Ok(false);
+        }
+        Ok(self.queue.dispatch_pending(state).is_ok())
+    }
+
     /// Takes in the events already waiting on the stream without blocking.
     /// `false` is a connection that broke.
     pub(crate) fn drain(&mut self, state: &mut S) -> bool {
@@ -289,13 +358,11 @@ struct Filled {
 
 /// The globals of one compositor connection, read on first use and watched
 /// from then on. A removed global or a broken stream makes `is_valid` false.
-#[allow(dead_code)]
 pub(crate) struct SessionGlobals {
     path: PathBuf,
     filled: Option<Filled>,
 }
 
-#[allow(dead_code)]
 impl SessionGlobals {
     pub(crate) fn new(path: PathBuf) -> Self {
         Self { path, filled: None }

@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 
 use super::native_correlation::NativeCorrelation;
 use super::surface_state::{Owner, Placement, SurfaceState};
+use super::toplevel_hint::HintMatch;
 use super::window_op_hold::Shadow;
 use crate::system::display::session_capabilities::SessionCapabilities;
 
@@ -229,6 +230,14 @@ pub(in crate::system) fn unsupported_session<T>(read: &X11Read<T>) -> AdapterErr
     }
 }
 
+pub(in crate::system) fn native_wayland(correlation: HintMatch) -> AdapterError {
+    let mut error = unsupported_session(&X11Read::<()>::NotX11);
+    if let Some(serde_json::Value::Object(details)) = error.details.as_mut() {
+        details.extend(correlation.refusal_details());
+    }
+    error
+}
+
 pub(in crate::system) fn no_client(cause: Cause) -> AdapterError {
     match cause {
         Cause::AmbiguousWindow => AdapterError::ambiguous_target(
@@ -315,16 +324,14 @@ pub(in crate::system) fn stale_owner() -> AdapterError {
 pub(in crate::system) fn locate(
     state: &SurfaceState,
     caps: &SessionCapabilities,
+    hint: impl FnOnce() -> HintMatch,
 ) -> Result<(u32, Shadow), AdapterError> {
     if !matches!(state.owner, Owner::Same(_)) {
         return Err(stale_owner());
     }
     let correlation = match &state.correlation {
         X11Read::Ready(correlation) => correlation,
-        other if caps.wayland_desktop() => {
-            let _ = other;
-            return Err(unsupported_session(&X11Read::<()>::NotX11));
-        }
+        _ if caps.wayland_desktop() => return Err(native_wayland(hint())),
         other => return Err(unsupported_session(other)),
     };
     match correlation {
@@ -336,9 +343,7 @@ pub(in crate::system) fn locate(
             Ok((*id, shadow))
         }
         NativeCorrelation::Ambiguous(_) => Err(no_client(Cause::AmbiguousWindow)),
-        NativeCorrelation::Incomplete if caps.wayland_desktop() => {
-            Err(unsupported_session(&X11Read::<()>::NotX11))
-        }
+        NativeCorrelation::Incomplete if caps.wayland_desktop() => Err(native_wayland(hint())),
         NativeCorrelation::Incomplete => Err(no_client(Cause::WindowNotMapped)),
     }
 }

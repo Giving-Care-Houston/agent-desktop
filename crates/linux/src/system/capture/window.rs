@@ -30,6 +30,10 @@ pub(crate) struct Capturer<'a> {
 }
 
 impl<'a> Capturer<'a> {
+    pub(crate) fn caps(&self) -> &SessionCapabilities {
+        self.caps
+    }
+
     pub(crate) fn new(caps: &'a Arc<SessionCapabilities>, bus: &'a SharedBus) -> Self {
         Self {
             grabber: DisplayGrabber::new(caps),

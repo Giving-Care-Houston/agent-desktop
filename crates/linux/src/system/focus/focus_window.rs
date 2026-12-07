@@ -9,7 +9,7 @@ use crate::system::window::window_op::window_op_verdict::POLL;
 use crate::system::x11::control::activate::ACTIVATION_GRACE;
 use crate::system::{SharedBus, bus::window_id, shell};
 
-use super::focus_cause::{Cause, lift_refusal, modal_refusal, refusal};
+use super::focus_cause::{Cause, lift_refusal, modal_refusal, refusal, wayland_refusal};
 use super::focus_plan::{
     Poll, Wait, active_of, already_active, authorize, failed_wait, first_client,
     frame_reports_active, gate_of, lift_cause, looked, may_be_active, process_verdict,
@@ -18,6 +18,9 @@ use super::focus_plan::{
 use super::focus_txn::FocusTxn;
 use super::key_dispatch;
 use super::restore_minimized::Lifted;
+use crate::system::display::session_capabilities::DesktopTransport;
+use crate::system::window::wayland_toplevels::activated_toplevel_agrees;
+use crate::system::window::wayland_toplevels::hint_for;
 use crate::system::x11::X11Read;
 
 const FIRST_LOOK: Duration = Duration::from_millis(100);
@@ -137,6 +140,9 @@ pub(in crate::system) fn run(
     if proc_stat::is_stopped(win.pid.get()) {
         return Err(AdapterError::app_unresponsive(&win.app));
     }
+    if matches!(txn.caps().desktop(), DesktopTransport::Wayland(_)) {
+        return Err(wayland_refusal(hint_for(txn.caps(), win, deadline)));
+    }
     gate_of(txn.caps().desktop())?;
     let frame = txn.frame()?;
     let active = active_of(txn.clients())?;
@@ -215,6 +221,9 @@ fn keep_active(txn: &FocusTxn, win: &WindowInfo) -> Result<Activation, AdapterEr
         txn.active_frames().as_deref(),
         txn.own_frame(),
     )?;
+    if !activated_toplevel_agrees(txn.caps(), win, txn.deadline()) {
+        return Err(refusal(Cause::WaylandSession));
+    }
     Ok(Activation::Quiet)
 }
 

@@ -12,7 +12,7 @@ use super::owner_entry::{
     BUILD_IDENTITY_ENV, DISPLAY_ENV, MARKER_ENV, NONCE_ENV, PAYLOAD_FD_ENV, build_identity,
 };
 use crate::input::clipboard::payload::GENERATION;
-use crate::system::display::session_capabilities::DISPLAY_VARIABLE;
+use crate::system::display::session_capabilities::{DISPLAY_VARIABLE, WAYLAND_VARIABLE};
 
 const INHERITED_FROM_PARENT: [&str; 4] = [
     "XAUTHORITY",
@@ -41,8 +41,13 @@ pub(crate) fn build_command(
     parent_env: &dyn Fn(&str) -> Option<String>,
 ) -> Command {
     let mut command = child_command(helper, &INHERITED_FROM_PARENT, parent_env);
+    let transport = if display.starts_with('/') {
+        (WAYLAND_VARIABLE, display.to_owned())
+    } else {
+        (DISPLAY_VARIABLE, display.to_owned())
+    };
     let own = [
-        (DISPLAY_VARIABLE, display.to_owned()),
+        transport,
         (DISPLAY_ENV, display.to_owned()),
         (MARKER_ENV, GENERATION.to_string()),
         (BUILD_IDENTITY_ENV, build_identity()),

@@ -143,8 +143,6 @@ SINGLE_IMPL_TRAIT_ALLOWLIST = {
     "crates/linux/src/actions/select/select_popup.rs::ItemReader",
     "crates/linux/src/input/clipboard/owner/owner_serve.rs::Wire",
     "crates/linux/src/input/clipboard/owner/owner_spawn.rs::HandshakeProbe",
-    "crates/linux/src/input/clipboard/x11_read.rs::Requestor",
-    "crates/linux/src/input/clipboard/x11_requestor.rs::SelectionServer",
     "crates/linux/src/system/menu/menu_surface.rs::PopupReader",
     "crates/linux/src/system/menu/menu_wait.rs::MenuWorld",
     "crates/linux/src/system/process/process_state.rs::Observer",
@@ -203,8 +201,10 @@ HOST_MARKER_ALLOWLIST = {"crates/macos/src/system/process/legacy_host.rs"}
 # PR9 399/65123, +9/+1905 over PR8, a capability raise: the Wayland registry and output layout behind one bounded connect (U21), keys and pointer through the virtual keyboard and virtual pointer as a second WaylandSink with the keyboard route, the active-window rule and the pointer pipeline (U22).
 # PR9 399/65263, +9/+2045 over PR8, a capability raise: the Wayland registry and output layout behind one bounded connect (U21), keys and pointer through the virtual keyboard and virtual pointer as a second WaylandSink with the keyboard route, the active-window rule and the pointer pipeline (U22).
 # PR9 407/65777, +9/+1975 over PR8 (398/63802), the same capability raise rebuilt on the final PR8: the sweep, route and delivery APIs of the restack replace the ones the U22 hookup was written against.
-LINUX_RUNTIME_FILE_BUDGET = 408
-LINUX_RUNTIME_LINE_BUDGET = 66123
+# PR10 407/67279, +8/+2016 over PR9, a capability raise: the compositor's toplevel list and the activated-toplevel check (U23), Wayland output capture over the screen-copy protocols (U24), the native data-control clipboard owner (U25).
+# PR10 415/67795, +8/+2018 over PR9 (407/65777), the same capability raise rebuilt on the final PR8: the capture route reads the restacked placeholders, the data-control owner uses the shared child command.
+LINUX_RUNTIME_FILE_BUDGET = 416
+LINUX_RUNTIME_LINE_BUDGET = 68141
 TEST_FILE = re.compile(r"(^|/)tests/|_tests\.rs$|test_support")
 TEST_MODULE = re.compile(r"#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]\s*(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+\w+\s*\{")
 

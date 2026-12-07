@@ -16,9 +16,10 @@ use super::session_services::{Facts, Service, ServiceMemo, read_live};
 use crate::system::x11::MonitorFault;
 
 pub(crate) const DISPLAY_VARIABLE: &str = "DISPLAY";
+pub(crate) const WAYLAND_VARIABLE: &str = "WAYLAND_DISPLAY";
 pub(crate) const SESSION_ENDPOINT_VARIABLES: [&str; 5] = [
     DISPLAY_VARIABLE,
-    "WAYLAND_DISPLAY",
+    WAYLAND_VARIABLE,
     "DBUS_SESSION_BUS_ADDRESS",
     "AT_SPI_BUS_ADDRESS",
     "XDG_RUNTIME_DIR",

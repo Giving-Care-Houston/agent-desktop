@@ -132,3 +132,16 @@ fn a_read_that_never_answers_is_unverified_with_a_null_observation() {
     assert_eq!(details["observed"], Value::Null);
     assert_eq!(details["cause"], "readback_unavailable");
 }
+
+#[test]
+fn a_native_wayland_refusal_names_the_correlation_and_that_no_join_is_authoritative() {
+    for correlation in [HintMatch::None, HintMatch::Hint, HintMatch::Ambiguous] {
+        let error = native_wayland(correlation);
+        let details = error.details.as_ref().expect("details");
+        assert_eq!(error.code, ErrorCode::ActionNotSupported);
+        assert_eq!(details["cause"], "wayland_session");
+        assert_eq!(details["correlation"], correlation.as_str());
+        assert_eq!(details["reason"], "no_authoritative_join");
+        assert_eq!(error.disposition, DeliverySemantics::not_delivered());
+    }
+}

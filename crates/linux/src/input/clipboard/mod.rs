@@ -1,4 +1,6 @@
 pub(crate) mod claim;
+pub(crate) mod data_control;
+pub(crate) mod data_control_reader;
 pub(crate) mod formats;
 pub(crate) mod owner;
 pub(crate) mod payload;
