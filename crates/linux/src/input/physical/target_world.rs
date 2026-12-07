@@ -15,6 +15,7 @@ use crate::system::SharedBus;
 use crate::system::display::session_capabilities::SessionCapabilities;
 use crate::system::display::session_route::{Intent, Route, input_route};
 use crate::tree::AtspiElement;
+use crate::tree::placement::transform::{Transform, Uncalibrated};
 
 pub(crate) fn validate_pointer_receiver(
     caps: &Arc<SessionCapabilities>,
@@ -270,6 +271,28 @@ impl LiveWorld<'_> {
         count: u32,
     ) -> Result<Plan, AdapterError> {
         crate::input::mouse::pointer_plan::plan_click(map, at, button, count, &[])
+    }
+
+    pub(crate) fn surface_refusal(
+        &self,
+        element: &AtspiElement,
+        what: &'static str,
+        deadline: Deadline,
+    ) -> AdapterError {
+        if !matches!(
+            input_route(&self.caps, Intent::Pointer, deadline),
+            Ok(Route::VirtualDevices)
+        ) {
+            return crate::input::wayland::edge_send::pointer_refusal(what);
+        }
+        let placed = crate::tree::live_read::live_offscreen::placement(
+            self.bus, &self.caps, element, deadline,
+        );
+        let reason = match placed.transform {
+            Some(Transform::Uncalibrated(reason)) => reason,
+            _ => Uncalibrated::NoNativeEvidence,
+        };
+        crate::input::wayland::pointer_map::uncalibrated_surface(what, reason)
     }
 
     pub(crate) fn pause(&self, duration: Duration) {
