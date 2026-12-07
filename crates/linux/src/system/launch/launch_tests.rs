@@ -55,7 +55,7 @@ fn an_expired_baseline_deadline_prevents_spawning() {
         bus: &bus,
         id: "true",
         options: &options,
-        lease: Some(lease),
+        lease,
         deadline: Deadline::after(0).unwrap(),
     };
     let error = launch

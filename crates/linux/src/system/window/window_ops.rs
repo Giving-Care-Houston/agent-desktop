@@ -16,19 +16,8 @@ use crate::system::registry::registry_app::AppQuery;
 use crate::system::registry::registry_app::{RegistryApp, named_pids};
 use crate::system::registry::registry_frames::AppOutcome;
 use crate::system::registry::registry_frames::RootRead;
-use crate::system::registry::{Registry, read_registry_for, read_registry_query};
-use crate::system::signal::signal_inventory::{read_selected, run_pass_with};
-
-/// The windows of the applications `select` accepts, in registry order.
-pub(crate) fn windows_of(
-    bus: &SharedBus,
-    caps: &Arc<SessionCapabilities>,
-    registry: &Registry,
-    select: impl Fn(&RegistryApp) -> bool,
-    deadline: Deadline,
-) -> Result<Vec<ListedWindow>, AdapterError> {
-    read_selected(bus, caps, registry, select, deadline).map(|(windows, _)| windows)
-}
+use crate::system::registry::{read_registry_for, read_registry_query};
+use crate::system::signal::signal_inventory::run_pass_with;
 
 /// Marks the focused window and writes what the display servers say into the
 /// reported windows.

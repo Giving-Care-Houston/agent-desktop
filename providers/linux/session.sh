@@ -8,6 +8,7 @@
 #
 # Files under $SBX:  settings  runtime_dir  leader  guest.env  a11y.addr  display_number  launched  failure
 #                    unhealthy_since  logs/  agent-desktop-home/
+# Files under $RT:   Xauthority (the display's cookie; a client without it is refused)
 
 WINDOW_MANAGER=${WINDOW_MANAGER:-openbox}
 # shellcheck disable=SC2034
@@ -55,43 +56,18 @@ LOCK_HELD=
 release_sandbox_lock() {
   [ -n "$LOCK_HELD" ] || return 0
   LOCK_HELD=
-  if command -v flock >/dev/null 2>&1; then
-    exec 9>&-
-  else
-    rm -rf "$SBX/.lock.d"
-    trap - EXIT
-  fi
+  exec 9>&-
 }
 
-# One state-changing verb per sandbox at a time. flock when the host has it (the kernel frees it when the holder
-# dies); otherwise a lock directory that names its owner by pid and start time, reclaimed when that owner is gone.
+# One state-changing verb per sandbox at a time, held with flock: the kernel frees the lock when its holder dies.
+# A host without flock gets no lock, and the caller refuses the verb.
 acquire_sandbox_lock() {
   [ -d "$SBX" ] || return 1
   [ -z "${LOCK_HELD:-}" ] || return 0
-  if command -v flock >/dev/null 2>&1; then
-    exec 9> "$SBX/.lock"
-    flock -w "$LOCK_WAIT_SECONDS" 9 || return 1
-    LOCK_HELD=1
-    return 0
-  fi
-  lock_dir=$SBX/.lock.d
-  lock_ticks=$((LOCK_WAIT_SECONDS * 10))
-  while [ "$lock_ticks" -gt 0 ]; do
-    if mkdir "$lock_dir" 2>/dev/null; then
-      printf '%s %s\n' "$$" "$(proc_start "$$")" > "$lock_dir/owner"
-      # shellcheck disable=SC2064
-      trap "rm -rf '$lock_dir'" EXIT
-      LOCK_HELD=1
-      return 0
-    fi
-    if read -r owner_pid owner_start < "$lock_dir/owner" 2>/dev/null &&
-      [ "$(proc_start "$owner_pid" 2>/dev/null || true)" != "$owner_start" ]; then
-      rm -rf "$lock_dir"
-    fi
-    sleep 0.1
-    lock_ticks=$((lock_ticks - 1))
-  done
-  return 1
+  command -v flock >/dev/null 2>&1 || return 1
+  exec 9> "$SBX/.lock"
+  flock -w "$LOCK_WAIT_SECONDS" 9 || return 1
+  LOCK_HELD=1
 }
 
 read_setting() {
@@ -196,7 +172,7 @@ forget_session_files() {
 }
 
 xdpyinfo_answers() {
-  DISPLAY=":$1" timeout -k 1 "$X_HEALTH_SECONDS" xdpyinfo >/dev/null 2>&1
+  XAUTHORITY="$RT/Xauthority" DISPLAY=":$1" timeout -k 1 "$X_HEALTH_SECONDS" xdpyinfo >/dev/null 2>&1
 }
 
 registry_answers() {
@@ -370,9 +346,20 @@ start_a11y_bus() {
     leader_fail "the accessibility bus address $A11Y_ADDRESS is outside the runtime directory $RT, which is too long or not private"
 }
 
+# A fresh 16-byte cookie in a wildcard record, which matches whatever display number Xvfb picks. An X server that
+# loads a record admits only clients that present it; with none it admits every local client of every user.
+write_display_cookie() {
+  display_cookie=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+  [ "${#display_cookie}" = 32 ] || return 1
+  : > "$RT/Xauthority" || return 1
+  printf 'ffff 0000  0000  0012 4d49542d4d414749432d434f4f4b49452d31 0010 %s\n' "$display_cookie" |
+    xauth -q -f "$RT/Xauthority" nmerge - 2>> "$SBX/logs/xvfb.log"
+}
+
 start_display() {
   : > "$RT/displayfd"
-  Xvfb -displayfd 3 -screen 0 "$1x24" -nolisten tcp 3> "$RT/displayfd" >> "$SBX/logs/xvfb.log" 2>&1 &
+  write_display_cookie || leader_fail "the display cookie could not be written"
+  Xvfb -displayfd 3 -auth "$RT/Xauthority" -screen 0 "$1x24" -nolisten tcp 3> "$RT/displayfd" >> "$SBX/logs/xvfb.log" 2>&1 &
   xvfb_pid=$!
   display_ticks=100
   DISPLAY_NUMBER=
@@ -404,6 +391,7 @@ write_guest_env() {
   guest_tmp=$SBX/.guest.env.tmp
   {
     printf 'DISPLAY=:%s\n' "$DISPLAY_NUMBER"
+    printf 'XAUTHORITY=%s\n' "$RT/Xauthority"
     printf 'XDG_RUNTIME_DIR=%s\n' "$RT"
     printf 'XDG_CONFIG_HOME=%s\n' "$RT/cfg"
     printf 'XDG_DATA_HOME=%s\n' "$RT/data"
@@ -440,9 +428,10 @@ run_leader() {
   wait_for_socket "$RT/bus" || leader_fail "the session bus did not start; see $SBX/logs/dbus.log"
   export DBUS_SESSION_BUS_ADDRESS="unix:path=$RT/bus"
   start_a11y_bus
+  export XAUTHORITY="$RT/Xauthority"
   start_display "$size"
   export DISPLAY=":$DISPLAY_NUMBER"
-  dbus-update-activation-environment DISPLAY XDG_RUNTIME_DIR XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME TMPDIR \
+  dbus-update-activation-environment DISPLAY XAUTHORITY XDG_RUNTIME_DIR XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME TMPDIR \
     GSETTINGS_BACKEND XDG_CURRENT_DESKTOP AGENT_DESKTOP_PRIVATE_SESSION >> "$SBX/logs/dbus.log" 2>&1 ||
     leader_fail "the session bus refused the activation environment"
   start_window_manager

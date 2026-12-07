@@ -37,6 +37,16 @@ pub(crate) fn instance_token(start_time: u64) -> String {
     process_instance(boot_id(), start_time)
 }
 
+/// The instance token of the process a socket peer is, from its start time
+/// on this boot. `None` when the process cannot be read: no peer proves
+/// nothing.
+pub(crate) fn peer_instance(pid: u32) -> Option<String> {
+    crate::system::process::proc_stat::read_stat(pid)
+        .ok()
+        .flatten()
+        .map(|stat| instance_token(stat.start_time))
+}
+
 fn boot_id() -> &'static str {
     static BOOT_ID: OnceLock<String> = OnceLock::new();
     BOOT_ID.get_or_init(|| {

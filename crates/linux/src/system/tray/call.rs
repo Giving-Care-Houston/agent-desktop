@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::io::ErrorKind;
 
 use agent_desktop_core::{AdapterError, Deadline, DeliverySemantics, ErrorCode};
 use futures_util::future::try_join_all;
@@ -8,6 +7,7 @@ use zbus::zvariant::{DynamicType, OwnedValue};
 use zbus::{Connection, Message};
 
 use crate::system::bus::session_bus::SessionBus;
+use crate::system::is_timed_out;
 use crate::system::{NAME_HAS_NO_OWNER, SERVICE_UNKNOWN, within};
 
 const BUS_DAEMON: &str = "org.freedesktop.DBus";
@@ -31,9 +31,7 @@ pub(super) fn owner_gone() -> AdapterError {
 }
 
 pub(super) fn fault(error: &zbus::Error) -> AdapterError {
-    if let zbus::Error::InputOutput(io) | zbus::Error::Connection(io, _) = error
-        && io.kind() == ErrorKind::TimedOut
-    {
+    if is_timed_out(error) {
         return AdapterError::timeout("The tray item did not answer in time")
             .with_platform_detail(error.to_string())
             .with_disposition(DeliverySemantics::uncertain());

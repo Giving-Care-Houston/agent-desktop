@@ -10,6 +10,7 @@ use super::session_services::{Facts, Service, ServiceFact};
 pub(crate) enum Intent {
     Keyboard,
     Pointer,
+    ShellPointer,
     Capture,
     Clipboard,
     CursorOverlay,
@@ -34,9 +35,10 @@ pub(crate) enum Route {
 
 impl Intent {
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 5] = [
+    pub(crate) const ALL: [Self; 6] = [
         Self::Keyboard,
         Self::Pointer,
+        Self::ShellPointer,
         Self::Capture,
         Self::Clipboard,
         Self::CursorOverlay,
@@ -53,7 +55,9 @@ fn through(fact: ServiceFact, route: Route) -> Route {
 
 fn on_wayland(facts: &Facts, intent: Intent) -> Route {
     match intent {
-        Intent::Keyboard => through(facts.remote_desktop, Route::MutterRemoteDesktop),
+        Intent::Keyboard | Intent::ShellPointer => {
+            through(facts.remote_desktop, Route::MutterRemoteDesktop)
+        }
         Intent::Capture => through(facts.portal_screenshot, Route::PortalScreenshot),
         Intent::Clipboard => through(facts.wl_clipboard_tools, Route::WlClipboardTool),
         Intent::Pointer | Intent::CursorOverlay => Route::Unavailable(Refusal::WaylandSession),
@@ -68,7 +72,7 @@ pub(crate) fn route_for(caps: &SessionCapabilities, facts: &Facts, intent: Inten
     }
 }
 
-fn refused_before_delivery(mut error: AdapterError) -> AdapterError {
+pub(crate) fn refused_before_delivery(mut error: AdapterError) -> AdapterError {
     error.details.get_or_insert_with(|| serde_json::json!({}))["physical_delivery_started"] =
         false.into();
     error.with_disposition(DeliverySemantics::not_delivered())
@@ -80,7 +84,7 @@ fn refusal_error(refusal: Refusal) -> AdapterError {
         Refusal::WaylandSession => crate::system::focus::focus_cause::refusal(
             crate::system::focus::focus_cause::Cause::WaylandSession,
         ),
-        Refusal::ServiceAbsent => crate::input::wayland::remote_desktop::unsupported_backend(
+        Refusal::ServiceAbsent => crate::input::wayland::desktop_error::unsupported_backend(
             "org.gnome.Mutter.RemoteDesktop has no owner on the session bus",
         )
         .with_details(serde_json::json!({ "backend": "org.gnome.Mutter.RemoteDesktop" })),
@@ -112,26 +116,24 @@ pub(crate) fn input_route_with(
     }
 }
 
-pub(super) fn services_read_for(intent: Intent) -> &'static [Service] {
-    match intent {
-        Intent::Keyboard => &[Service::RemoteDesktop],
-        Intent::Pointer | Intent::Capture | Intent::Clipboard | Intent::CursorOverlay => &[],
+/// The service facts an input decision needs: only keyboard and shell pointer
+/// input on a Wayland session read them.
+pub(crate) fn input_facts(caps: &SessionCapabilities, intent: Intent, deadline: Deadline) -> Facts {
+    match (caps.desktop(), intent) {
+        (DesktopTransport::Wayland(_), Intent::Keyboard | Intent::ShellPointer) => {
+            caps.facts_of(&[Service::RemoteDesktop], deadline)
+        }
+        _ => Facts::UNREAD,
     }
 }
 
-/// The route for input. Only keyboard input on a Wayland session reads service facts.
+/// The route for input, from the facts the intent needs.
 pub(crate) fn input_route(
     caps: &SessionCapabilities,
     intent: Intent,
     deadline: Deadline,
 ) -> Result<Route, AdapterError> {
-    let facts = match (caps.desktop(), intent) {
-        (DesktopTransport::Wayland(_), Intent::Keyboard) => {
-            caps.facts_of(services_read_for(intent), deadline)
-        }
-        _ => Facts::UNREAD,
-    };
-    input_route_with(caps, &facts, intent)
+    input_route_with(caps, &input_facts(caps, intent, deadline), intent)
 }
 
 /// The route for a capture. A Wayland session routes to the portal without a

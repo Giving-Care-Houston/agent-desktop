@@ -7,13 +7,13 @@ use super::protocol::decode_title;
 use super::protocol::{atoms, longs, open, property, route};
 use super::stacking::decode::decode_kind;
 use super::stacking::decode::names;
+use super::stacking::managed_stack;
 use crate::system::display::session_capabilities::SessionCapabilities;
 use crate::system::x11::protocol::Toplevel;
 use agent_desktop_core::Deadline;
 use x11rb::protocol::xproto::{AtomEnum, ConnectionExt};
 use x11rb::rust_connection::RustConnection;
 
-const MAX_TOPLEVELS: u32 = 4_096;
 const MAX_NAME_LONGS: u32 = 1_024;
 
 /// The managed top-level windows whose `_NET_WM_PID` is `pid`, dialogs
@@ -139,14 +139,7 @@ fn read_toplevels(display: &str, pid: u32) -> X11Read<Vec<Toplevel>> {
     if manager.value.is_empty() {
         return X11Read::NoManager;
     }
-    let Some(listed) = property(
-        &connection,
-        root,
-        known.root.stacking,
-        AtomEnum::WINDOW,
-        MAX_TOPLEVELS,
-    )
-    .and_then(|reply| longs(reply.format, &reply.value, reply.bytes_after)) else {
+    let Some(listed) = managed_stack(&connection, root, &known.root) else {
         return X11Read::Unavailable;
     };
     let mut found = Vec::new();

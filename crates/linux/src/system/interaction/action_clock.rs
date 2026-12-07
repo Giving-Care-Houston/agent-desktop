@@ -1,4 +1,4 @@
-use crate::system::app::app_names::{runtime_subdir, write_private_atomically};
+use crate::system::app::app_names::{read_private_text, runtime_subdir, write_private_atomically};
 use agent_desktop_core::{ActionResult, AdapterError, DeliverySemantics};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -29,7 +29,7 @@ pub(crate) fn mark_outcome(target: Option<u32>, result: &Result<ActionResult, Ad
 /// invocation of the tool.
 pub(crate) fn recent_for(pid: u32) -> bool {
     match (runtime_dir(), boot_ms()) {
-        (Some(dir), Some(now)) => recent_in(&dir, pid, now, WINDOW_MS, &token_of),
+        (Some(dir), Some(now)) => recent_in(&dir, pid, now, &token_of),
         _ => false,
     }
 }
@@ -77,7 +77,7 @@ fn is_stale(
     now_ms: u64,
     token_now: &dyn Fn(u32) -> Option<String>,
 ) -> bool {
-    let text = fs::read_to_string(path).unwrap_or_default();
+    let text = read_private_text(path).unwrap_or_default();
     match parse(&text) {
         None => true,
         Some((at, token)) => {
@@ -137,16 +137,15 @@ pub(in crate::system) fn recent_in(
     dir: &Path,
     pid: u32,
     now_ms: u64,
-    window_ms: u64,
     token_now: &dyn Fn(u32) -> Option<String>,
 ) -> bool {
-    let Ok(text) = fs::read_to_string(dir.join(pid.to_string())) else {
+    let Some(text) = read_private_text(&dir.join(pid.to_string())) else {
         return false;
     };
     let Some((at, token)) = parse(&text) else {
         return false;
     };
-    token_now(pid).as_deref() == Some(token) && is_fresh(at, now_ms, window_ms)
+    token_now(pid).as_deref() == Some(token) && is_fresh(at, now_ms, WINDOW_MS)
 }
 
 /// Writes that an action was just delivered to the process. A directory that

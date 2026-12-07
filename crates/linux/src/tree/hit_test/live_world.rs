@@ -13,22 +13,13 @@ use crate::system::x11::{ClientList, DisplayReader, FrameFacts, X11Client, X11Re
 use crate::system::{REGISTRY_ROOT_PATH, within};
 use crate::tree::hit_test::hit_descent::{BusNodes, NodeSource};
 use crate::tree::live_read::live_offscreen::popup_owner;
+use crate::tree::placement::calibrate::window_point;
 use crate::tree::placement::transform::{Quarter, SurfaceEpoch, fitted_scale};
 use crate::tree::properties::node_read::read_node_for;
 use crate::tree::properties::toolkit_trust::{ToolkitKind, kind, read_toolkit};
-use crate::tree::resolve::resolve_errors::{stopped_app, stopped_aware};
 use crate::tree::surfaces::window_extents::read_window_extents_async;
 use crate::tree::vocabulary::states::{ICONIFIED, StateBits};
 use crate::tree::{AtspiElement, Extents, ReadPurpose};
-
-pub(super) fn stopped_aware_for(error: AdapterError, frame: &AtspiElement) -> AdapterError {
-    if error.code == agent_desktop_core::ErrorCode::Timeout {
-        let stopped = stopped_app(frame.pid());
-        stopped_aware(error, stopped.as_deref())
-    } else {
-        error
-    }
-}
 
 /// The bus and the display server behind one hit test.
 pub(super) struct LiveWorld<'a> {
@@ -109,10 +100,7 @@ impl HitWorld for LiveWorld<'_> {
             .unwrap_or_default();
         let toolkit = toolkit?;
         self.nodes.screen_origin = if kind(&toolkit) == ToolkitKind::Qt {
-            screen
-                .x
-                .checked_sub(window.x)
-                .zip(screen.y.checked_sub(window.y))
+            window_point((window.x, window.y), (screen.x, screen.y))
         } else {
             None
         };

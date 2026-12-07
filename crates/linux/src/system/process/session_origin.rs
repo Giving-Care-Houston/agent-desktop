@@ -14,7 +14,7 @@ const SERVICE_SUFFIX: &str = ".service";
 /// reaper once the starter exits.
 pub(crate) const LAUNCH_MARKER: &str = "AGENT_DESKTOP_LAUNCHED";
 
-fn unknown() -> AdapterError {
+pub(super) fn unknown() -> AdapterError {
     AdapterError::new(
         ErrorCode::ActionNotSupported,
         "The session process ownership could not be proven",

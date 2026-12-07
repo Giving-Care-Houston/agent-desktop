@@ -1,7 +1,8 @@
 use crate::system::ACCESSIBLE_INTERFACE;
 use crate::tree::properties::absence::Liveness;
 use crate::tree::properties::node_read::{
-    CHILD_COUNT, NULL_PATH, Reply, call, count_value, deserialize, field, get_one, read_children,
+    CHILD_COUNT, Reply, call, count_value, deserialize, field, get_one, is_null_object,
+    read_children,
 };
 use crate::tree::{AtspiElement, ChildAddress, Field};
 use agent_desktop_core::{AdapterError, ErrorCode};
@@ -109,7 +110,7 @@ pub(crate) fn child_address_of(
 ) -> Result<Option<ChildAddress>, AdapterError> {
     let read = field(deserialize::<(String, OwnedObjectPath)>(reply), liveness)?;
     Ok(match read {
-        Field::Present((bus, path)) if !bus.is_empty() && path.as_str() != NULL_PATH => {
+        Field::Present((bus, path)) if !is_null_object(&bus, path.as_str()) => {
             Some((bus, path.to_string()))
         }
         Field::Present(_) | Field::Absent | Field::Failed(_) => None,

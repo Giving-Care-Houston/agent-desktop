@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 use agent_desktop_core::{AdapterError, Deadline, DeliverySemantics, InteractionLease, WindowInfo};
 
 use crate::system::display::session_capabilities::SessionCapabilities;
+use crate::system::menu::overview::overview_open;
 use crate::system::process::{proc_stat, process_facts};
 use crate::system::window::window_op::window_op_verdict::POLL;
 use crate::system::x11::control::activate::ACTIVATION_GRACE;
@@ -115,7 +116,7 @@ fn ask_and_wait(
         Err(cause) => Err(failed_wait(
             cause,
             txn.modal_over(client),
-            txn.overview_open() == Some(true),
+            overview_open() == Some(true),
         )),
     }
 }
@@ -140,17 +141,17 @@ pub(in crate::system) fn run(
     let frame = txn.frame()?;
     let active = active_of(txn.clients())?;
     let client = first_client(&txn.surface())?;
-    if txn.overview_open() == Some(true) {
+    if overview_open() == Some(true) {
         return Err(refusal(Cause::OverviewOpen));
     }
     let view = view_of_txn(txn, client)?;
+    if let Some(dialog) = txn.modal_blocker(client) {
+        return Err(modal_refusal(&dialog));
+    }
     if may_be_active(&view, &frame, active, client)
         && (frame.active == Some(true) || txn.app_frame_active() || txn.menu_open())
     {
         return Ok(Activation::Quiet);
-    }
-    if let Some(dialog) = txn.modal_blocker(client) {
-        return Err(modal_refusal(&dialog));
     }
     let mut prior_delivery = DeliverySemantics::not_delivered();
     let outcome = (|| {
@@ -207,7 +208,11 @@ fn view_of_txn(
     client: u32,
 ) -> Result<super::focus_client_view::ClientView, AdapterError> {
     let X11Read::Ready(snapshot) = txn.stacking(client) else {
-        return Err(refusal(Cause::X11Unavailable));
+        return Err(refusal(if txn.display_answers() {
+            Cause::ManagerEvidenceMissing
+        } else {
+            Cause::X11Unavailable
+        }));
     };
     view_of(&snapshot, client).map_err(refusal)
 }

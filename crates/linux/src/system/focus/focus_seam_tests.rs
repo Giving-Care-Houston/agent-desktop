@@ -183,6 +183,52 @@ fn a_modal_dialog_of_the_application_is_refused_before_any_write_as_not_delivere
 }
 
 #[test]
+fn a_modal_dialog_over_an_already_active_window_is_refused_not_passed_as_quiet() {
+    let mut spec = Spec::new(Initial::Client, &[], &[]);
+    spec.blocker = true;
+    spec.extra = vec![ScriptedNode::frame("About", &[SHOWING, VISIBLE, MODAL])];
+    run_case(
+        "a_modal_dialog_over_an_already_active_window_is_refused_not_passed_as_quiet",
+        spec,
+        |outcome| {
+            let error = outcome.expect_err("blocked");
+            assert_eq!(cause_of(&error), Some("blocked_by_modal_dialog"));
+            assert_eq!(error.disposition, DeliverySemantics::not_delivered());
+        },
+    );
+}
+
+#[test]
+fn a_non_modal_transient_with_a_hidden_modal_husk_of_the_application_is_no_blocker() {
+    let mut spec = Spec::new(Initial::Client, &[], &[]);
+    spec.blocker = true;
+    spec.extra = vec![
+        ScriptedNode::frame("About", &[SHOWING, VISIBLE]),
+        ScriptedNode::frame("Husk", &[MODAL]),
+    ];
+    run_case(
+        "a_non_modal_transient_with_a_hidden_modal_husk_of_the_application_is_no_blocker",
+        spec,
+        |outcome| assert_eq!(outcome.expect("quiet"), Activation::Quiet),
+    );
+}
+
+#[test]
+fn a_showing_modal_frame_that_is_not_the_transient_is_no_blocker() {
+    let mut spec = Spec::new(Initial::Client, &[], &[]);
+    spec.blocker = true;
+    spec.extra = vec![
+        ScriptedNode::frame("About", &[SHOWING, VISIBLE]),
+        ScriptedNode::frame("Elsewhere", &[SHOWING, VISIBLE, MODAL]),
+    ];
+    run_case(
+        "a_showing_modal_frame_that_is_not_the_transient_is_no_blocker",
+        spec,
+        |outcome| assert_eq!(outcome.expect("quiet"), Activation::Quiet),
+    );
+}
+
+#[test]
 fn a_dialog_that_takes_the_focus_after_the_write_is_named_and_the_outcome_uncertain() {
     run_case(
         "a_dialog_that_takes_the_focus_after_the_write_is_named_and_the_outcome_uncertain",
@@ -209,6 +255,23 @@ fn a_frame_that_never_reports_active_after_the_display_agrees_is_not_retried() {
             let error = outcome.expect_err("not active");
             assert_eq!(cause_of(&error), Some("frame_not_active"));
             assert_eq!(error.disposition, DeliverySemantics::delivered_unverified());
+        },
+    );
+}
+
+#[test]
+fn a_server_that_answers_without_the_managers_stacking_evidence_is_refused_at_once() {
+    let mut spec = Spec::new(Initial::Other, &[], &[]);
+    spec.stacking_unreadable = true;
+    run_case(
+        "a_server_that_answers_without_the_managers_stacking_evidence_is_refused_at_once",
+        spec,
+        |outcome| {
+            let error = outcome.expect_err("no stacking evidence");
+            assert_eq!(error.code, ErrorCode::ActionFailed);
+            assert_eq!(cause_of(&error), Some("manager_evidence_missing"));
+            assert!(!error.is_explicitly_retryable());
+            assert_eq!(error.disposition, DeliverySemantics::not_delivered());
         },
     );
 }

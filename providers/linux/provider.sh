@@ -48,7 +48,8 @@ SCRIPT_PATH=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
 SCRIPT_DIR=$(dirname "$SCRIPT_PATH")
 # shellcheck source=session.sh
 . "$SCRIPT_DIR/session.sh"
-REQUIRED_PROGRAMS="Xvfb $WINDOW_MANAGER dbus-daemon dbus-update-activation-environment at-spi-bus-launcher timeout xdpyinfo xprop gdbus setsid grep find"
+REQUIRED_PROGRAMS="Xvfb xauth od $WINDOW_MANAGER dbus-daemon dbus-update-activation-environment at-spi-bus-launcher timeout xdpyinfo xprop gdbus setsid grep find flock"
+EXEC_PROGRAMS="timeout xdpyinfo gdbus setsid grep flock"
 SANDBOX_SETTINGS_KEYS="display size"
 DEFAULT_SIZE=1280x800
 SBX=$AD_SANDBOX_DIR
@@ -63,6 +64,10 @@ valid_name() {
   esac
 }
 
+fallback_runtime_base() {
+  printf '/tmp/ad-%s\n' "$(id -u)"
+}
+
 require_sandbox_environment() {
   if [ -z "$AD_SANDBOX_DIR" ]; then
     emit_fail INVALID_ARGS "agent-desktop did not pass the sandbox directory this script needs." "Run an agent-desktop sandbox command instead of calling the provider directly." unchanged
@@ -73,7 +78,7 @@ require_sandbox_environment() {
 runtime_dir_is_ours() {
   case $1 in
     "$SBX/rt") return 0 ;;
-    /tmp/ad-[0-9]*/rt.[A-Za-z0-9]*) ;;
+    "$(fallback_runtime_base)"/rt.[A-Za-z0-9]*) ;;
     *) return 1 ;;
   esac
   case ${1#/tmp/} in
@@ -96,7 +101,7 @@ program_missing() {
 
 missing_programs() {
   missing=
-  for program in $REQUIRED_PROGRAMS; do
+  for program in ${1:-$REQUIRED_PROGRAMS}; do
     if program_missing "$program"; then missing="$missing${missing:+ }$program"; fi
   done
   printf '%s\n' "$missing"
@@ -119,8 +124,61 @@ do_check() {
   if host_ready; then emit_ok ready "The Linux sandbox provider is ready."; fi
 }
 
+# Starts the window manager once on a throwaway display, as a sandbox start does, and stops both again. Prints
+# nothing and returns 0 when the window manager became ready; otherwise prints why and returns 1.
+probe_window_manager() {
+  probe_dir=$(mktemp -d "${TMPDIR:-/tmp}/ad-probe.XXXXXX") || { printf 'no scratch directory could be made\n'; return 1; }
+  chmod 700 "$probe_dir"
+  : > "$probe_dir/displayfd"
+  Xvfb -displayfd 3 -screen 0 640x480x24 -nolisten tcp 3> "$probe_dir/displayfd" > "$probe_dir/xvfb.log" 2>&1 &
+  probe_xvfb=$!
+  probe_display=
+  probe_ticks=50
+  while [ -z "$probe_display" ] && [ "$probe_ticks" -gt 0 ] && kill -0 "$probe_xvfb" 2>/dev/null; do
+    { read -r probe_display < "$probe_dir/displayfd"; } 2>/dev/null || probe_display=
+    [ -n "$probe_display" ] || sleep 0.1
+    probe_ticks=$((probe_ticks - 1))
+  done
+  probe_failure=
+  if [ -z "$probe_display" ]; then
+    probe_failure="Xvfb did not report a display: $(head -n 1 "$probe_dir/xvfb.log" 2>/dev/null)"
+  else
+    (
+      unset WAYLAND_DISPLAY XAUTHORITY DBUS_SESSION_BUS_ADDRESS
+      export DISPLAY=":$probe_display" HOME="$probe_dir" XDG_RUNTIME_DIR="$probe_dir"
+      exec "$WINDOW_MANAGER"
+    ) > "$probe_dir/wm.log" 2>&1 &
+    probe_wm=$!
+    probe_ticks=50
+    probe_failure="$WINDOW_MANAGER did not become ready within 5 seconds"
+    while [ "$probe_ticks" -gt 0 ]; do
+      if ! kill -0 "$probe_wm" 2>/dev/null; then
+        probe_failure="$WINDOW_MANAGER stopped while starting: $(head -n 2 "$probe_dir/wm.log" 2>/dev/null | tr '\n' ' ')"
+        break
+      fi
+      if DISPLAY=":$probe_display" timeout -k 1 2 xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q 'window id'; then
+        probe_failure=
+        break
+      fi
+      sleep 0.1
+      probe_ticks=$((probe_ticks - 1))
+    done
+    kill "$probe_wm" 2>/dev/null || true
+    wait "$probe_wm" 2>/dev/null || true
+  fi
+  kill "$probe_xvfb" 2>/dev/null || true
+  wait "$probe_xvfb" 2>/dev/null || true
+  rm -rf "$probe_dir"
+  [ -z "$probe_failure" ] || { printf '%s\n' "$probe_failure"; return 1; }
+}
+
 do_install() {
-  do_check
+  host_ready || return 0
+  if ! probe_result=$(probe_window_manager); then
+    emit_ok missing "The window manager $WINDOW_MANAGER is on PATH but cannot start in a test display: $probe_result." "Fix $WINDOW_MANAGER (its libraries and default configuration), then run agent-desktop sandbox install linux."
+    return 0
+  fi
+  emit_ok ready "The Linux sandbox provider is ready."
 }
 
 reject_unknown_settings() {
@@ -155,10 +213,11 @@ choose_runtime_dir() {
     printf '%s\n' "$preferred"
     return 0
   fi
-  fallback_base=/tmp/ad-$(id -u)
-  mkdir -p "$fallback_base" || return 1
+  fallback_base=$(fallback_runtime_base)
+  mkdir -m 700 "$fallback_base" 2>/dev/null || true
+  [ ! -L "$fallback_base" ] && [ -d "$fallback_base" ] && [ "$(stat -c %u "$fallback_base")" = "$(id -u)" ] || return 1
   chmod 700 "$fallback_base" || return 1
-  [ "$(stat -c %u "$fallback_base")" = "$(id -u)" ] && [ "$(stat -c %a "$fallback_base")" = 700 ] || return 1
+  [ "$(stat -c %a "$fallback_base")" = 700 ] || return 1
   mktemp -d "$fallback_base/rt.XXXXXX"
 }
 
@@ -188,7 +247,7 @@ do_create() {
   fi
   host_ready || return 0
   if ! runtime=$(choose_runtime_dir); then
-    emit_fail ACTION_FAILED "A private runtime directory for sandbox $name could not be made." "Make /tmp writable for this user, then run agent-desktop sandbox create $name again." unchanged
+    emit_fail ACTION_FAILED "A private runtime directory for sandbox $name could not be made." "Make /tmp writable for this user and make $(fallback_runtime_base) a directory that this user owns, or remove it, then run agent-desktop sandbox create $name again." unchanged
     return 1
   fi
   if ! printf '%s\n' "$runtime" > "$SBX/runtime_dir" || ! printf 'display=%s\nsize=%s\n' "$display" "$size" > "$SBX/settings"; then
@@ -224,7 +283,7 @@ report_phase() {
   case $PHASE in
     running) emit_ok running "Sandbox $1 is running." ;;
     working) emit_ok working "Sandbox $1 is not ready yet: $REASON." "agent-desktop sandbox status $1" ;;
-    broken) emit_ok broken "Sandbox $1 is broken: $REASON." "agent-desktop sandbox stop $1" ;;
+    broken) emit_ok broken "Sandbox $1 is broken: $REASON. The logs are in $SBX/logs." "agent-desktop sandbox stop $1" "{\"logs\":\"$(json_str "$SBX/logs")\"}" ;;
     *) emit_ok stopped "Sandbox $1 is stopped." "agent-desktop sandbox start $1" ;;
   esac
 }
@@ -252,7 +311,7 @@ do_start() {
   case $PHASE in
     running|working) report_phase "$name"; return 0 ;;
     broken)
-      emit_fail ACTION_FAILED "Sandbox $name is broken: $REASON." "Run agent-desktop sandbox stop $name, then start it again." unchanged
+      emit_fail ACTION_FAILED "Sandbox $name is broken: $REASON. The logs are in $SBX/logs." "Run agent-desktop sandbox stop $name, then start it again." unchanged
       return 1
       ;;
   esac
@@ -345,8 +404,9 @@ do_exec() {
   if [ ! -f "$AD_BINARY" ] || [ ! -x "$AD_BINARY" ]; then
     exec_failure "The host agent-desktop binary is missing." "Rebuild agent-desktop, then run sandbox exec $name again."
   fi
-  if ! host_ready >/dev/null; then
-    exec_failure "This host cannot run the Linux sandbox provider." "Run agent-desktop sandbox install linux."
+  absent=$(missing_programs "$EXEC_PROGRAMS")
+  if [ -n "$absent" ]; then
+    exec_failure "The exec verb needs these programs, which are not on PATH: $absent." "Put them on PATH, then run sandbox exec $name again."
   fi
   if ! acquire_sandbox_lock; then
     exec_failure "Another command is changing sandbox $name." "Run agent-desktop sandbox status $name, then try again."
@@ -436,6 +496,10 @@ case $verb in
     fi
     case $verb in
       start|stop|rm)
+        if program_missing flock; then
+          emit_fail ACTION_FAILED "The $verb verb needs flock to hold the sandbox lock, and flock is not on PATH." "Install flock (util-linux), then run agent-desktop sandbox $verb $1 again." unchanged
+          exit 1
+        fi
         if ! acquire_sandbox_lock; then
           emit_fail ACTION_FAILED "Another command is changing sandbox $1." "Run agent-desktop sandbox status $1, then try again." unchanged
           exit 1

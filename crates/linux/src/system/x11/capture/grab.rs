@@ -2,7 +2,8 @@ use super::drawable::{describe, reply_error, root_of};
 use crate::system::capture::pixels::{MAX_PIXELS, VisualFormat};
 use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
 use crate::system::x11::protocol::FrameExtents;
-use crate::system::x11::{MonitorFault, fault_of_connect, start};
+use crate::system::x11::stacking::bounded;
+use crate::system::x11::{MonitorFault, fault_of_connect};
 use crate::tree::Extents;
 use agent_desktop_core::Deadline;
 use agent_desktop_core::{AdapterError, ErrorCode};
@@ -37,15 +38,6 @@ impl<'a> DisplayGrabber<'a> {
     }
 }
 
-pub(crate) fn bounded_grab<T: Send + 'static>(
-    deadline: Deadline,
-    work: impl FnOnce() -> Result<T, GrabError> + Send + 'static,
-) -> Result<T, GrabError> {
-    start(work)
-        .finish(deadline)
-        .unwrap_or(Err(GrabError::Timeout))
-}
-
 fn display_of(caps: &SessionCapabilities) -> Result<String, GrabError> {
     let unreachable = |what: &str| GrabError::Fault(MonitorFault::Unreachable(what.to_owned()));
     match caps.desktop() {
@@ -61,7 +53,7 @@ fn on_display<T: Send + 'static>(
     work: impl FnOnce(&RustConnection, usize) -> Result<T, GrabError> + Send + 'static,
 ) -> Result<T, GrabError> {
     let display = display_of(caps)?;
-    bounded_grab(deadline, move || {
+    bounded(deadline, Err(GrabError::Timeout), move || {
         let (connection, screen) = crate::system::x11::bounded::connect(&display)
             .map_err(|error| GrabError::Fault(fault_of_connect(&error)))?;
         work(&connection, screen)

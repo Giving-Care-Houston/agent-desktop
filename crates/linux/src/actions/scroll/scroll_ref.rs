@@ -12,6 +12,7 @@ use super::scroll_plan::{Axis, BarRange};
 use super::scroll_wrap::Orientation;
 use crate::system::SharedBus;
 use crate::system::display::session_capabilities::SessionCapabilities;
+use crate::tree::placement::extents::aimable;
 use crate::tree::{AtspiElement, Extents, atspi_element};
 
 struct Witness {
@@ -69,11 +70,8 @@ fn usable(witness: &Witness) -> bool {
         Some(witness.bar_bounds),
     ]
     .into_iter()
-    .all(|rect| {
-        rect.is_some_and(|rect| {
-            rect.width > 0 && rect.height > 0 && rect.x != i32::MIN && rect.y != i32::MIN
-        })
-    }) && witness.range.current >= witness.range.min
+    .all(|rect| rect.is_some_and(aimable))
+        && witness.range.current >= witness.range.min
         && witness.range.current <= witness.range.max
 }
 
@@ -152,26 +150,13 @@ pub(crate) fn scroll(
     lease: &InteractionLease,
 ) -> Result<Option<NativeHandle>, AdapterError> {
     let (bus, caps) = session;
-    recover(session, entry, handle, lease, |_, handle, lease| {
-        crate::actions::scroll_into_view(bus, caps, handle, lease)
-    })
-}
-
-fn recover(
-    session: (&SharedBus, &Arc<SessionCapabilities>),
-    entry: &RefEntry,
-    handle: &NativeHandle,
-    lease: &InteractionLease,
-    scroll: impl FnOnce(&SharedBus, &NativeHandle, &InteractionLease) -> Result<bool, AdapterError>,
-) -> Result<Option<NativeHandle>, AdapterError> {
-    let (bus, caps) = session;
     let element = atspi_element(handle)?;
     let mut port = BusPort::new(bus, caps, handle, element, lease.deadline());
     let toolkit = port.toolkit();
     let before = eligible(entry, element, &toolkit)
         .then(|| Witness::read(&mut port))
         .flatten();
-    crate::actions::before_pointer(scroll(bus, handle, lease))?;
+    crate::actions::before_pointer(crate::actions::scroll_into_view(bus, caps, handle, lease))?;
     let Some(before) = before else {
         return Ok(None);
     };
@@ -236,7 +221,7 @@ fn perform(port: &mut BusPort<'_>, request: Request) -> Result<Reply, AdapterErr
         Request::Range => port.range().map(Reply::Range),
         Request::Write(value) => port.write(value).map(|()| Reply::Written),
         Request::Pause(span) => {
-            std::thread::sleep(span.min(port.remaining()));
+            std::thread::sleep(span.min(port.deadline.remaining()));
             Ok(Reply::Paused)
         }
         Request::Done(_) => Err(AdapterError::internal("a finished scroll was performed")),

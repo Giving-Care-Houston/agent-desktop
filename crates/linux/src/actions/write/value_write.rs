@@ -2,20 +2,20 @@ use agent_desktop_core::{
     Action, ActionResult, AdapterError, ChainRung, DeliveryObservation, DeliveryOutcome,
     DeliverySemantics, ErrorCode, InteractionPolicy, StepMechanism,
 };
-use zbus::zvariant::{OwnedValue, Value};
+use zbus::zvariant::Value;
 
-use super::mutation::{
-    Judgement, WriteKind, WriteReply, effect_not_observed, is_secure, judge_effect,
-};
+use super::mutation::{WriteKind, WriteReply, effect_not_observed, is_secure, judge_effect};
 use super::text_write::{self, EDITABLE_TEXT, LiveText, read_only_field, writable};
 use super::write_call::{Call, invoke};
 use crate::actions::call::Target;
 use crate::actions::call::run_semantic_chain;
+use crate::actions::scroll::scroll_bus::number;
 use crate::system::{PROPERTIES_INTERFACE, within};
 use crate::tree::capabilities::action_read::NodeView;
+use crate::tree::interfaces::VALUE_INTERFACE;
 use crate::tree::live_read::live_offscreen::toolkit_of;
 use crate::tree::properties::toolkit_trust::is_gecko;
-use crate::tree::vocabulary::role_numbers::{DIAL, SCROLL_BAR, SLIDER, SPIN_BUTTON, TABLE_CELL};
+use crate::tree::vocabulary::role_numbers::{SPIN_BUTTON, TABLE_CELL, is_numeric_control};
 use crate::tree::vocabulary::states::{EDITABLE, READ_ONLY};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,7 +35,7 @@ pub(crate) fn text_advertised(interfaces: Option<&[String]>) -> bool {
 }
 
 pub(crate) fn route(role: Option<u32>, interfaces: Option<&[String]>) -> Route {
-    let numeric = matches!(role, Some(SLIDER | SPIN_BUTTON | SCROLL_BAR | DIAL));
+    let numeric = role.is_some_and(is_numeric_control);
     if numeric && advertises(interfaces, VALUE_INTERFACE) == Some(true) {
         return Route::Numeric {
             spin_button: role == Some(SPIN_BUTTON),
@@ -98,25 +98,11 @@ impl LiveNumeric<'_> {
 
 fn minimum_increment(target: &Target<'_>) -> Option<f64> {
     let connection = target.bus.get(target.deadline).ok()?;
-    let read = async {
-        let reply = connection
-            .inner()
-            .call_method(
-                Some(target.element.bus_name()),
-                target.element.path(),
-                Some(PROPERTIES_INTERFACE),
-                "Get",
-                &(VALUE_INTERFACE, "MinimumIncrement"),
-            )
-            .await
-            .ok()?;
-        let value = reply.body().deserialize::<OwnedValue>().ok()?;
-        value.downcast_ref::<f64>().ok()
-    };
-    within(target.deadline, async { Ok(read.await) })
-        .ok()
-        .flatten()
-        .filter(|step| step.is_finite())
+    within(target.deadline, async {
+        Ok(number(connection.inner(), target.element, "MinimumIncrement").await)
+    })
+    .ok()
+    .flatten()
 }
 
 fn unsupported(action: &str) -> AdapterError {
@@ -243,7 +229,6 @@ pub(crate) fn type_text(
     run_semantic_chain(&action, &mut rungs, target.deadline, TYPE_SUGGESTION)
 }
 
-pub(crate) const VALUE_INTERFACE: &str = "org.a11y.atspi.Value";
 pub(crate) const VALUE_LABEL: &str = "Value.CurrentValue";
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -309,14 +294,13 @@ pub(crate) fn numeric_verdict(
         return Err(read_only());
     }
     let observed = if plan.readback_proves_commit {
-        match judge_effect(&plan.value, before.as_ref(), after.as_ref(), |a, b| {
-            agrees(*a, *b)
-        }) {
-            Judgement::Unread => DeliveryObservation::Unread,
-            Judgement::Verified => DeliveryObservation::Verified,
-            Judgement::EffectNotObserved => return Err(numeric_write_ignored()),
-            Judgement::Unverified => DeliveryObservation::Unverified,
-        }
+        judge_effect(
+            &plan.value,
+            before.as_ref(),
+            after.as_ref(),
+            |a, b| agrees(*a, *b),
+            numeric_write_ignored,
+        )?
     } else {
         DeliveryObservation::Unread
     };

@@ -101,8 +101,6 @@ pub(super) fn decode(value: &str) -> Option<TrayTarget> {
     .then_some(target)
 }
 
-const ITEM_INTERFACE: &str = "org.kde.StatusNotifierItem";
-
 pub(crate) fn refusal(title: &str, action: &Action) -> AdapterError {
     let (verb, method) = match action {
         Action::RightClick => ("right-click", "ContextMenu"),
@@ -155,7 +153,7 @@ impl ItemWire for BusWire<'_> {
             call::Endpoint {
                 destination: &self.target.owner,
                 path: &self.target.object_path,
-                interface: ITEM_INTERFACE,
+                interface: item::ITEM_INTERFACE,
             },
             method,
             &(0i32, 0i32),

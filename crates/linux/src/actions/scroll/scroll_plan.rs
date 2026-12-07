@@ -7,6 +7,8 @@ use zbus::Connection;
 
 use super::scroll_wrap::{Orientation, Site};
 use crate::system::{ACCESSIBLE_INTERFACE, SharedBus, within};
+use crate::tree::placement::extents::aimable;
+use crate::tree::placement::offscreen::usable;
 use crate::tree::properties::toolkit_id::ToolkitId;
 use crate::tree::vocabulary::role_numbers::SCROLL_BAR;
 use crate::tree::vocabulary::states::{HORIZONTAL, StateBits, VERTICAL};
@@ -52,10 +54,7 @@ pub(crate) fn viewport_clipped(placed: &crate::tree::placement::Placement) -> bo
     else {
         return false;
     };
-    if rect.width <= 0
-        || rect.height <= 0
-        || rect.x == i32::MIN
-        || rect.y == i32::MIN
+    if !aimable(rect)
         || displays.is_empty()
         || displays.iter().any(|d| d.width <= 0 || d.height <= 0)
     {
@@ -152,7 +151,7 @@ fn gap_past(rect: Extents, around: Extents, axis: Axis) -> i64 {
 /// The axis the target is off along: horizontal only when it clears the
 /// viewport sideways while overlapping it vertically.
 pub(crate) fn axis_of(target: Option<Extents>, viewport: Option<Extents>) -> Axis {
-    let (Some(target), Some(viewport)) = (positive(target), positive(viewport)) else {
+    let (Some(target), Some(viewport)) = (usable(target), usable(viewport)) else {
         return Axis::Vertical;
     };
     let sideways = gap_past(target, viewport, Axis::Horizontal) > 0;
@@ -164,12 +163,6 @@ pub(crate) fn axis_of(target: Option<Extents>, viewport: Option<Extents>) -> Axi
     }
 }
 
-fn positive(rect: Option<Extents>) -> Option<Extents> {
-    rect.filter(|rect| {
-        rect.width > 0 && rect.height > 0 && rect.x != i32::MIN && rect.y != i32::MIN
-    })
-}
-
 /// Where the target is, from its own rectangle when it has one and otherwise
 /// from a sibling that is showing and how many places apart they are.
 pub(crate) fn aim_for(
@@ -178,7 +171,7 @@ pub(crate) fn aim_for(
     axis: Axis,
     viewport: Extents,
 ) -> Option<Aim> {
-    if let Some(target) = positive(target) {
+    if let Some(target) = usable(target) {
         return Some(Aim::Rect(target));
     }
     let (delta, sibling) = neighbour?;

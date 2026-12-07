@@ -1,8 +1,7 @@
+use crate::tree::test_support::helpers::p2p_pair;
 use std::collections::HashMap;
-use std::os::unix::net::UnixStream;
 
 use agent_desktop_core::Deadline;
-use zbus::connection::Builder;
 use zbus::zvariant::{OwnedObjectPath, OwnedValue};
 
 use super::TrayTarget;
@@ -84,20 +83,13 @@ fn unreadable_tray_menu_is_not_a_complete_empty_menu() {
 }
 
 fn connection(status: &'static str, refuse: bool) -> (zbus::Connection, zbus::Connection) {
-    let (client, server) = UnixStream::pair().unwrap();
-    let (client, server) = zbus::block_on(futures_lite::future::zip(
-        Builder::async_io_unix_stream(client).p2p().build(),
-        Builder::async_io_unix_stream(server)
-            .server(zbus::Guid::generate())
-            .unwrap()
-            .p2p()
+    p2p_pair(|builder| {
+        builder
             .serve_at("/Item", Item(status))
             .unwrap()
             .serve_at("/Menu", Menu(refuse))
             .unwrap()
-            .build(),
-    ));
-    (client.unwrap(), server.unwrap())
+    })
 }
 
 #[test]
@@ -136,16 +128,7 @@ enum MenuReply {
 fn getall_rejecting_peer(menu: MenuReply) -> (zbus::Connection, zbus::Connection) {
     use futures_lite::StreamExt;
     use zbus::zvariant::{ObjectPath, Value};
-    let (client, server) = UnixStream::pair().unwrap();
-    let (client, server) = zbus::block_on(futures_lite::future::zip(
-        Builder::async_io_unix_stream(client).p2p().build(),
-        Builder::async_io_unix_stream(server)
-            .server(zbus::Guid::generate())
-            .unwrap()
-            .p2p()
-            .build(),
-    ));
-    let (client, server) = (client.unwrap(), server.unwrap());
+    let (client, server) = p2p_pair(|builder| builder);
     let peer = server.clone();
     let mut calls = zbus::MessageStream::from(&peer);
     server

@@ -8,11 +8,13 @@ use crate::actions::select::miss_error;
 use crate::actions::select::select_index;
 use crate::actions::select::select_popup::Search;
 use crate::actions::write::text_write::{editable_text_ignored, write_ignored};
+use crate::input::deliver::reject_standalone;
+use crate::input::held_scope::no_private_runtime;
 use crate::input::keyboard::keysym_step::KeysymStep;
 use crate::input::physical::frame_active::window_inactive;
-use crate::input::release_state::ReleaseState;
-use crate::input::standalone::reject_standalone;
-use crate::input::wayland::keysym_send::{pointer_refusal, with_progress};
+use crate::input::physical::keyboard_focus::{Prepared, refused};
+use crate::input::release_state::{ReleaseState, with_emergency_release};
+use crate::input::wayland::edge_send::{pointer_refusal, with_progress};
 use crate::input::wayland::layout::refuse_unreachable;
 use crate::system::capture::wayland_crop;
 use crate::system::display::backend::mutter::unknown_transform;
@@ -37,9 +39,15 @@ fn stopped_delivery() -> AdapterError {
     AdapterError::new(ErrorCode::ActionFailed, "delivery stopped")
 }
 
+fn focus_lost_after_the_grab() -> AdapterError {
+    Prepared::FocusWritten.account(refused())
+}
+
 fn current() -> Vec<(&'static str, AdapterError)> {
-    let release =
-        ReleaseState::resumed(2, true).enrich_error(stopped_delivery(), "Release the keys");
+    let release = with_emergency_release(
+        ReleaseState::resumed(2, true).enrich_error(stopped_delivery(), "Release the keys"),
+        false,
+    );
     let step = KeysymStep {
         keysym: 0x00e9,
         down: true,
@@ -97,6 +105,8 @@ fn current() -> Vec<(&'static str, AdapterError)> {
             "display_unavailable",
             display_cause_error(&DisplayCause::NotConfigured),
         ),
+        ("held_input_unrecorded", no_private_runtime()),
+        ("focus_outcome", focus_lost_after_the_grab()),
     ]
 }
 

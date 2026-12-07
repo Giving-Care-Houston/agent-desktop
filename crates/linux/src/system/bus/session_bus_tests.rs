@@ -1,4 +1,6 @@
 use super::*;
+use agent_desktop_core::ErrorCode;
+use std::io::ErrorKind;
 
 #[test]
 fn session_bus_errors_keep_their_platform_and_retry_meaning() {

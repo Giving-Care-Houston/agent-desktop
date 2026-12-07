@@ -4,10 +4,12 @@
 //! character before it does.
 
 use super::action_read::read_node_view;
-use crate::system::{PROPERTIES_INTERFACE, SharedBus, within};
+use crate::system::{SharedBus, within};
+use crate::tree::interfaces::TEXT_INTERFACE;
 use crate::tree::placement::extents::is_sentinel;
 use crate::tree::properties::absence::{Liveness, gone_error};
-use crate::tree::properties::node_read::call;
+use crate::tree::properties::interface_reads::SCREEN_COORDINATES;
+use crate::tree::properties::node_read::{call, property};
 use crate::tree::{AtspiElement, Extents};
 use agent_desktop_core::{AdapterError, Deadline, NativeHandle};
 use std::ops::Range;
@@ -15,7 +17,6 @@ use zbus::Connection;
 use zbus::export::serde::Serialize;
 use zbus::zvariant::{DynamicDeserialize, DynamicType, OwnedValue};
 
-pub(super) const TEXT_INTERFACE: &str = "org.a11y.atspi.Text";
 const MAX_TEXT_CHARACTERS: usize = 64 * 1024;
 
 /// The caret and the selections of a text node, in code points.
@@ -88,17 +89,8 @@ fn settle<T>(outcome: Result<T, zbus::Error>) -> Result<Option<T>, AdapterError>
 
 impl BusText<'_> {
     fn property(&self, name: &'static str) -> Result<Option<OwnedValue>, AdapterError> {
-        let read = async {
-            Ok(call(
-                self.connection,
-                self.element,
-                PROPERTIES_INTERFACE,
-                "Get",
-                &(TEXT_INTERFACE, name),
-            )
-            .await
-            .and_then(|reply| reply.body().deserialize::<OwnedValue>()))
-        };
+        let read =
+            async { Ok(property(self.connection, self.element, TEXT_INTERFACE, name).await) };
         within(self.deadline, read).and_then(settle)
     }
 
@@ -234,10 +226,6 @@ pub(crate) fn read_caret_and_selection(
 const CARET_WIDTH: i32 = 2;
 const MIN_CARET_HEIGHT: i32 = 10;
 
-/// The AT-SPI coordinate type a caret is read in: the screen, as an X11
-/// toolkit places characters.
-pub(crate) const ATSPI_COORD_TYPE_SCREEN: u32 = 0;
-
 fn usable(rect: Option<Extents>) -> Option<Extents> {
     rect.filter(|rect| rect.height > 0 && !is_sentinel(*rect))
 }
@@ -275,10 +263,7 @@ pub(crate) fn read_caret(
     };
     let character = |at: i32| -> Result<Option<Extents>, AdapterError> {
         Ok(text
-            .call_text::<(i32, i32, i32, i32)>(
-                "GetCharacterExtents",
-                (at, ATSPI_COORD_TYPE_SCREEN),
-            )?
+            .call_text::<(i32, i32, i32, i32)>("GetCharacterExtents", (at, SCREEN_COORDINATES))?
             .map(|(x, y, width, height)| Extents {
                 x,
                 y,

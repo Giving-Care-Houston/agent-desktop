@@ -136,11 +136,11 @@ pub(super) fn run(
     wanted: Option<bool>,
     invoke: impl FnOnce() -> Result<ActionResult, AdapterError>,
 ) -> Result<ActionResult, AdapterError> {
-    use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
+    use crate::system::display::session_capabilities::DesktopTransport;
     use crate::tree::properties::toolkit_trust::{ToolkitKind, kind};
     use crate::tree::vocabulary::{role_numbers::COMBO_BOX, states::EXPANDED};
 
-    let session = SessionCapabilities::current();
+    let session = target.caps;
     if view.role() == Some(COMBO_BOX)
         && wanted != Some(false)
         && view.state(EXPANDED) != Some(true)
@@ -154,7 +154,7 @@ pub(super) fn run(
         require_qt_popup_backend(
             session.scope().display().is_some(),
             crate::system::x11::control::toplevels_of(
-                &session,
+                session,
                 target.element.pid(),
                 target.deadline,
             ),

@@ -139,8 +139,8 @@ pub(crate) fn unsupported_entry_activation<T: std::borrow::Borrow<ToolkitId>>(
     toolkit: impl FnOnce() -> T,
 ) -> bool {
     use crate::tree::properties::toolkit_trust::{ToolkitKind, kind};
-    use crate::tree::vocabulary::role_numbers::{ENTRY, PASSWORD_TEXT, TEXT};
-    matches!(role, Some(ENTRY | PASSWORD_TEXT | TEXT))
+    use crate::tree::vocabulary::role_numbers::is_text_input;
+    role.is_some_and(is_text_input)
         && kind(toolkit().borrow()) == ToolkitKind::Gtk4
         && names
             .iter()

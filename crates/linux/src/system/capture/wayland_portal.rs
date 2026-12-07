@@ -13,7 +13,7 @@ use super::wayland_portal_call::screenshot_uri;
 
 type Displays<'a> = &'a dyn Fn(Deadline) -> Result<Vec<DisplayInfo>, AdapterError>;
 
-fn window_unsupported() -> AdapterError {
+pub(crate) fn window_unsupported() -> AdapterError {
     AdapterError::new(
         ErrorCode::PlatformNotSupported,
         "A single window cannot be captured on a Wayland session",

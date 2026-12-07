@@ -10,7 +10,7 @@ use agent_desktop_core::{AdapterError, Deadline};
 
 pub(crate) use super::display_error::DisplayCause;
 use super::display_error::display_cause_error;
-use super::fault_error;
+use super::finished;
 use super::session_generation::failure;
 use super::session_services::{Facts, Service, ServiceMemo, read_live};
 use crate::system::x11::MonitorFault;
@@ -290,17 +290,11 @@ impl SessionCapabilities {
         }
         let name = display.to_owned();
         let pending = crate::system::x11::start(move || probe(&name));
-        match pending.finish(deadline) {
-            Some(Ok(())) => {
-                self.x11_answer.store(true, Ordering::Release);
-                Ok(())
-            }
-            Some(Err(MonitorFault::Denied(reason))) => {
-                Err(display_cause_error(&DisplayCause::AuthRefused { reason }))
-            }
-            Some(Err(fault)) => Err(fault_error(display, Some(fault))),
-            None => Err(display_cause_error(&DisplayCause::Silent)),
+        let answered = finished(display, pending.finish(deadline));
+        if answered.is_ok() {
+            self.x11_answer.store(true, Ordering::Release);
         }
+        answered
     }
 
     /// Drops the proof that the X server answered, so the next use proves it again.

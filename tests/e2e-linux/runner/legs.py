@@ -233,7 +233,7 @@ REGISTRY += tuple(
 )
 
 REGISTRY += (
-    Leg('ref_replacement.gtk4_recreated_button_and_twin', 'A unique GTK4 button destroyed and made again is reached by its old ref through the capture proof and reported as a replacement; a ref that had a twin stays refused after one twin is deleted', 'Replace GTK4', ('x11-openbox',), ('headless',), ('atspi', 'applog'), 'pass', ''),
+    Leg('ref_replacement.gtk4_recreated_button_and_twin', 'A ref to a unique GTK4 button is refused with STALE_REF and not_delivered while the button is destroyed, then reaches the button made again through the capture proof and reports a replacement; a ref that had a twin stays refused after one twin is deleted', 'Replace GTK4', ('x11-openbox',), ('headless',), ('atspi', 'applog'), 'pass', ''),
 )
 
 _BY_ID = {leg.id: leg for leg in REGISTRY}

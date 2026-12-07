@@ -98,7 +98,10 @@ pub(crate) fn derived_offscreen(read: &ObservedRead, placement: &Placement) -> O
                         .is_some_and(|point| !admits(container, point))
             });
     let off_screen = verdict != Some(true)
-        && off_every_display(screen_rect(read, placement), placement.displays.as_deref());
+        && off_every_display(
+            pointer_extents(read, placement),
+            placement.displays.as_deref(),
+        );
     match verdict {
         _ if off_screen || centre_clipped => Some(true),
         Some(false) if container_unread || hidden => None,
@@ -128,17 +131,6 @@ fn global_device_rect(extents: Extents, placement: &Placement) -> Option<Extents
         }
         _ => Some(extents),
     }
-}
-
-/// The node's rectangle in X pixels, as far as it was measured.
-fn screen_rect(read: &ObservedRead, placement: &Placement) -> Option<Extents> {
-    if reports_global_position(&placement.toolkit) {
-        let Field::Present(extents) = &read.node.extents else {
-            return None;
-        };
-        return global_device_rect(*extents, placement);
-    }
-    pointer_extents(read, placement)
 }
 
 /// The rectangle a pointer is aimed at: a global toolkit's own extents in X

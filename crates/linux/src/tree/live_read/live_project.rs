@@ -3,6 +3,7 @@ use agent_desktop_core::{
     AdapterError, ElementState, LiveElement, LiveIdentity, LocatorEvidence, Rect, tree::state,
 };
 
+use super::live_judge::bounds_projection;
 use crate::tree::placement::Placement;
 use crate::tree::placement::extents::is_sentinel;
 use crate::tree::placement::transform::Transform;
@@ -124,11 +125,7 @@ pub(crate) fn live_element(
     }) {
         available_actions.retain(|action| action != "Click");
     }
-    let bounds = if global {
-        global_bounds(read, placement)
-    } else {
-        pointer_rect(read, placement)
-    };
+    let bounds = bounds_projection(read, placement, global);
     Ok(LiveElement {
         identity: LiveIdentity {
             name: evidence.name.clone(),

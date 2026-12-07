@@ -1,18 +1,8 @@
 use super::*;
+use crate::tree::test_support::helpers::p2p_pair;
 
 fn pair() -> (Connection, Connection) {
-    let (client, server) = std::os::unix::net::UnixStream::pair().unwrap();
-    let (client, server) = zbus::block_on(futures_lite::future::zip(
-        zbus::connection::Builder::async_io_unix_stream(client)
-            .p2p()
-            .build(),
-        zbus::connection::Builder::async_io_unix_stream(server)
-            .server(zbus::Guid::generate())
-            .unwrap()
-            .p2p()
-            .build(),
-    ));
-    (client.unwrap(), server.unwrap())
+    p2p_pair(|builder| builder)
 }
 
 fn endpoints(variables: &[(&str, &str)]) -> Endpoints {

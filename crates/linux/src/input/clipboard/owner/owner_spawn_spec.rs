@@ -40,12 +40,7 @@ pub(crate) fn build_command(
     payload_fd: i32,
     parent_env: &dyn Fn(&str) -> Option<String>,
 ) -> Command {
-    let mut command = Command::new(helper);
-    command.env_clear().envs(
-        INHERITED_FROM_PARENT
-            .into_iter()
-            .filter_map(|name| parent_env(name).map(|value| (name, value))),
-    );
+    let mut command = child_command(helper, &INHERITED_FROM_PARENT, parent_env);
     let own = [
         (DISPLAY_VARIABLE, display.to_owned()),
         (DISPLAY_ENV, display.to_owned()),
@@ -54,14 +49,29 @@ pub(crate) fn build_command(
         (PAYLOAD_FD_ENV, payload_fd.to_string()),
         (NONCE_ENV, nonce.to_owned()),
     ];
-    command
-        .envs(own)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+    command.envs(own);
     unsafe {
         command.pre_exec(move || share_with_child(payload_fd));
     }
+    command
+}
+
+pub(crate) fn child_command(
+    program: &Path,
+    inherited: &[&str],
+    parent_env: &dyn Fn(&str) -> Option<String>,
+) -> Command {
+    let mut command = Command::new(program);
+    command
+        .env_clear()
+        .envs(
+            inherited
+                .iter()
+                .filter_map(|name| parent_env(name).map(|value| (*name, value))),
+        )
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
     command
 }
 

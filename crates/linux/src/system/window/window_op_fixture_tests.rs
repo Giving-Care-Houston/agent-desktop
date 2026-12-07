@@ -15,10 +15,9 @@ use crate::system::process::process_facts;
 use crate::system::process::process_lookup::Lookup;
 use crate::system::registry::listed_window::ListedWindow;
 use crate::system::window::native_correlation::fixture::{Shape, frame};
-use crate::system::window::surface_read::owner_of;
-use crate::system::window::surface_state::{
-    Endpoint, SurfaceEvidence, SurfaceState, surface_states,
-};
+use crate::system::window::native_correlation::without_ghosts;
+use crate::system::window::surface_read::{owner_of, without_helpers};
+use crate::system::window::surface_state::{SurfaceEvidence, SurfaceState, surface_states};
 use crate::system::window::window_op::{TxnParts, WindowTxn};
 use crate::system::window::window_op_hold::PlaceStore;
 use crate::system::x11::control::control_send::WindowWrite;
@@ -261,11 +260,6 @@ impl Rig {
             .map(|instance| ProcessIdentity::new(self.child.id(), instance));
         let caps = self.caps.clone();
         let pid = self.child.id();
-        let endpoint = if caps.wayland_desktop() {
-            Endpoint::XWayland
-        } else {
-            Endpoint::X11Native
-        };
         let reads = std::cell::Cell::new(0usize);
         let window = self.windows[0];
         let connection = &self.seam.connection;
@@ -276,17 +270,26 @@ impl Rig {
                 .start_control_read()
                 .finish(deadline)
                 .unwrap_or(X11Read::Unavailable);
+            let (kept, endpoint) = without_helpers(frames.to_vec(), &caps, &native, deadline)?;
+            let kept = without_ghosts(kept, &native);
             let states = surface_states(
-                frames,
+                &kept,
                 &SurfaceEvidence {
                     native: &native,
                     desktops: None,
                     stack: None,
                     endpoint,
-                    generation: 0,
+                    generation: caps.generation(),
                 },
             );
-            let mut state: SurfaceState = states[index].clone();
+            let target = &frames[index].info.id;
+            let Some(mut state) = kept
+                .iter()
+                .zip(states)
+                .find_map(|(listed, state)| (listed.info.id == *target).then_some(state))
+            else {
+                return Ok(SurfaceState::gone());
+            };
             let found = match process_facts::lookup(pid) {
                 Lookup::Found(live) => Some(ProcessIdentity::new(pid, live.instance)),
                 _ => None,

@@ -255,14 +255,24 @@ fn three_stubborn_groups_are_stopped_within_one_shared_bound() {
         .map(|suffix| wait_for_pid(&PathBuf::from(format!("{}-{suffix}", base.display()))))
         .collect();
 
-    let started = Instant::now();
     unsafe { libc::kill(host.id() as i32, libc::SIGTERM) };
+    let mut died: Vec<Option<Instant>> = vec![None; groups.len()];
+    while died.iter().any(Option::is_none) {
+        for (at, group) in died.iter_mut().zip(&groups) {
+            if at.is_none() && !group_has_running_member(*group) {
+                *at = Some(Instant::now());
+            }
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
     host.wait().unwrap();
 
+    let first = died.iter().flatten().min().copied().unwrap();
+    let last = died.iter().flatten().max().copied().unwrap();
     assert!(
-        started.elapsed() < Duration::from_millis(3500),
-        "{:?}",
-        started.elapsed()
+        last - first < Duration::from_millis(1000),
+        "the groups did not die together; a bound per group would space them by the grace: {:?}",
+        last - first
     );
     assert!(groups.iter().all(|group| !group_has_running_member(*group)));
 }

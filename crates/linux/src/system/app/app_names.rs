@@ -1,49 +1,84 @@
-use std::io::Write;
+use std::io::{Read, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-const NAMES_DIR: &str = "agent-desktop-app-names";
+pub(in crate::system) const NAMES_DIR: &str = "agent-desktop-app-names";
 
-/// The name each application's accessibility root answered to, kept per bus
-/// name and process instance in a private directory of the runtime dir. A
-/// stopped process cannot be asked, so the name it resolved by while it
-/// answered is read back from here.
-pub(in crate::system) struct AppNames {
+/// Text kept in a private directory of the runtime dir, one entry per file
+/// stem. A stem names a key and a process instance (`named_stem`,
+/// `instance_stem`), so the entry a stopped process left is read back by key.
+pub(in crate::system) struct RuntimeTextStore {
     dir: PathBuf,
 }
 
-impl AppNames {
-    pub(in crate::system) fn in_runtime_dir() -> Option<Self> {
-        runtime_subdir(NAMES_DIR).map(|dir| Self { dir })
+impl RuntimeTextStore {
+    pub(in crate::system) fn in_runtime_dir(subdir: &str) -> Option<Self> {
+        runtime_subdir(subdir).map(Self::at)
     }
 
-    fn path(&self, bus_name: &str, instance: &str) -> PathBuf {
-        self.dir.join(named_stem(bus_name, instance))
+    pub(in crate::system) fn at(dir: PathBuf) -> Self {
+        Self { dir }
     }
 
-    pub(in crate::system) fn remember(&self, bus_name: &str, instance: &str, name: &str) {
-        let path = self.path(bus_name, instance);
-        if std::fs::read_to_string(&path).is_ok_and(|known| known == name) {
+    pub(in crate::system) fn remember(&self, stem: &str, text: &str) {
+        let path = self.dir.join(stem);
+        if read_private_text(&path).is_some_and(|known| known == text) {
             return;
         }
-        let _ = write_private_atomically(&self.dir, &path, name.as_bytes());
+        let _ = write_private_atomically(&self.dir, &path, text.as_bytes());
     }
 
-    pub(in crate::system) fn recall(&self, bus_name: &str, instance: &str) -> Option<String> {
-        std::fs::read_to_string(self.path(bus_name, instance))
-            .ok()
-            .filter(|name| !name.is_empty())
+    pub(in crate::system) fn recall(&self, stem: &str) -> Option<String> {
+        read_private_text(&self.dir.join(stem)).filter(|text| !text.is_empty())
+    }
+
+    pub(in crate::system) fn forget(&self, stem: &str) {
+        let _ = std::fs::remove_file(self.dir.join(stem));
+    }
+
+    pub(in crate::system) fn dir(&self) -> &Path {
+        &self.dir
     }
 }
 
 static NEXT_PENDING: AtomicU64 = AtomicU64::new(0);
 
+const MAX_ENTRY_BYTES: u64 = 64 * 1024;
+
 /// A directory of this name in the runtime directory, or `None` when the
-/// session has no runtime directory.
+/// session has no runtime directory or it is a symlink, another user's, or
+/// open to group or other users: an entry another user could plant there
+/// would be trusted on read.
 pub(in crate::system) fn runtime_subdir(name: &str) -> Option<PathBuf> {
-    let runtime = std::env::var_os("XDG_RUNTIME_DIR").filter(|dir| !dir.is_empty())?;
-    Some(PathBuf::from(runtime).join(name))
+    runtime_subdir_in(std::env::var_os("XDG_RUNTIME_DIR"), name)
+}
+
+pub(crate) fn runtime_subdir_in(named: Option<std::ffi::OsString>, name: &str) -> Option<PathBuf> {
+    let runtime = PathBuf::from(named.filter(|dir| !dir.is_empty())?);
+    let uid = rustix::process::geteuid().as_raw();
+    (runtime.is_absolute()
+        && crate::system::overlay::renderer::endpoint::private_directory(&runtime, uid))
+    .then(|| runtime.join(name))
+}
+
+/// An entry read without following a symlink and only up to a size no real
+/// entry reaches.
+pub(in crate::system) fn read_private(path: &Path) -> Option<Vec<u8>> {
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+        .ok()?;
+    let mut bytes = Vec::new();
+    file.take(MAX_ENTRY_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    (bytes.len() as u64 <= MAX_ENTRY_BYTES).then_some(bytes)
+}
+
+pub(in crate::system) fn read_private_text(path: &Path) -> Option<String> {
+    String::from_utf8(read_private(path)?).ok()
 }
 
 fn token(text: &str) -> String {
@@ -74,6 +109,7 @@ fn create_pending(path: &Path) -> std::io::Result<(PathBuf, std::fs::File)> {
             .write(true)
             .create_new(true)
             .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW)
             .open(&pending)
         {
             Ok(file) => return Ok((pending, file)),

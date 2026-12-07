@@ -1,4 +1,4 @@
-use agent_desktop_core::{AdapterError, DeliverySemantics, ErrorCode};
+use agent_desktop_core::{AdapterError, DeliveryObservation, DeliverySemantics, ErrorCode};
 use serde_json::{Value, json};
 
 use crate::tree::properties::absence::Failure;
@@ -268,25 +268,18 @@ pub(crate) fn scrub(mut error: AdapterError, written: &str, secure: bool) -> Ada
     error
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Judgement {
-    Verified,
-    EffectNotObserved,
-    Unverified,
-    Unread,
-}
-
 pub(crate) fn judge_effect<T>(
     requested: &T,
     before: Option<&T>,
     after: Option<&T>,
     same: impl Fn(&T, &T) -> bool,
-) -> Judgement {
+    ignored: impl FnOnce() -> AdapterError,
+) -> Result<DeliveryObservation, AdapterError> {
     match after {
-        None => Judgement::Unread,
-        Some(read) if same(read, requested) => Judgement::Verified,
-        Some(read) if before.is_some_and(|old| same(read, old)) => Judgement::EffectNotObserved,
-        Some(_) => Judgement::Unverified,
+        None => Ok(DeliveryObservation::Unread),
+        Some(read) if same(read, requested) => Ok(DeliveryObservation::Verified),
+        Some(read) if before.is_some_and(|old| same(read, old)) => Err(ignored()),
+        Some(_) => Ok(DeliveryObservation::Unverified),
     }
 }
 
@@ -304,6 +297,10 @@ mod mutation_tests;
 #[cfg(test)]
 #[path = "secure_write_tests.rs"]
 mod secure_write_tests;
+
+#[cfg(test)]
+#[path = "secure_rung_tests.rs"]
+mod secure_rung_tests;
 
 #[cfg(test)]
 #[path = "effect_judge_tests.rs"]

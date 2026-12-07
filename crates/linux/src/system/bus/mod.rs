@@ -8,8 +8,8 @@ use zbus::blocking::Connection;
 
 use crate::input::x11::key_settle::{self, AnnouncedClient};
 use crate::system::bus::bus_deadline::within;
-use crate::system::bus::bus_fault::BusFault;
 use crate::system::bus::bus_fault::Stage;
+use crate::system::bus::bus_fault::{BusFault, is_timed_out};
 use crate::system::bus::client_lifecycle::{ClientEvent, ClientState, connect, next};
 use crate::system::context::cached_connection::{self, CachedConnection, Endpoints, SlotState};
 use crate::system::context::service_owner::ServiceOwner;
@@ -27,9 +27,7 @@ pub(crate) fn classify(error: &zbus::Error) -> AdapterError {
 }
 
 pub(crate) fn classify_at(stage: Stage, error: &zbus::Error) -> AdapterError {
-    if let zbus::Error::InputOutput(io) | zbus::Error::Connection(io, _) = error
-        && io.kind() == ErrorKind::TimedOut
-    {
+    if is_timed_out(error) {
         return AdapterError::timeout("The accessibility bus did not answer in time")
             .with_platform_detail(error.to_string());
     }

@@ -5,14 +5,16 @@ use agent_desktop_core::{
     ProcessId,
 };
 
+use super::force::{Progress, Step, next_step};
 use super::refusal::Standing;
 use super::{Admission, Request, admit, refusal};
 use crate::system::menu::menu_surface::NestedDialogs;
-use crate::system::process::liveness::Liveness;
+use crate::system::process::liveness::{Liveness, liveness_of};
 use crate::system::process::ownership::Ownership;
 use crate::system::process::process_facts::ProcessFacts;
 use crate::system::process::process_instance::ProcessInstance;
 use crate::system::process::process_lookup::Lookup;
+use crate::system::signal::Signal;
 use crate::system::x11::control::ControlError;
 use crate::system::x11::protocol::Toplevel;
 use crate::system::x11::protocol::WindowKind;
@@ -181,6 +183,25 @@ fn a_changed_token_is_a_benign_admission_that_reads_no_ownership() {
         );
         assert_eq!(admitted.expect("benign"), Admission::AlreadyGone);
     }
+}
+
+#[test]
+fn an_unreadable_proc_entry_is_no_proof_that_the_process_exited() {
+    let unreadable = liveness_of(Err(()), TOKEN);
+    for force in [false, true] {
+        let error = admit(
+            &request(force),
+            || unreadable,
+            proven,
+            || Lookup::Unreadable,
+        )
+        .expect_err("refused, not already gone");
+        untouched(&error, ErrorCode::ActionFailed);
+    }
+    assert_eq!(
+        next_step(&Progress::default(), unreadable, std::time::Duration::ZERO),
+        Step::Send(Signal::Term)
+    );
 }
 
 #[test]

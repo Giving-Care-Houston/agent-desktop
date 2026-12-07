@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use zbus::Connection;
 use zbus::zvariant::{OwnedValue, Value};
 
-const MENU_INTERFACE: &str = "com.canonical.dbusmenu";
+pub(super) const MENU_INTERFACE: &str = "com.canonical.dbusmenu";
 const MAX_DEPTH: usize = 16;
 const MAX_ENTRIES: usize = 2_000;
 

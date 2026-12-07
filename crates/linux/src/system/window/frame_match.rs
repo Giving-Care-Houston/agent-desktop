@@ -1,3 +1,4 @@
+use crate::tree::placement::extents::aimable;
 use crate::tree::properties::toolkit_id::ToolkitId;
 use crate::tree::properties::toolkit_trust::reports_global_position;
 use crate::tree::surfaces::top_level::is_top_level;
@@ -38,9 +39,7 @@ fn same_size(left: Extents, right: Extents) -> bool {
 }
 
 fn unnamed_client(frame: &FrameFacts, clients: &[X11Client]) -> Vec<u32> {
-    let Some(size) = frame.extents.filter(|size| {
-        size.width > 0 && size.height > 0 && size.x != i32::MIN && size.y != i32::MIN
-    }) else {
+    let Some(size) = frame.extents.filter(|size| aimable(*size)) else {
         return Vec::new();
     };
     let matching: Vec<u32> = clients
@@ -175,8 +174,7 @@ pub(crate) fn same_geometry(frame: &FrameFacts, client: &X11Client) -> bool {
 
 fn size(node: &RawNode) -> Option<(i32, i32)> {
     let bounds = node.extents.present()?;
-    (bounds.width > 0 && bounds.height > 0 && bounds.x != i32::MIN && bounds.y != i32::MIN)
-        .then_some((bounds.width, bounds.height))
+    aimable(*bounds).then_some((bounds.width, bounds.height))
 }
 
 /// An unnamed showing top-level without global positions may identify an X11
@@ -222,17 +220,6 @@ pub(crate) fn client_origin(client: &X11Client) -> Option<(i32, i32)> {
         bounds.x.checked_add(client.shadow.0)?,
         bounds.y.checked_add(client.shadow.1)?,
     ))
-}
-
-pub(crate) fn visible_size(client: &X11Client) -> Option<Extents> {
-    let (left, top, right, bottom) = client.shadow;
-    let bounds = client.bounds?;
-    Some(Extents {
-        x: 0,
-        y: 0,
-        width: bounds.width.checked_sub(left)?.checked_sub(right)?,
-        height: bounds.height.checked_sub(top)?.checked_sub(bottom)?,
-    })
 }
 
 /// Where the X11 client `id` sits, or `None` when it is not listed or its

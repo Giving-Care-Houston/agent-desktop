@@ -85,22 +85,6 @@ fn a_stopped_process_is_app_unresponsive_and_names_the_process() {
 }
 
 #[test]
-fn a_standard_window_is_grabbed_as_its_frame_at_its_own_origin() {
-    let plan = plan_of(
-        &framed(),
-        bounds(100.0, 100.0, 1000.0, 737.0),
-        false,
-        CLIENT,
-    )
-    .expect("a plan");
-    assert_eq!(plan.drawable, FRAME);
-    assert_eq!(
-        (plan.area.x, plan.area.y, plan.area.width, plan.area.height),
-        (0, 0, 1002, 739)
-    );
-}
-
-#[test]
 fn a_client_side_shadow_is_cropped_from_the_captured_client_area() {
     let mut client = drawable(extents(1, 38, 1000, 700), Some(FRAME), MapState::Viewable);
     client.shadow = Some(FrameExtents {
@@ -284,9 +268,26 @@ fn unproven() -> Option<Rect> {
 }
 
 #[test]
-fn bounds_no_drawable_matches_still_return_the_frame_from_screenshot() {
+fn bounds_no_drawable_matches_return_the_client_area_from_screenshot() {
     let plan = plan_of(&framed(), unproven(), false, CLIENT).expect("a plan");
-    assert_eq!(plan.drawable, FRAME);
+    assert_eq!(plan.drawable, CLIENT);
+    assert_eq!((plan.area.width, plan.area.height), (1000, 700));
+}
+
+#[test]
+fn a_window_manager_frame_with_invisible_borders_is_not_captured_when_bounds_name_the_client() {
+    let client = drawable(extents(14, 49, 600, 900), Some(FRAME), MapState::Viewable);
+    let frame = drawable(extents(26, 20, 628, 966), None, MapState::Viewable);
+    let geometry = geometry_of(&client, Some((FRAME, &frame)), false).expect("a geometry");
+    for strict in [false, true] {
+        let plan =
+            plan_of(&geometry, bounds(40.0, 69.0, 600.0, 900.0), strict, CLIENT).expect("a plan");
+        assert_eq!(plan.drawable, CLIENT);
+        assert_eq!(
+            (plan.area.x, plan.area.y, plan.area.width, plan.area.height),
+            (0, 0, 600, 900)
+        );
+    }
 }
 
 #[test]
@@ -306,9 +307,9 @@ fn bounds_no_drawable_matches_refuse_the_debug_frame() {
 
 #[test]
 fn missing_bounds_refuse_the_debug_frame_but_not_screenshot() {
-    for (geometry, expected) in [(framed(), FRAME), (bare(), CLIENT)] {
+    for geometry in [framed(), bare()] {
         let plan = plan_of(&geometry, None, false, CLIENT).expect("a plan");
-        assert_eq!(plan.drawable, expected);
+        assert_eq!(plan.drawable, CLIENT);
         let error = plan_of(&geometry, None, true, CLIENT).expect_err("unproven");
         assert_eq!(error.code, ErrorCode::ActionFailed);
     }
@@ -319,7 +320,15 @@ fn bounds_that_fit_the_frame_return_the_frame_and_bounds_that_fit_the_client_the
     let frame =
         plan_of(&framed(), bounds(100.0, 100.0, 1000.0, 737.0), true, CLIENT).expect("a plan");
     assert_eq!(frame.drawable, FRAME);
-    assert_eq!(frame.area.width, 1002);
+    assert_eq!(
+        (
+            frame.area.x,
+            frame.area.y,
+            frame.area.width,
+            frame.area.height
+        ),
+        (0, 0, 1002, 739)
+    );
     let client =
         plan_of(&framed(), bounds(100.0, 138.0, 1000.0, 700.0), true, CLIENT).expect("a plan");
     assert_eq!(client.drawable, CLIENT);

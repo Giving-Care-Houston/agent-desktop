@@ -5,6 +5,7 @@ use agent_desktop_core::Deadline;
 use futures_util::future::join3;
 use zbus::Connection;
 
+use super::display_bounds;
 use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
 use crate::system::window::surface_share::read_surface_shared;
 use crate::system::x11::popup_owner::PopupOwner;
@@ -169,10 +170,7 @@ pub(crate) fn placement(
     }
     let pending = MonitorReader::new(caps).start_read();
     let mut placed = place(caps, bus, element, deadline);
-    placed.displays = match pending.finish(deadline) {
-        Some(Ok(monitors)) => Some(monitors.into_iter().map(|monitor| monitor.bounds).collect()),
-        _ => None,
-    };
+    placed.displays = display_bounds(pending, deadline);
     placed
 }
 
@@ -296,12 +294,13 @@ fn place(
     let skipped = placed.frame_iconified == Some(true) || (wholly_outside(&placed) && global);
     let window = std::cell::Cell::new(FrameWindow::Unknown);
     let transform = std::cell::Cell::new(None);
+    let popup_frame = crate::tree::placement::popup_frame::uses_popup_origin(
+        read.role,
+        &placed.toolkit,
+        element.is_menu_target(),
+    );
     let (popup_origin, x11) = select_frame_origin(
-        crate::tree::placement::popup_frame::uses_popup_origin(
-            read.role,
-            &placed.toolkit,
-            element.is_menu_target(),
-        ),
+        popup_frame,
         placed.frame,
         |size| {
             DisplayReader::new(caps).popup_origin(
@@ -330,11 +329,7 @@ fn place(
         },
     );
     if popup_origin.is_none()
-        && crate::tree::placement::popup_frame::uses_popup_origin(
-            read.role,
-            &placed.toolkit,
-            element.is_menu_target(),
-        )
+        && popup_frame
         && placed.frame.is_some_and(|logical| {
             DisplayReader::new(caps).popup_is_scaled(
                 frame.pid(),

@@ -8,7 +8,6 @@ use super::resolve_errors::{
 use crate::system::bus::window_id;
 use crate::system::process::process_lookup::Lookup;
 use crate::tree::AtspiElement;
-use crate::tree::element::ancestry;
 use crate::tree::properties::absence::Failure;
 use crate::tree::properties::absence::failure;
 
@@ -56,9 +55,11 @@ impl StoredWindow {
 
     /// The window root, its own frame, at the address the id was made from.
     pub(crate) fn frame(&self) -> AtspiElement {
-        let mut frame = AtspiElement::new(self.bus.as_str(), self.path.as_str(), self.pid);
-        frame.set_ancestry(ancestry::of_root(&frame));
-        frame
+        crate::tree::menu::observe_menu::rooted(&AtspiElement::new(
+            self.bus.as_str(),
+            self.path.as_str(),
+            self.pid,
+        ))
     }
 
     /// Checks the process the window id points at is the one the ref was taken

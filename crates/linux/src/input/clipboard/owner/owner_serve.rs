@@ -1,5 +1,5 @@
 use super::owner_request::{Answerer, Chunk, Reply, Request, TRANSFER_IDLE, Transfers};
-use crate::input::clipboard::incr::IncrSender;
+use crate::input::clipboard::owner::owner_request::IncrSender;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum OwnerEvent {

@@ -5,7 +5,7 @@ use agent_desktop_core::BoundsSpace;
 use agent_desktop_core::{AdapterError, Deadline, ErrorCode};
 
 use super::calibrate::{pointer_bounds, popup_origin};
-use super::transform::{Quarter, Transform};
+use super::transform::{Calibration, Quarter, Transform};
 use crate::system::display::session_capabilities::SessionCapabilities;
 use crate::system::window::surface_share::read_surface_shared;
 use crate::system::window::surface_state::{Placement, SurfaceState};
@@ -230,12 +230,46 @@ fn place_from(state: &SurfaceState) -> Option<FramePlace> {
     })
 }
 
-/// Puts the node rectangles of a finished walk where a pointer can be aimed
-/// when the application's toolkit reports no global position. A toolkit with
-/// global positions is left as read. Anything else gets its window-coordinate
-/// rectangles moved to the window's X11 client origin, the window itself gets
-/// the rectangle its client draws, and the rectangles it cannot place are
-/// dropped.
+/// The measured transform of the frame a global-position toolkit's nodes sit
+/// in, when its surface has one.
+fn global_calibration(
+    (bus, caps): (&SharedBus, &Arc<SessionCapabilities>),
+    element: &AtspiElement,
+    deadline: Deadline,
+) -> Result<Option<Calibration>, AdapterError> {
+    let Some(frame) = element.frame() else {
+        return Ok(None);
+    };
+    let read = geometry_or_unknown(read_surface_shared(bus, caps, frame, deadline))?;
+    Ok(read.and_then(|(_, state)| state.transform().calibration().copied()))
+}
+
+/// Maps a global-position toolkit's own extents to X pixels through the
+/// frame's transform, the one mapping `get` and pointer aim use.
+fn place_global(root: &mut WalkedNode<ObservedRead>, calibration: Option<Calibration>) {
+    let Some(calibration) = calibration else {
+        return;
+    };
+    for_each_read(root, &mut |read| {
+        let Field::Present(extents) = read.node.extents else {
+            return;
+        };
+        if is_sentinel(extents) {
+            return;
+        }
+        read.node.extents = calibration.to_device(extents).map_or_else(
+            || Field::Failed("Screen position could not be established".to_owned()),
+            Field::Present,
+        );
+    });
+}
+
+/// Puts the node rectangles of a finished walk where a pointer can be aimed.
+/// A toolkit with global positions keeps its own rectangles, mapped through
+/// the frame's measured transform when there is one. Anything else gets its
+/// window-coordinate rectangles moved to the window's X11 client origin, the
+/// window itself gets the rectangle its client draws, and the rectangles it
+/// cannot place are dropped.
 pub(crate) fn place_nodes(
     bus: &SharedBus,
     caps: &Arc<SessionCapabilities>,
@@ -260,6 +294,8 @@ pub(crate) fn place_nodes(
         read_toolkit(connection.inner(), &app_root),
     ))?;
     if reports_global_position(&toolkit) {
+        let calibration = global_calibration((bus, caps), &element, deadline)?;
+        place_global(&mut walk.root, calibration);
         return Ok(());
     }
     let place = place_of(

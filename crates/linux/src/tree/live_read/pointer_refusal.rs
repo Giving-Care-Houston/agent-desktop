@@ -5,7 +5,7 @@ use serde_json::json;
 
 use super::live_judge::bounds_projection;
 use super::live_project::pointer_rect;
-use crate::input::wayland::remote_desktop::semantic_action_refusal;
+use crate::input::wayland::desktop_error::semantic_action_refusal;
 use crate::system::SharedBus;
 use crate::system::display::session_capabilities::SessionCapabilities;
 use crate::tree::atspi_element;
@@ -21,7 +21,8 @@ use agent_desktop_core::Rect;
 /// The refusal for a target whose window shares its title with a twin that
 /// nothing tells apart, or whose scale and place could not be proved, read
 /// from one node and the pointer placement. A node with a pointer rectangle
-/// proves nothing.
+/// proves nothing. A measured window whose X11 client could not be read has
+/// no origin to aim from.
 pub(crate) fn refusal_of(node: &NodeEvidence, placed: &Placement) -> Option<AdapterError> {
     if pointer_rect(&node.read, placed).is_some() {
         return None;
@@ -31,6 +32,9 @@ pub(crate) fn refusal_of(node: &NodeEvidence, placed: &Placement) -> Option<Adap
     }
     match placed.transform {
         Some(Transform::Uncalibrated(reason)) => Some(display_mapping(reason)),
+        Some(Transform::Calibrated(_)) if placed.x11.is_none() && placed.popup_origin.is_none() => {
+            Some(display_mapping(Uncalibrated::NoNativeEvidence))
+        }
         Some(Transform::Calibrated(_)) | None => None,
     }
 }
@@ -94,7 +98,7 @@ pub(crate) fn bounds_via(
     } else {
         reader.pointer_placement(element, deadline)
     };
-    Ok(bounds_projection(&node, &placed, global))
+    Ok(bounds_projection(&node.read, &placed, global))
 }
 
 pub(crate) fn get_element_bounds(

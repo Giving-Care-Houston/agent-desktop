@@ -11,7 +11,7 @@ use crate::tree::element::ancestry::encode;
 use crate::tree::menu::menu_context::MenuContext;
 use crate::tree::menu::menu_context::stamp_retained_object;
 use crate::tree::vocabulary::resolve_vocabulary;
-use crate::tree::vocabulary::states::{StateBits, TRANSIENT};
+use crate::tree::vocabulary::states::TRANSIENT;
 use crate::tree::{Extents, Field, ObservedRead, Walk, WalkLimits, WalkedNode};
 
 /// The extents as evidence a ref can hold. A rectangle core cannot store (a
@@ -58,7 +58,17 @@ struct Projector<'a> {
     with_capabilities: bool,
 }
 
-impl Projector<'_> {
+impl<'a> Projector<'a> {
+    fn new(limits: &'a WalkLimits, guid: &'a str, with_capabilities: bool) -> Self {
+        Self {
+            limits,
+            guid,
+            stats: LocatorStats::default(),
+            session: SessionCapabilities::current(),
+            with_capabilities,
+        }
+    }
+
     fn capped(&mut self, field: LocatorField<String>) -> LocatorField<String> {
         match field {
             LocatorField::Known(text) => {
@@ -72,12 +82,18 @@ impl Projector<'_> {
 
     fn failures_of(read: &ObservedRead) -> u64 {
         let label = matches!(read.label, crate::tree::LabelOutcome::Failed);
-        (read.node.failed_reads() + usize::from(read.value.value.is_failed()) + usize::from(label))
-            as u64
+        (read.node.failures().len()
+            + usize::from(read.value.value.is_failed())
+            + usize::from(label)) as u64
     }
 
     fn evidence_of(&mut self, read: &ObservedRead, in_web_document: bool) -> LocatorEvidence {
-        let vocabulary = resolve_vocabulary(&read.node, &read.label, in_web_document);
+        let vocabulary = resolve_vocabulary(
+            &read.node,
+            &read.label,
+            in_web_document,
+            self.limits.root.view_ids,
+        );
         let truncated_value = u64::from(read.value.truncated);
         self.stats.traversal.limits.text_hits += truncated_value;
         let identifiers = vocabulary.identifiers.identifiers().len() as u64;
@@ -160,8 +176,8 @@ impl Projector<'_> {
 fn is_transient(node: &crate::tree::RawNode) -> bool {
     node.traits
         .states
-        .present()
-        .is_some_and(|words| StateBits::new(words).has(TRANSIENT))
+        .state_bits()
+        .is_some_and(|bits| bits.has(TRANSIENT))
 }
 
 /// The evidence of one node read, exactly as a walk projects it: a ref taken
@@ -174,14 +190,7 @@ pub(crate) fn project_node(
     limits: &WalkLimits,
     guid: &str,
 ) -> LocatorEvidence {
-    Projector {
-        limits,
-        guid,
-        stats: LocatorStats::default(),
-        session: SessionCapabilities::current(),
-        with_capabilities: true,
-    }
-    .evidence_of(read, in_web_document)
+    Projector::new(limits, guid, true).evidence_of(read, in_web_document)
 }
 
 /// `project_node` for a read that decides identity alone: the capability
@@ -192,14 +201,7 @@ pub(crate) fn project_identity_node(
     limits: &WalkLimits,
     guid: &str,
 ) -> LocatorEvidence {
-    Projector {
-        limits,
-        guid,
-        stats: LocatorStats::default(),
-        session: SessionCapabilities::current(),
-        with_capabilities: false,
-    }
-    .evidence_of(read, in_web_document)
+    Projector::new(limits, guid, false).evidence_of(read, in_web_document)
 }
 
 /// Turns a finished walk into core's observed subtree and the statistics of
@@ -222,13 +224,7 @@ pub(crate) fn project_with(
     displays: Option<&[Extents]>,
     guid: &str,
 ) -> (ObservedSubtree, LocatorStats) {
-    let mut projector = Projector {
-        limits,
-        guid,
-        stats: LocatorStats::default(),
-        session: SessionCapabilities::current(),
-        with_capabilities: true,
-    };
+    let mut projector = Projector::new(limits, guid, true);
     let counts = walk.counts;
     projector.stats.traversal.nodes_visited = walk.node_count as u64;
     projector.stats.traversal.max_raw_depth = u8::try_from(walk.max_depth).unwrap_or(u8::MAX);

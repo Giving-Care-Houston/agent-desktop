@@ -177,10 +177,9 @@ fn pause_unless_cancelled(total: Duration) -> bool {
 
 fn attempt_with_reset_retry<T>(
     mut attempt: impl FnMut() -> Result<T, ConnectError>,
-    attempts: u32,
     pause: Duration,
 ) -> Result<T, ConnectError> {
-    let mut remaining = attempts.max(1);
+    let mut remaining = RESET_RETRY_ATTEMPTS;
     loop {
         let error = match attempt() {
             Ok(value) => return Ok(value),
@@ -230,7 +229,6 @@ fn connect_with(
     let targets = resolve_targets(&parsed, &mut resolve);
     attempt_with_reset_retry(
         || connect_resolved(&targets, usize::from(parsed.screen), parsed.display),
-        RESET_RETRY_ATTEMPTS,
         RESET_RETRY_PAUSE,
     )
 }

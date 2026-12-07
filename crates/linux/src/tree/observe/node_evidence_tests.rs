@@ -194,3 +194,20 @@ fn pointer_evidence_reads_bounds_and_state_once_without_children_or_actions() {
     assert_eq!(counts.children.load(Ordering::SeqCst), 0);
     assert_eq!(counts.actions.load(Ordering::SeqCst), 2);
 }
+
+#[test]
+fn the_id_attribute_names_a_view_only_where_the_root_toolkit_reports_view_ids() {
+    let mut read = read_of(PUSH_BUTTON, "", &["click"]);
+    read.node.attributes = attributes(&[("id", "view_1026")]);
+    let other = project_node(&read, false, &WalkLimits::default(), "");
+    assert!(other.identifiers.identifiers().is_empty());
+    let reporting = WalkLimits {
+        root: crate::tree::walk::root_facts::RootFacts {
+            in_web: false,
+            view_ids: true,
+        },
+        ..WalkLimits::default()
+    };
+    let chromium = project_node(&read, false, &reporting, "");
+    assert_eq!(chromium.identifiers.identifiers().len(), 1);
+}

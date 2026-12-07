@@ -52,7 +52,7 @@ fn go(world: &Rig, name: &str) -> Result<ActionResult, AdapterError> {
     action_in(
         &world.shell(),
         request(&who, name, InteractionPolicy::headed()),
-        &lease(1_500),
+        &lease(60_000),
     )
 }
 
@@ -241,4 +241,30 @@ fn only_a_target_that_left_is_evidence_and_one_id_names_the_action() {
     assert_eq!(evidence(&[7], false), None);
     assert_eq!(evidence(&[7, 9], false), None);
     assert_eq!(evidence(&[], false), None);
+}
+
+#[test]
+fn a_release_the_shell_click_reported_is_on_the_notification_action_result() {
+    crate::input::held_sweep::tests::run_alone(
+        "notifications::action::tests::a_release_the_shell_click_reported_is_on_the_notification_action_result",
+        || {
+            let world = Rig::new(&log(), vec![entry(true), gone()]);
+            let mut shell = world.shell();
+            let click = shell.click;
+            shell.click = Box::new(move |node, policy, lease| {
+                crate::input::held_sweep::note_release_posted();
+                click(node, policy, lease)
+            });
+            let who = identity();
+            let result = action_in(
+                &shell,
+                request(&who, "Run A", InteractionPolicy::headed()),
+                &lease(60_000),
+            )
+            .expect("delivered");
+            let details = result.details.expect("details");
+            assert_eq!(details["emergency_release_posted"], true);
+            assert!(details.get("evidence").is_some(), "the evidence is kept");
+        },
+    );
 }

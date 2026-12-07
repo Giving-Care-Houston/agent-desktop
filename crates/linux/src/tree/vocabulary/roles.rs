@@ -1,11 +1,11 @@
 use super::identity::is_gtk_switch;
 use super::role_numbers::{LANDMARK, LIST, PUSH_BUTTON, TERMINAL, TEXT};
-use super::states::{EDITABLE, FOCUSABLE, HAS_POPUP, READ_ONLY, StateBits};
+use super::states::{EDITABLE, FOCUSABLE, HAS_POPUP, READ_ONLY};
+use crate::tree::interfaces::SELECTION_INTERFACE;
 use crate::tree::properties::field::{AttributeRead, first_xml_role};
 use crate::tree::{Field, NodeTraits};
 use agent_desktop_core::{LocatorField, Role};
 
-const SELECTION_INTERFACE: &str = "org.a11y.atspi.Selection";
 const LANDMARK_TOKENS: [&str; 7] = [
     "banner",
     "main",
@@ -17,9 +17,7 @@ const LANDMARK_TOKENS: [&str; 7] = [
 ];
 
 fn has_state(states: &Field<Vec<u32>>, bit: u32) -> bool {
-    states
-        .present()
-        .is_some_and(|words| StateBits::new(words).has(bit))
+    states.state_bits().is_some_and(|bits| bits.has(bit))
 }
 
 fn text_role(states: &Field<Vec<u32>>) -> Role {
@@ -47,9 +45,7 @@ fn push_button_role(states: &Field<Vec<u32>>) -> Role {
 }
 
 fn list_role(interfaces: &Field<Vec<String>>) -> Role {
-    let selectable = interfaces
-        .present()
-        .is_some_and(|names| names.iter().any(|name| name == SELECTION_INTERFACE));
+    let selectable = interfaces.lists(SELECTION_INTERFACE);
     if selectable {
         Role::ListBox
     } else {
@@ -83,8 +79,10 @@ pub(crate) fn role_of(
 }
 
 /// The role token of a node, or unknown when the role read failed. That is
-/// not the canonical `unknown` role: it says nothing was read. A GTK switch
-/// is a check box by number but a `switch` by role, as on macOS and Windows.
+/// not the canonical `unknown` role: it says nothing was read. A switch is a
+/// `switch`, as on macOS and Windows: by its own role number where the bus
+/// has one (at-spi2-core 2.56 and later), and by its GTK role name where an
+/// older bus makes it a check box.
 pub(crate) fn resolve_role(
     traits: &NodeTraits,
     attributes: &AttributeRead,
@@ -133,7 +131,7 @@ pub(crate) fn base_role(number: u32) -> Role {
         54 | 102 => Role::Status,
         55 => Role::Table,
         60 | 61 | 82 | 92 | 93 | 94 | 96 => Role::Document,
-        62 => Role::Switch,
+        62 | 130 => Role::Switch,
         63 => Role::Toolbar,
         64 => Role::Tooltip,
         65 | 66 => Role::Outline,

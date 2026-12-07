@@ -4,7 +4,7 @@ use agent_desktop_core::LocatorEvidence;
 
 use super::Placement;
 use super::visibility::placed_states;
-use crate::tree::vocabulary::states::{ICONIFIED, StateBits};
+use crate::tree::vocabulary::states::ICONIFIED;
 use crate::tree::{AtspiElement, Extents, ObservedRead, WalkedNode};
 
 /// Geometry has already passed the toolkit trust rule in node_position.
@@ -34,8 +34,8 @@ impl<'a> SnapshotVisibility<'a> {
                         .node
                         .traits
                         .states
-                        .present()
-                        .map(|words| StateBits::new(words).has(ICONIFIED)),
+                        .state_bits()
+                        .map(|bits| bits.has(ICONIFIED)),
                 ),
             );
             pending.extend(&node.children);

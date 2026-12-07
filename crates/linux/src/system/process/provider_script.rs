@@ -13,22 +13,26 @@ pub(crate) fn run_provider_script(
 ) -> Result<ProviderScriptOutput, AdapterError> {
     let deadline = Deadline::from_duration(request.timeout)
         .map_err(|_| AdapterError::timeout(TIMEOUT_MESSAGE).with_suggestion(TIMEOUT_SUGGESTION))?;
-    let mut env: Vec<(String, String)> = INHERITED_ENV
+    let mut env: Vec<_> = INHERITED_ENV
         .iter()
-        .filter_map(|key| {
-            let value = std::env::var_os(key)?;
-            Some(((*key).to_owned(), value.to_string_lossy().into_owned()))
-        })
+        .filter_map(|key| Some(((*key).into(), std::env::var_os(key)?)))
         .collect();
-    env.extend(request.env.iter().cloned());
+    env.extend(request.env.iter().map(|(k, v)| (k.into(), v.into())));
     let mut args = vec![request.script.to_string_lossy().into_owned()];
     args.extend(request.args.iter().cloned());
+    let policy = if forwards_stdin(&request.args) {
+        bounded_command::RunPolicy::piped().forwarding_stdin()
+    } else {
+        bounded_command::RunPolicy::piped()
+    };
     let command = BoundedCommand {
         program: "/bin/sh".into(),
         args,
         env,
         working_dir: request.working_dir.clone(),
         deadline,
+        stdin: None,
+        policy,
     };
     let output =
         bounded_command::run(&command).map_err(|error| map_runner_error(error, request))?;
@@ -37,6 +41,11 @@ pub(crate) fn run_provider_script(
         stdout: output.stdout,
         stderr_tail: String::from_utf8_lossy(&output.stderr_tail).into_owned(),
     })
+}
+
+fn forwards_stdin(args: &[String]) -> bool {
+    args.first().map(String::as_str) == Some("exec")
+        && unsafe { libc::isatty(libc::STDIN_FILENO) } == 0
 }
 
 fn map_runner_error(mut error: AdapterError, request: &ProviderScriptRequest) -> AdapterError {

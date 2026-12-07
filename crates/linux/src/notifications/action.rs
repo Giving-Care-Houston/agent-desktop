@@ -55,7 +55,9 @@ pub(crate) fn action_in(
         None => Session::open(shell, request.policy, lease)?,
     };
     let result = press(shell, (&request, wanted), first.entry(), lease);
-    session.finish(result)
+    session
+        .finish(result)
+        .map(crate::input::held_sweep::with_release_details)
 }
 
 fn press(

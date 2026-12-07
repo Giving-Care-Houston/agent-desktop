@@ -1,6 +1,7 @@
 use agent_desktop_core::{WindowInfo, WindowState};
 
 use super::*;
+use agent_desktop_core::ErrorCode;
 
 fn silent_ownership_is_protected(
     launched: impl FnOnce() -> Result<bool, AdapterError>,
@@ -32,11 +33,11 @@ use std::os::unix::net::UnixListener;
 #[test]
 fn socket_ownership_belongs_to_the_listener_process_not_its_name() {
     let path = std::env::temp_dir().join(format!("ad-owner-{}.sock", std::process::id()));
-    let listener = UnixListener::bind(&path).unwrap();
     let mut child = std::process::Command::new("/bin/sleep")
         .arg("30")
         .spawn()
         .unwrap();
+    let listener = UnixListener::bind(&path).unwrap();
     let own = owns_socket(std::process::id(), &path);
     let unrelated = owns_socket(child.id(), &path);
     child.kill().unwrap();

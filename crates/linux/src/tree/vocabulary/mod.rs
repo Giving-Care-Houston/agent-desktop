@@ -33,6 +33,7 @@ pub(crate) fn resolve_vocabulary(
     node: &RawNode,
     label: &LabelOutcome,
     in_web_document: bool,
+    root_view_ids: bool,
 ) -> ResolvedVocabulary {
     let traits = &node.traits;
     let placeholder = read_placeholder(&node.properties, &traits.role, &node.attributes);
@@ -57,6 +58,7 @@ pub(crate) fn resolve_vocabulary(
                 &own_accessible_id(&node.properties.accessible_id, place),
                 &node.attributes,
                 in_web_document,
+                root_view_ids,
             ),
             place,
         )

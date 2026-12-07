@@ -1,6 +1,6 @@
 use super::item::ItemEvidence;
 use super::menu_layout::Layout;
-use super::node_evidence::{ITEM_ROLE, fresh, item_states};
+use super::node_evidence::{ITEM_ROLE, fresh, item_states, name_field};
 use super::{TrayTarget, call, item, menu_layout, node_evidence, watcher};
 use agent_desktop_core::{AdapterError, Deadline, ErrorCode, ObservedSubtree};
 
@@ -84,7 +84,7 @@ impl TrayView {
             .map(|item| {
                 let evidence = fresh(
                     ITEM_ROLE,
-                    &item.evidence.title,
+                    name_field(&item.evidence.title),
                     &item.target,
                     item_states(item.evidence.passive, Vec::new()),
                     node_evidence::actions(&item.evidence.methods),

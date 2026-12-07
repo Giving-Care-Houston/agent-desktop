@@ -6,8 +6,7 @@ use agent_desktop_core::{
 };
 
 use super::mutation::{
-    Judgement, WriteKind, WriteReply, effect_not_observed, guarded, judge_effect, scrub,
-    with_value_chars,
+    WriteKind, WriteReply, effect_not_observed, guarded, judge_effect, scrub, with_value_chars,
 };
 use super::write_call::{Call, invoke};
 use crate::actions::call::Target;
@@ -130,12 +129,13 @@ pub(crate) fn observe(
     after: Option<&str>,
     expected: &str,
 ) -> Result<DeliveryObservation, AdapterError> {
-    match judge_effect(&expected, before.as_ref(), after.as_ref(), |a, b| a == b) {
-        Judgement::Unread => Ok(DeliveryObservation::Unread),
-        Judgement::Verified => Ok(DeliveryObservation::Verified),
-        Judgement::EffectNotObserved => Err(write_ignored()),
-        Judgement::Unverified => Ok(DeliveryObservation::Unverified),
-    }
+    judge_effect(
+        &expected,
+        before.as_ref(),
+        after.as_ref(),
+        |a, b| a == b,
+        write_ignored,
+    )
 }
 
 fn after_delete(cause: Option<AdapterError>) -> AdapterError {

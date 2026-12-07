@@ -1,9 +1,10 @@
-pub(crate) mod kept_session;
-pub(crate) mod key_session;
-pub(crate) mod keysym_send;
+mod compositor_owner;
+pub(crate) mod desktop_error;
+pub(crate) mod edge_send;
 pub(crate) mod layout;
 pub(crate) mod pointer_send;
 pub(crate) mod remote_desktop;
+pub(crate) mod sink;
 
 #[cfg(test)]
-mod fake_session;
+mod mutter_peer;

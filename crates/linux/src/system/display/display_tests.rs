@@ -1,6 +1,6 @@
 use agent_desktop_core::ErrorCode;
 
-use super::{decide, decide_x11, fault_error};
+use super::{decide_x11, fault_error, unavailable};
 use crate::system::display::backend::LogicalMonitor;
 use crate::system::display::display_error::DisplayCause;
 use crate::system::display::session_capabilities::DesktopTransport;
@@ -43,10 +43,9 @@ fn wayland() -> DesktopTransport {
 
 #[test]
 fn the_measured_virtual_monitor_reports_name_bounds_primary_and_one_scale() {
-    let displays = decide(
-        &x11(),
-        Some(vec![monitor("Virtual1", &["Virtual1"], 0, 1280, true)]),
-        None,
+    let displays = decide_x11(
+        Ok(vec![monitor("Virtual1", &["Virtual1"], 0, 1280, true)]),
+        Ok(None),
     )
     .expect("monitors read");
     let [display] = displays.as_slice() else {
@@ -72,7 +71,7 @@ fn mutter_scale_matches_on_a_shared_connector_and_missing_monitors_keep_one() {
         monitor("HDMI-1", &["HDMI-1"], 1920, 1920, false),
     ];
     let mutter = vec![logical(&["DP-1"], 2.0, true)];
-    let displays = decide(&x11(), Some(monitors), Some(mutter)).expect("read");
+    let displays = decide_x11(Ok(monitors), Ok(Some(mutter))).expect("read");
     assert_eq!(displays[0].scale, 2.0);
     assert_eq!(displays[1].scale, 1.0);
 }
@@ -81,7 +80,7 @@ fn mutter_scale_matches_on_a_shared_connector_and_missing_monitors_keep_one() {
 fn mutter_scale_also_matches_a_randr_monitor_named_for_its_output() {
     let monitors = vec![monitor("auto", &["eDP-1"], 0, 1920, true)];
     let mutter = vec![logical(&["eDP-1"], 1.5, true)];
-    let displays = decide(&x11(), Some(monitors), Some(mutter)).expect("read");
+    let displays = decide_x11(Ok(monitors), Ok(Some(mutter))).expect("read");
     assert_eq!(displays[0].scale, 1.5);
 }
 
@@ -91,7 +90,7 @@ fn the_primary_monitor_sorts_first_even_when_listed_last() {
         monitor("HDMI-1", &["HDMI-1"], 1920, 1920, false),
         monitor("DP-1", &["DP-1"], 0, 1920, true),
     ];
-    let displays = decide(&x11(), Some(monitors), None).expect("read");
+    let displays = decide_x11(Ok(monitors), Ok(None)).expect("read");
     assert!(displays[0].is_primary);
     assert_eq!(displays[0].id, "DP-1");
 }
@@ -102,7 +101,7 @@ fn a_server_that_flags_no_primary_makes_its_first_monitor_primary() {
         monitor("screen", &["screen"], 0, 1280, false),
         monitor("HDMI-1", &["HDMI-1"], 1280, 1920, false),
     ];
-    let displays = decide(&x11(), Some(monitors), None).expect("read");
+    let displays = decide_x11(Ok(monitors), Ok(None)).expect("read");
     assert_eq!(displays.iter().filter(|d| d.is_primary).count(), 1);
     assert_eq!(displays[0].id, "screen");
     assert!(displays[0].is_primary);
@@ -110,60 +109,32 @@ fn a_server_that_flags_no_primary_makes_its_first_monitor_primary() {
 
 #[test]
 fn an_x11_read_failure_is_an_error_not_an_empty_list() {
-    let error = decide(&x11(), None, None).expect_err("unreadable");
+    let error = unavailable(&x11()).expect_err("unreadable");
     assert_eq!(error.code, ErrorCode::Internal);
 }
 
 #[test]
 fn a_wayland_session_without_mutter_is_platform_not_supported() {
-    let error = decide(&wayland(), Some(vec![]), None).expect_err("no mutter");
+    let error = unavailable(&wayland()).expect_err("no mutter");
     assert_eq!(error.code, ErrorCode::PlatformNotSupported);
 }
 
 #[test]
-fn a_wayland_session_uses_the_mutter_list_alone() {
-    let mutter = vec![logical(&["XWAYLAND0"], 1.0, true)];
-    let displays = decide(
-        &wayland(),
-        Some(vec![monitor("ignored", &[], 0, 1, true)]),
-        Some(mutter),
-    )
-    .expect("mutter answers");
-    let [display] = displays.as_slice() else {
-        panic!("one display")
-    };
-    assert_eq!(display.id, "XWAYLAND0");
-    assert_eq!(display.bounds.width, 1920.0);
-}
-
-#[test]
 fn a_session_without_a_display_server_is_platform_not_supported() {
-    let error = decide(
-        &DesktopTransport::BusOnly(DisplayCause::NotConfigured),
-        None,
-        None,
-    )
-    .expect_err("headless");
+    let error =
+        unavailable(&DesktopTransport::BusOnly(DisplayCause::NotConfigured)).expect_err("headless");
     assert_eq!(error.code, ErrorCode::PlatformNotSupported);
 }
 
 #[test]
 fn a_missing_display_and_a_refused_one_say_why() {
-    let missing = decide(
-        &DesktopTransport::BusOnly(DisplayCause::Missing {
-            address: "DISPLAY=:9 names a server that is not running".into(),
-        }),
-        None,
-        None,
-    )
+    let missing = unavailable(&DesktopTransport::BusOnly(DisplayCause::Missing {
+        address: "DISPLAY=:9 names a server that is not running".into(),
+    }))
     .expect_err("missing");
-    let refused = decide(
-        &DesktopTransport::BusOnly(DisplayCause::Refused {
-            detail: "DISPLAY=:9 refused the connection".into(),
-        }),
-        None,
-        None,
-    )
+    let refused = unavailable(&DesktopTransport::BusOnly(DisplayCause::Refused {
+        detail: "DISPLAY=:9 refused the connection".into(),
+    }))
     .expect_err("refused");
     assert!(missing.message.contains("not running"));
     assert!(refused.message.contains("refused"));

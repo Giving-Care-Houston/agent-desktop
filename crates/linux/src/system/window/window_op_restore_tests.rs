@@ -1,7 +1,7 @@
 use agent_desktop_core::{DeliverySemantics, ErrorCode, InteractionPolicy, WindowOp};
 
-use super::fixture::{Mode, Rig, facts};
-use super::{budget, go, headed};
+use super::fixture::{Mode, Rig, Script, facts};
+use super::{budget, go, headed, run};
 use crate::system::focus::restore_minimized::still_hidden;
 
 fn hidden() -> crate::system::x11::control::window_facts::WindowFacts {
@@ -64,4 +64,29 @@ fn a_headed_restore_of_a_minimized_window_asks_the_window_manager() {
     let rig = Rig::new(Mode::Ignore, hidden());
     let _ = headed(&rig, &WindowOp::Restore);
     let _ = budget();
+}
+
+#[test]
+fn a_write_after_the_lift_of_a_restore_needs_a_read_taken_after_the_lift() {
+    let mut start = hidden();
+    start.maximized_vertical = true;
+    start.maximized_horizontal = true;
+    let rig = Rig::new(Mode::Obey, start);
+    let frames = rig.frames(&[true]);
+    let script = Script {
+        replaced_after_reads: Some(1),
+        ..Script::default()
+    };
+    let txn = rig.scripted(&frames, 0, budget(), script);
+    let error = run(
+        &txn,
+        &rig.window_info(),
+        &WindowOp::Restore,
+        InteractionPolicy::headed(),
+        budget(),
+    )
+    .expect_err("the owner changed after the lift");
+    assert_eq!(error.code, ErrorCode::WindowNotFound);
+    assert_eq!(error.disposition, DeliverySemantics::delivered_unverified());
+    assert!(rig.written().is_empty(), "{:?}", rig.written());
 }

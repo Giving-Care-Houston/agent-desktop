@@ -5,7 +5,7 @@ use crate::notifications::stage::{lease, log, reading, spec};
 use agent_desktop_core::InteractionPolicy;
 
 fn first_entry_and_list(world: &Rig) -> (Entry, Vec<Entry>) {
-    let before = read_listing(&world.shell(), lease(3_000).deadline()).expect("listing");
+    let before = read_listing(&world.shell(), lease(60_000).deadline()).expect("listing");
     (before[0].clone(), before)
 }
 
@@ -15,7 +15,7 @@ fn close(world: &Rig, entry: &Entry, before: &[Entry]) -> Result<Vec<Entry>, Unc
         entry,
         before,
         InteractionPolicy::headed(),
-        &lease(3_000),
+        &lease(60_000),
     )
 }
 

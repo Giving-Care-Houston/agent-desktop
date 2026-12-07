@@ -32,6 +32,7 @@ printf 'GUEST=%s\n' "${AGENT_DESKTOP_SANDBOX_GUEST:-}"
 printf 'DISPLAY=%s\n' "${DISPLAY:-}"
 printf 'GUEST_HOME=%s\n' "${HOME:-}"
 printf 'RUNTIME=%s\n' "${XDG_RUNTIME_DIR:-}"
+printf 'XAUTHORITY=%s\n' "${XAUTHORITY:-}"
 case ${1:-} in
   exit-*) exit "${1#exit-}" ;;
   hold) printf '%s\n' "$$" > "$2"; exec sleep 300 ;;
@@ -103,6 +104,13 @@ expect 'check on a lab host' 0 state ready
 provider none install
 expect 'install on a lab host' 0 state ready
 
+mkdir -p "$tmp/bin"
+printf '#!/bin/sh\necho "boom: libfake.so is missing" >&2\nexit 1\n' > "$tmp/bin/broken-wm"
+chmod 0755 "$tmp/bin/broken-wm"
+provider none WINDOW_MANAGER="$tmp/bin/broken-wm" install
+expect 'install with a window manager that cannot start' 0 state missing
+grep -q 'boom: libfake.so is missing' "$tmp/out" || fail 'install did not say why the window manager stopped'
+
 provider demo AD_SET_DISPLAY=bogus create demo
 expect 'create with an unknown display' 1 code INVALID_ARGS
 [ -z "$(ls -A "$tmp/sb/demo")" ] || fail 'a refused create left files in the sandbox directory'
@@ -151,8 +159,28 @@ grep -qxF "RUNTIME=$runtime" "$tmp/out" || fail 'exec ran outside the sandbox ru
 grep -q '^DISPLAY=:[0-9][0-9]*$' "$tmp/out" || fail 'exec had no display'
 grep -qxF "GUEST_HOME=$tmp/sb/demo/home" "$tmp/out" || fail 'exec gave the guest the host home directory'
 [ -d "$tmp/sb/demo/home" ] || fail 'the guest home directory does not exist'
+provider demo WINDOW_MANAGER=no-such-window-manager exec demo -- version
+[ "$status" = 0 ] || fail "exec needed the window manager on PATH: exit $status"
+grep -qxF '[version]' "$tmp/out" || fail 'exec without the window manager on PATH did not run the command'
+mkdir -p "$tmp/no-gdbus"
+for tool in /usr/bin/*; do
+  [ "${tool##*/}" = gdbus ] || ln -sf "$tool" "$tmp/no-gdbus/${tool##*/}"
+done
+provider demo PATH="$tmp/no-gdbus" exec demo -- version
+expect 'exec without gdbus on PATH' 125 code ACTION_FAILED
+grep -q 'not on PATH: gdbus' "$tmp/out" || fail 'exec did not name the missing program'
 provider demo exec demo -- exit-7
 [ "$status" = 7 ] || fail "exec lost the exit status of the command: $status"
+
+cookie=$runtime/Xauthority
+grep -qxF "XAUTHORITY=$cookie" "$tmp/out" || fail 'exec did not give the guest the display cookie'
+[ "$(stat -c %a "$cookie")" = 600 ] || fail "the display cookie is mode $(stat -c %a "$cookie"), not 600"
+demo_display=:$(cat "$tmp/sb/demo/display_number")
+DISPLAY=$demo_display XAUTHORITY=$cookie timeout 5 xdpyinfo >/dev/null 2>&1 || fail 'a client with the cookie was refused'
+if DISPLAY=$demo_display XAUTHORITY=/dev/null HOME=$tmp timeout 5 xdpyinfo > "$tmp/out" 2> "$tmp/err"; then
+  fail 'a client without the cookie reached the sandbox display'
+fi
+grep -q 'Authorization required' "$tmp/err" || fail 'a client without the cookie failed for a reason other than authorization'
 
 provider demo stop demo
 expect 'stop while running' 0 state stopped
@@ -173,6 +201,7 @@ read -r leader_pid _ < "$tmp/sb/killed/leader"
 kill -9 "$leader_pid"
 provider killed status killed
 expect 'status after the leader was killed' 0 state broken
+expect 'a broken status names the log directory' 0 logs "$tmp/sb/killed/logs"
 provider killed status killed
 expect 'second status after the leader was killed' 0 state broken
 for kept in settings leader guest.env runtime_dir; do
@@ -325,11 +354,49 @@ provider guard rm guard
 rm -rf "$unsafe_base/rt.guard" "$unsafe_base/victim"
 rmdir "$unsafe_base" 2>/dev/null || true
 
-mkdir -p "$tmp/bin"
+provider foreign create foreign
+expect 'create for the runtime path of another user case' 0 state stopped
+foreign_base=/tmp/ad-$(($(id -u) + 1))
+[ ! -e "$foreign_base" ] || fail "the test needs $foreign_base to be absent"
+mkdir -p "$foreign_base/rt.victim"
+printf 'keep\n' > "$foreign_base/rt.victim/keep"
+printf '%s\n' "$foreign_base/rt.victim" > "$tmp/sb/foreign/runtime_dir"
+provider foreign rm foreign
+[ -f "$foreign_base/rt.victim/keep" ] || fail 'rm accepted a runtime path under the fallback base of another user'
+rm -rf "$foreign_base"
+
+[ ! -e "$unsafe_base" ] || fail "the test needs $unsafe_base to be absent"
+base_target=$tmp/base-target
+mkdir -m 755 "$base_target"
+ln -s "$base_target" "$unsafe_base"
+symlinked_name=$(printf 'symlinked-base-%050d' 0)
+provider "$symlinked_name" create "$symlinked_name"
+expect 'create with a symlinked fallback runtime base' 1 code ACTION_FAILED
+[ "$(stat -c %a "$base_target")" = 755 ] || fail 'create changed the mode of the directory that a symlinked fallback runtime base names'
+rm -f "$unsafe_base"
+
 printf '#!/bin/sh\ncase "$*" in *z*) exit 2 ;; esac\nexec /bin/grep "$@"\n' > "$tmp/bin/grep"
 chmod 0755 "$tmp/bin/grep"
 provider none PATH="$tmp/bin:$PATH" check
 expect 'check with a grep that lacks -z' 0 state missing
+
+no_flock=$tmp/no-flock
+mkdir "$no_flock"
+for program in /usr/local/sbin/* /usr/local/bin/* /usr/sbin/* /usr/bin/* /sbin/* /bin/*; do
+  program_name=${program##*/}
+  [ "$program_name" != flock ] && [ -x "$program" ] && [ ! -e "$no_flock/$program_name" ] || continue
+  ln -s "$program" "$no_flock/$program_name"
+done
+provider none PATH="$no_flock" check
+expect 'check on a host without flock' 0 state missing
+grep -q 'flock' "$tmp/out" || fail 'check on a host without flock did not name flock'
+provider lockless create lockless
+expect 'create for the host without flock case' 0 state stopped
+provider lockless PATH="$no_flock" start lockless
+expect 'start on a host without flock' 1 code ACTION_FAILED
+grep -q 'flock' "$tmp/out" || fail 'start on a host without flock did not name flock'
+[ ! -f "$tmp/sb/lockless/leader" ] || fail 'start on a host without flock started a session'
+provider lockless rm lockless
 
 long_name=$(printf 'long-sandbox-name-%050d' 0)
 provider "$long_name" create "$long_name"

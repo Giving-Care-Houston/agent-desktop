@@ -100,14 +100,7 @@ pub(crate) fn resolve_surface(
     let Some(kind) = kinds::kind_of(surface) else {
         return Err(unknown_kind_error(surface));
     };
-    let root = identity::find_root(bus, deadline)?;
-    let landmark = open::container_landmark(kind);
-    let located = container::locate_anchor(
-        bus,
-        &root,
-        crate::system::shell::kinds::Anchor::Landmark(landmark),
-        deadline,
-    )?;
+    let (root, located) = open::container_of(bus, kind, deadline)?;
     open::window_info(kind, &root, &located)
 }
 

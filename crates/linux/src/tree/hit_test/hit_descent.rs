@@ -50,7 +50,7 @@ pub(crate) trait NodeSource {
 }
 
 pub(crate) fn same(a: &AtspiElement, b: &AtspiElement) -> bool {
-    a.bus_name() == b.bus_name() && a.path() == b.path()
+    a.same_object(b)
 }
 
 /// Follows point queries from the window. `None` means no verified landing;

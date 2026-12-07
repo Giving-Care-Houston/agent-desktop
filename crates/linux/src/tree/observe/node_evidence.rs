@@ -4,8 +4,11 @@ use zbus::Connection;
 use crate::tree::properties::absence::Liveness;
 
 use super::projection::{project_identity_node, project_node};
+use crate::system::REGISTRY_ROOT_PATH;
 use crate::tree::capabilities::value_read::ValueRead;
 use crate::tree::properties::field::ReadPurpose;
+use crate::tree::properties::toolkit_trust::{read_toolkit, reports_view_ids};
+use crate::tree::vocabulary::identity::may_take_id_attribute;
 use crate::tree::walk::walker_expand::read_observed;
 use crate::tree::{AtspiElement, LabelOutcome, RawNode, WalkLimits};
 
@@ -34,6 +37,7 @@ pub(crate) fn require_ancestry(element: &AtspiElement) -> Result<(), AdapterErro
     element.frame().map(|_| ()).ok_or_else(missing_ancestry)
 }
 
+#[cfg(test)]
 /// The evidence of a node read for `element`, in the web context the element
 /// carries, with its element token on bus instance `guid`.
 pub(crate) fn evidence_for(
@@ -41,12 +45,35 @@ pub(crate) fn evidence_for(
     element: &AtspiElement,
     guid: &str,
 ) -> LocatorEvidence {
-    project_node(
-        read,
+    evidence_under(read, element, &WalkLimits::default(), guid)
+}
+
+fn evidence_under(
+    read: &ObservedRead,
+    element: &AtspiElement,
+    limits: &WalkLimits,
+    guid: &str,
+) -> LocatorEvidence {
+    project_node(read, element.in_web_document(), limits, guid)
+}
+
+async fn limits_for(
+    connection: &Connection,
+    element: &AtspiElement,
+    read: &ObservedRead,
+) -> WalkLimits {
+    let mut limits = WalkLimits::default();
+    if may_take_id_attribute(
+        &read.node.properties.accessible_id,
+        &read.node.attributes,
         element.in_web_document(),
-        &WalkLimits::default(),
-        guid,
-    )
+    ) {
+        let root = AtspiElement::new(element.bus_name(), REGISTRY_ROOT_PATH, element.pid());
+        if let Ok(toolkit) = read_toolkit(connection, &root).await {
+            limits.root.view_ids = reports_view_ids(&toolkit);
+        }
+    }
+    limits
 }
 
 /// Reads the requested fresh fields through the snapshot projection. Fields
@@ -66,15 +93,11 @@ pub(crate) async fn read_evidence(
     )
     .await?;
     let guid = connection.server_guid().as_str();
+    let limits = limits_for(connection, element, &read).await;
     let evidence = if purpose == ReadPurpose::Identity {
-        project_identity_node(
-            &read,
-            element.in_web_document(),
-            &WalkLimits::default(),
-            guid,
-        )
+        project_identity_node(&read, element.in_web_document(), &limits, guid)
     } else {
-        evidence_for(&read, element, guid)
+        evidence_under(&read, element, &limits, guid)
     };
     Ok(NodeEvidence {
         read,

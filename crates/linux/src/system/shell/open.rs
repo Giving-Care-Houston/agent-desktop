@@ -1,4 +1,4 @@
-use super::container::{Landmark, locate_anchor};
+use super::container::{Landmark, is_container_unproven, locate_anchor};
 use super::identity::{ShellRoot, find_root};
 use super::kinds::{ShellKind, title_of};
 use crate::input::deliver::ensure_headed_click_policy;
@@ -39,6 +39,17 @@ fn opener_of(kind: ShellKind) -> Option<Anchor> {
         ShellKind::SystemMenu => Some(Anchor::SystemButton),
         ShellKind::Dock | ShellKind::Tray => None,
     }
+}
+
+pub(super) fn container_of(
+    bus: &SharedBus,
+    kind: ShellKind,
+    deadline: Deadline,
+) -> Result<(ShellRoot, Located), AdapterError> {
+    let root = find_root(bus, deadline)?;
+    let anchor = Anchor::Landmark(container_landmark(kind));
+    let located = locate_anchor(bus, &root, anchor, deadline)?;
+    Ok((root, located))
 }
 
 pub(super) fn container_landmark(kind: ShellKind) -> Landmark {
@@ -226,8 +237,7 @@ impl Surface for LiveSurface<'_> {
     }
 
     fn window(&self, kind: ShellKind, deadline: Deadline) -> Result<WindowInfo, AdapterError> {
-        let anchor = Anchor::Landmark(container_landmark(kind));
-        let (root, located) = self.located(anchor, deadline)?;
+        let (root, located) = container_of(self.bus, kind, deadline)?;
         window_info(kind, &root, &located)
     }
 
@@ -258,23 +268,11 @@ pub(crate) fn is_showing(
     kind: ShellKind,
     deadline: Deadline,
 ) -> Result<bool, AdapterError> {
-    let anchor = Anchor::Landmark(container_landmark(kind));
-    let root = find_root(bus, deadline)?;
-    match locate_anchor(bus, &root, anchor, deadline) {
-        Ok(located) => Ok(showing_of(kind, &located)),
-        Err(error) if kind == ShellKind::MessageList && is_unproven(&error) => Ok(false),
+    match container_of(bus, kind, deadline) {
+        Ok((_, located)) => Ok(showing_of(kind, &located)),
+        Err(error) if kind == ShellKind::MessageList && is_container_unproven(&error) => Ok(false),
         Err(error) => Err(error),
     }
-}
-
-/// A walk that enters only showing nodes finds no message list while the
-/// list is closed, which is the answer to whether it shows.
-fn is_unproven(error: &AdapterError) -> bool {
-    error.code == ErrorCode::ActionNotSupported
-        && error
-            .details
-            .as_ref()
-            .is_some_and(|details| details["kind"] == "shell_container_unproven")
 }
 
 /// Visibility belongs to the structurally identified container.
@@ -316,7 +314,10 @@ pub(super) fn deliver_with(
     Some(click(button).map(|_| {
         let step =
             ActionStep::succeeded("shell-pointer").with_mechanism(StepMechanism::PhysicalSynthetic);
-        ActionResult::from_execution(action, vec![step])
+        crate::input::held_sweep::with_release_details(ActionResult::from_execution(
+            action,
+            vec![step],
+        ))
     }))
 }
 

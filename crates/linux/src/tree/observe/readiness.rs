@@ -287,6 +287,7 @@ pub(super) struct SettleHost<'a> {
     pub(super) walker: &'a mut Walker<'a>,
     pub(super) guid: &'a str,
     pub(super) is_web_process: &'a dyn Fn(&AtspiElement) -> Result<bool, AdapterError>,
+    pub(super) reports_view_ids: &'a dyn Fn(&AtspiElement) -> bool,
     pub(super) stopped: &'a dyn Fn(u32) -> bool,
     pub(super) pause: &'a mut dyn FnMut(Duration),
     pub(super) place: &'a mut dyn FnMut(&mut Walk<ObservedRead>) -> Result<(), AdapterError>,

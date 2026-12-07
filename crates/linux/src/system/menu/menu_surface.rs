@@ -1,5 +1,4 @@
 use super::inventory::Inventory;
-pub(crate) use super::menu_popup::MenuFamily;
 use super::menu_popup::{self, Node};
 use crate::system::SharedBus;
 use crate::system::bus::window_id;
@@ -11,7 +10,7 @@ use agent_desktop_core::{
 
 pub(crate) struct MenuPopup {
     pub(crate) root: AtspiElement,
-    pub(crate) family: MenuFamily,
+    pub(crate) top_level: bool,
     pub(crate) items: usize,
     pub(crate) context: MenuContext,
 }
@@ -32,7 +31,7 @@ pub(crate) fn supported() -> Vec<SnapshotSurface> {
 fn popup_of(found: crate::system::menu::menu_surface::Found<'_>) -> MenuPopup {
     MenuPopup {
         root: found.root.payload.node.element.clone(),
-        family: found.family,
+        top_level: found.top_level,
         items: found.items,
         context: MenuContext::from_walk(found.root),
     }
@@ -102,13 +101,17 @@ pub(crate) fn popups_at(
     }
 }
 
+pub(in crate::system) fn frame_element(window: &WindowInfo) -> Result<AtspiElement, AdapterError> {
+    let (bus_name, path) = window_id::decode(&window.id)?;
+    Ok(AtspiElement::new(bus_name, path, window.pid.get()))
+}
+
 pub(crate) fn popups_of(
     bus: &SharedBus,
     owner: &WindowInfo,
     deadline: Deadline,
 ) -> Result<Vec<MenuPopup>, AdapterError> {
-    let (bus_name, path) = window_id::decode(&owner.id)?;
-    let window = AtspiElement::new(bus_name, path, owner.pid.get());
+    let window = frame_element(owner)?;
     popups_at(bus, &window, deadline)
 }
 
@@ -132,8 +135,7 @@ pub(in crate::system) fn surfaces_of(
     owners: &[&WindowInfo],
 ) -> Result<Vec<SurfaceInfo>, AdapterError> {
     entries_across(owners, |owner| {
-        let (bus_name, path) = window_id::decode(&owner.id)?;
-        let window = AtspiElement::new(bus_name, path, owner.pid.get());
+        let window = frame_element(owner)?;
         reader.select(&window);
         inventory(reader)
     })
@@ -148,9 +150,9 @@ fn entries_across(
     for owner in owners {
         if let Some(popup) = read(owner)?
             .into_iter()
-            .find(|popup| !(claimed && popup.family.is_top_level()))
+            .find(|popup| !(claimed && popup.top_level))
         {
-            claimed |= popup.family.is_top_level();
+            claimed |= popup.top_level;
             listed.push(entry(&popup, owner));
         }
     }
@@ -162,8 +164,8 @@ pub(crate) fn roots_below(
     opener: &AtspiElement,
     deadline: Deadline,
 ) -> Option<Vec<AtspiElement>> {
-    use crate::tree::menu::observe_menu::{rooted, scan_walk_pruned};
-    let tree = scan_walk_pruned(bus, &rooted(opener), 500, deadline).ok()?;
+    use crate::tree::menu::observe_menu::{rooted, scan_walk};
+    let tree = scan_walk(bus, &rooted(opener), 500, true, deadline).ok()?;
     roots_in_tree(&tree)
 }
 
@@ -197,7 +199,7 @@ pub(super) fn popup_read_complete(node: &Node) -> bool {
 
 pub(in crate::system) struct Found<'a> {
     pub(in crate::system) root: &'a Node,
-    pub(in crate::system) family: MenuFamily,
+    pub(in crate::system) top_level: bool,
     pub(in crate::system) items: usize,
 }
 

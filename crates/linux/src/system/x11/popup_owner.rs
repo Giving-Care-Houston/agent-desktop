@@ -28,29 +28,37 @@ pub(crate) fn owned_popup(
     }
 }
 
+pub(super) fn owned_among(
+    popups: &[PopupWindow],
+    owner: PopupOwner,
+    wanted: impl Fn(&PopupWindow) -> bool,
+) -> Option<PopupWindow> {
+    let matching: Vec<PopupWindow> = popups
+        .iter()
+        .copied()
+        .filter(|popup| wanted(popup))
+        .collect();
+    owned_popup(&matching, popups.len(), owner)
+}
+
 pub(super) fn matching_popup(
     popups: &[PopupWindow],
     (screen, window): (Extents, Extents),
     owner: PopupOwner,
 ) -> Option<PopupWindow> {
-    let matching = popups
-        .iter()
-        .copied()
-        .filter(|popup| {
-            crate::tree::placement::calibrate::origins_agree(
-                screen,
-                window,
-                (popup.bounds.x, popup.bounds.y),
-            ) && crate::tree::placement::extents::aimable(screen)
-                && crate::tree::placement::extents::aimable(window)
-                && (screen.width, screen.height) == (window.width, window.height)
-                && window.x >= 0
-                && window.y >= 0
-                && i64::from(window.x) + i64::from(window.width) <= i64::from(popup.bounds.width)
-                && i64::from(window.y) + i64::from(window.height) <= i64::from(popup.bounds.height)
-        })
-        .collect::<Vec<_>>();
-    owned_popup(&matching, popups.len(), owner)
+    owned_among(popups, owner, |popup| {
+        crate::tree::placement::calibrate::origins_agree(
+            screen,
+            window,
+            (popup.bounds.x, popup.bounds.y),
+        ) && crate::tree::placement::extents::aimable(screen)
+            && crate::tree::placement::extents::aimable(window)
+            && (screen.width, screen.height) == (window.width, window.height)
+            && window.x >= 0
+            && window.y >= 0
+            && i64::from(window.x) + i64::from(window.width) <= i64::from(popup.bounds.width)
+            && i64::from(window.y) + i64::from(window.height) <= i64::from(popup.bounds.height)
+    })
 }
 
 /// Whether the popup `owner` owns is drawn at a device scale other than the

@@ -70,6 +70,7 @@ pub(super) struct Atoms {
     pub(super) horizontal: u32,
     moveresize: u32,
     change_state: u32,
+    activate: u32,
 }
 
 pub(super) fn decode(
@@ -153,6 +154,7 @@ impl Wm {
             horizontal: intern("_NET_WM_STATE_MAXIMIZED_HORZ"),
             moveresize: intern("_NET_MOVERESIZE_WINDOW"),
             change_state: intern("WM_CHANGE_STATE"),
+            activate: intern("_NET_ACTIVE_WINDOW"),
         };
         connection
             .change_window_attributes(
@@ -172,6 +174,14 @@ impl Wm {
             while !flag.load(Ordering::Relaxed) {
                 match connection.poll_for_event() {
                     Ok(Some(Event::ClientMessage(event))) => {
+                        if event.type_ == atoms.activate
+                            && windows.contains(&event.window)
+                            && !matches!(mode, Mode::Ignore)
+                        {
+                            current.hidden = false;
+                            publish(&connection, event.window, &atoms, &current);
+                            continue;
+                        }
                         let Some(write) = decode(&event, &atoms) else {
                             continue;
                         };
@@ -239,5 +249,6 @@ pub(super) fn atoms_of(seam: &Seam) -> Atoms {
         horizontal: seam.atom("_NET_WM_STATE_MAXIMIZED_HORZ"),
         moveresize: 0,
         change_state: 0,
+        activate: 0,
     }
 }

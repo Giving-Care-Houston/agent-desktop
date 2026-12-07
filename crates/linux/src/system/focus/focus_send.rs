@@ -1,49 +1,31 @@
 use agent_desktop_core::Deadline;
 use x11rb::protocol::xproto::{
-    Atom, AtomEnum, ClientMessageEvent, ConnectionExt, EventMask, MapState, Window,
+    AtomEnum, ClientMessageEvent, ConnectionExt, EventMask, MapState, Window,
 };
 use x11rb::rust_connection::RustConnection;
 
 use crate::system::display::session_capabilities::SessionCapabilities;
 use crate::system::x11::control::ActivateError;
 use crate::system::x11::control::activate::first_window;
-use crate::system::x11::protocol::open;
+use crate::system::x11::protocol::{connect, x11_display};
+use crate::system::x11::reader::atom;
 use crate::system::x11::stacking::bounded;
 
 const NO_TIMESTAMP: u32 = 0;
 const FOCUS_DEPTH: usize = 8;
 const MAX_CLIENTS: u32 = 1024;
 
-fn native_display(caps: &SessionCapabilities) -> Option<String> {
-    caps.x11_control().map(str::to_owned)
-}
-
-fn connect(display: Option<&str>) -> Result<(RustConnection, Window), ActivateError> {
-    let display = display.ok_or(ActivateError::NoDisplay)?;
-    open(display).ok_or(ActivateError::NoDisplay)
-}
-
-fn atom(connection: &RustConnection, name: &[u8]) -> Option<Atom> {
-    connection
-        .intern_atom(false, name)
-        .ok()?
-        .reply()
-        .ok()
-        .map(|reply| reply.atom)
-}
-
-fn send_to_root(
+pub(super) fn switch_desktop(
     caps: &SessionCapabilities,
-    window: impl FnOnce(Window) -> Window + Send + 'static,
-    name: &'static [u8],
-    data: [u32; 5],
+    desktop: u32,
     deadline: Deadline,
 ) -> Result<(), ActivateError> {
-    let display = native_display(caps);
+    let display = x11_display(caps);
+    let data = [desktop, NO_TIMESTAMP, 0, 0, 0];
     bounded(deadline, Err(ActivateError::SendFailed), move || {
         let (connection, root) = connect(display.as_deref())?;
-        let kind = atom(&connection, name).ok_or(ActivateError::SendFailed)?;
-        let event = ClientMessageEvent::new(32, window(root), kind, data);
+        let kind = atom(&connection, b"_NET_CURRENT_DESKTOP").ok_or(ActivateError::SendFailed)?;
+        let event = ClientMessageEvent::new(32, root, kind, data);
         if deadline.is_expired() {
             return Err(ActivateError::SendFailed);
         }
@@ -58,20 +40,6 @@ fn send_to_root(
             .map(|_| ())
             .ok_or(ActivateError::SendFailed)
     })
-}
-
-pub(super) fn switch_desktop(
-    caps: &SessionCapabilities,
-    desktop: u32,
-    deadline: Deadline,
-) -> Result<(), ActivateError> {
-    send_to_root(
-        caps,
-        |root| root,
-        b"_NET_CURRENT_DESKTOP",
-        [desktop, NO_TIMESTAMP, 0, 0, 0],
-        deadline,
-    )
 }
 
 fn title_of(connection: &RustConnection, window: Window) -> String {
@@ -103,7 +71,7 @@ pub(super) fn dialog_over(
     client: u32,
     deadline: Deadline,
 ) -> Option<String> {
-    let display = native_display(caps);
+    let display = x11_display(caps);
     bounded(deadline, None, move || {
         let (connection, root) = connect(display.as_deref()).ok()?;
         let active = first_window(&connection, root, atom(&connection, b"_NET_ACTIVE_WINDOW")?)?;
@@ -127,14 +95,14 @@ fn client_windows(connection: &RustConnection, root: Window) -> Vec<Window> {
         .unwrap_or_default()
 }
 
-/// The titles of the mapped windows that are transient for `client`, the
+/// The mapped windows that are transient for `client` with their titles, the
 /// dialogs of the application that can hold a modal grab over it.
 pub(super) fn transient_dialogs(
     caps: &SessionCapabilities,
     client: u32,
     deadline: Deadline,
-) -> Vec<String> {
-    let display = native_display(caps);
+) -> Vec<(u32, String)> {
+    let display = x11_display(caps);
     bounded(deadline, Vec::new(), move || {
         let Ok((connection, root)) = connect(display.as_deref()) else {
             return Vec::new();
@@ -153,7 +121,7 @@ pub(super) fn transient_dialogs(
                     .and_then(|cookie| cookie.reply().ok())
                     .is_some_and(|reply| reply.map_state == MapState::VIEWABLE)
             })
-            .map(|window| title_of(&connection, window))
+            .map(|window| (window, title_of(&connection, window)))
             .collect()
     })
 }
@@ -161,7 +129,7 @@ pub(super) fn transient_dialogs(
 /// Whether the input focus lies in `client`: the focus window is the client or
 /// one of its descendants.
 pub(crate) fn input_focus_in(caps: &SessionCapabilities, client: u32, deadline: Deadline) -> bool {
-    let display = native_display(caps);
+    let display = x11_display(caps);
     bounded(deadline, None, move || {
         let (connection, root) = connect(display.as_deref()).ok()?;
         let mut window = connection.get_input_focus().ok()?.reply().ok()?.focus;

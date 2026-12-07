@@ -197,7 +197,7 @@ fn a_failure_names_the_status_and_marks_the_exact_crash_disposition() {
 fn a_launcher_that_exited_is_reported_under_the_name_the_caller_asked_for() {
     let child = std::process::Command::new("/bin/true").spawn().unwrap();
     let spawned = Spawned::new(child, "gnome-calculator");
-    let error = spawned.failure(exited(3));
+    let error = failed(exited(3), &spawned.identifier);
     assert!(
         error
             .message

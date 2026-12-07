@@ -124,7 +124,7 @@ struct Launch<'a> {
     bus: &'a SharedBus,
     id: &'a str,
     options: &'a LaunchOptions,
-    lease: Option<InteractionLease>,
+    lease: InteractionLease,
     deadline: Deadline,
 }
 
@@ -219,10 +219,7 @@ impl Launch<'_> {
     ) -> LaunchResult {
         let renderer = chromium_renderer(self.bus, owner.pid, self.deadline);
         let mut result = conclude(owner, window, self.options, arrival, |window| {
-            let lease = self.lease.as_ref().ok_or_else(|| {
-                AdapterError::new(ErrorCode::Internal, "The launch lease was released early")
-            })?;
-            let activation = focus_window(self.bus, window, lease)?;
+            let activation = focus_window(self.bus, window, &self.lease)?;
             Ok(FocusAnswer {
                 window: same_window(self.owner_windows(owner), window),
                 dispatched: activation.dispatched(),
@@ -354,7 +351,7 @@ pub(crate) fn launch_app(
         bus,
         id,
         options,
-        lease: Some(lease),
+        lease,
         deadline,
     };
     match decide_plan(

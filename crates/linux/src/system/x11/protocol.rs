@@ -12,7 +12,7 @@ use x11rb::rust_connection::RustConnection;
 
 /// The display window control reaches: the X11 session's own, or on a
 /// Wayland session the display of its Xwayland, which `DISPLAY` names.
-pub(super) fn x11_display(caps: &SessionCapabilities) -> Option<String> {
+pub(in crate::system) fn x11_display(caps: &SessionCapabilities) -> Option<String> {
     caps.x11_control().map(str::to_owned)
 }
 
@@ -23,7 +23,9 @@ pub(super) fn native_display(caps: &SessionCapabilities) -> Option<String> {
     }
 }
 
-pub(super) fn connect(display: Option<&str>) -> Result<(RustConnection, u32), ActivateError> {
+pub(in crate::system) fn connect(
+    display: Option<&str>,
+) -> Result<(RustConnection, u32), ActivateError> {
     open(display.ok_or(ActivateError::NoDisplay)?).ok_or(ActivateError::NoDisplay)
 }
 

@@ -9,6 +9,8 @@ from runner.verdict import LegContext
 
 APP = "Replace GTK4"
 PUSH_BUTTON = 43
+HOLD_S = 0.3
+REPLACED_DELIVERY = "delivered_unverified"
 
 
 def clicks(path):
@@ -56,11 +58,15 @@ def recreated_button_and_twin(ctx: LegContext) -> None:
         try:
             send(ctx, "destroy_unique")
             changed(lambda: buttons(tree), ["Twin", "Twin"])
+            gone = command(ctx, ["click", unique[0]], app, code="STALE_REF")
+            require(gone.error["disposition"]["delivery"] == "not_delivered", gone.raw)
+            require(not apps.raw.poll(lambda: clicks(log), HOLD_S), f"a destroyed button was clicked: {clicks(log)}")
             send(ctx, "make_unique")
             changed(lambda: buttons(tree), expected)
             response = command(ctx, ["click", unique[0]], app)
             landing = resolution(response.data)
             require(landing and landing.get("landed_on") == "replacement", f"no replacement report: {response.raw}")
+            require(response.data["disposition"]["delivery"] == REPLACED_DELIVERY, response.raw)
             changed(lambda: clicks(log), ["Gamma#4"])
             send(ctx, "delete_twin")
             changed(lambda: buttons(tree), ["Gamma", "Twin"])
@@ -70,6 +76,7 @@ def recreated_button_and_twin(ctx: LegContext) -> None:
             require(len(landed) == 1 and len(refused) == 1, f"twin answers {[a.raw for a in answers]}")
             code = (refused[0].error or {}).get("code")
             require(code in ("STALE_REF", "AMBIGUOUS_TARGET"), f"twin ref refused as {code}")
+            require(refused[0].error["disposition"]["delivery"] == "not_delivered", refused[0].raw)
             require(clicks(log) == ["Gamma#4", "Twin#3"], f"twin clicks {clicks(log)}")
         finally:
             ctx.after("atspi.buttons", buttons(tree))

@@ -192,31 +192,24 @@ pub(crate) fn update(
     let mut started = Started::default();
     let mut state = ServeState::Absent;
     let mut pause = FIRST_PAUSE;
+    let finished = || {
+        if control.is_disable() {
+            crate::system::overlay::cursor_overlay::remove_retained(display, control.session_id())
+        } else {
+            Ok(())
+        }
+    };
     loop {
         match attempt(&endpoint, control, deadline)? {
             Attempt::Answered(reply) if reply["ok"].as_bool() == Some(true) => {
-                return if control.is_disable() {
-                    crate::system::overlay::cursor_overlay::remove_retained(
-                        display,
-                        control.session_id(),
-                    )
-                } else {
-                    Ok(())
-                };
+                return finished();
             }
             Attempt::Answered(reply) if retired(&reply) => state = ServeState::Absent,
             Attempt::Answered(reply) => return answered(&reply),
             Attempt::Refused => {}
         }
         if !may_start(control) {
-            return if control.is_disable() {
-                crate::system::overlay::cursor_overlay::remove_retained(
-                    display,
-                    control.session_id(),
-                )
-            } else {
-                Ok(())
-            };
+            return finished();
         }
         let (next, effects) = step(state, ServeEvent::Refused);
         state = next;

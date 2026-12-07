@@ -62,24 +62,29 @@ fn client_of(state: &SurfaceState) -> Result<u32, Cause> {
     }
 }
 
+/// The decision before the first write: the read must name one client and
+/// prove the stored owner. A proven owner change ends the ref first; a read
+/// that failed keeps its own cause; an owner the read cannot prove authorizes
+/// no write, since the desktop switch carries no owner check of its own.
 pub(super) fn first_client(state: &SurfaceState) -> Result<u32, AdapterError> {
     if matches!(state.owner, Owner::Replaced | Owner::Gone) {
         return Err(owner_changed());
     }
-    client_of(state).map_err(refusal)
+    let client = client_of(state).map_err(refusal)?;
+    match state.owner {
+        Owner::Same(_) => Ok(client),
+        _ => Err(owner_changed()),
+    }
 }
 
 /// The decision before every write after the first: a surface read taken
 /// after the previous write must still show the stored owner and the one
 /// client the first read named.
 pub(super) fn authorize(state: &SurfaceState, client: u32) -> Result<(), AdapterError> {
-    if !matches!(state.owner, Owner::Same(_)) {
-        return Err(owner_changed());
-    }
-    match client_of(state) {
-        Ok(now) if now == client => Ok(()),
-        Ok(_) => Err(owner_changed()),
-        Err(cause) => Err(refusal(cause)),
+    if first_client(state)? == client {
+        Ok(())
+    } else {
+        Err(owner_changed())
     }
 }
 
@@ -94,7 +99,7 @@ pub(super) fn view_of(snapshot: &StackingSnapshot, client: u32) -> Result<Client
         .stack
         .iter()
         .find(|window| window.id == client)
-        .ok_or(Cause::X11Unavailable)?;
+        .ok_or(Cause::ManagerEvidenceMissing)?;
     let other_desktop = match (window.desktop, snapshot.current_desktop) {
         (DesktopPlacement::On(desktop), Some(current)) if desktop != current => Some(desktop),
         _ => None,

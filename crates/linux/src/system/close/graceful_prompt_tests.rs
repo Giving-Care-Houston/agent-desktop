@@ -182,7 +182,11 @@ fn a_timeout_with_no_window_and_no_dialog_names_the_resident_app() {
         suggestion.contains("every window of the app closed"),
         "{suggestion}"
     );
-    assert!(suggestion.contains("app-terminated"), "{suggestion}");
+    assert!(suggestion.contains("'list-apps'"), "{suggestion}");
+    assert!(
+        !suggestion.contains("run 'wait --event app-terminated"),
+        "{suggestion}"
+    );
     assert!(
         suggestion.contains("Do not use --force yet"),
         "{suggestion}"

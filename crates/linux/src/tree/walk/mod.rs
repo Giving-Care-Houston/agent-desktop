@@ -2,8 +2,10 @@ use agent_desktop_core::{LocatorLimitStats, ObservationRequest};
 
 use crate::tree::element::child_list::CHILD_LIST_LIMIT;
 use crate::tree::element::child_view::ChildSlots;
+use root_facts::RootFacts;
 
 pub(super) mod level;
+pub(crate) mod root_facts;
 pub(super) mod walker;
 #[cfg(test)]
 pub(super) mod walker_depth_tests;
@@ -25,12 +27,26 @@ const DEFAULT_MAX_FIELD_BYTES: usize = 64 * 1024;
 pub(crate) struct WalkLimits {
     pub(crate) max_raw_depth: usize,
     pub(crate) max_logical_depth: usize,
-    pub(crate) max_nodes: usize,
-    pub(crate) max_edges: usize,
+    pub(crate) budget: WalkBudget,
     pub(crate) max_children: usize,
     pub(crate) bulk_children: usize,
     pub(crate) max_field_bytes: usize,
-    pub(crate) root_in_web: bool,
+    pub(crate) root: RootFacts,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct WalkBudget {
+    pub(crate) max_nodes: usize,
+    pub(crate) max_edges: usize,
+}
+
+impl Default for WalkBudget {
+    fn default() -> Self {
+        Self {
+            max_nodes: DEFAULT_MAX_NODES,
+            max_edges: DEFAULT_MAX_EDGES,
+        }
+    }
 }
 
 impl Default for WalkLimits {
@@ -38,12 +54,11 @@ impl Default for WalkLimits {
         Self {
             max_raw_depth: DEFAULT_MAX_RAW_DEPTH,
             max_logical_depth: DEFAULT_MAX_RAW_DEPTH,
-            max_nodes: DEFAULT_MAX_NODES,
-            max_edges: DEFAULT_MAX_EDGES,
+            budget: WalkBudget::default(),
             max_children: DEFAULT_MAX_CHILDREN,
             bulk_children: DEFAULT_MAX_CHILDREN,
             max_field_bytes: DEFAULT_MAX_FIELD_BYTES,
-            root_in_web: false,
+            root: RootFacts::default(),
         }
     }
 }
@@ -54,12 +69,14 @@ impl WalkLimits {
         Self {
             max_raw_depth: usize::from(request.max_raw_depth),
             max_logical_depth: usize::from(request.max_logical_depth),
-            max_nodes: request.budget.max_nodes,
-            max_edges: request.budget.max_edges,
+            budget: WalkBudget {
+                max_nodes: request.budget.max_nodes,
+                max_edges: request.budget.max_edges,
+            },
             max_children: request.budget.max_children_per_node,
             bulk_children: request.budget.max_children_per_node,
             max_field_bytes: request.budget.max_field_bytes,
-            root_in_web: false,
+            root: RootFacts::default(),
         }
     }
 }
@@ -179,7 +196,7 @@ pub(in crate::tree) fn admit_children<K: PartialEq>(
         considered = limits.max_children;
         hits.child_hits = 1;
     }
-    let edge_room = limits.max_edges.saturating_sub(edges);
+    let edge_room = limits.budget.max_edges.saturating_sub(edges);
     if considered > edge_room {
         considered = edge_room;
         hits.edge_hits = 1;
@@ -193,7 +210,7 @@ pub(in crate::tree) fn admit_children<K: PartialEq>(
             eligible.push(index);
         }
     }
-    let room = limits.max_nodes.saturating_sub(admitted);
+    let room = limits.budget.max_nodes.saturating_sub(admitted);
     if eligible.len() > room {
         hits.node_hits = 1;
     }

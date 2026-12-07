@@ -5,16 +5,8 @@ use crate::tree::element::ancestry::Ancestry;
 use crate::tree::properties::toolkit_id::ToolkitId;
 use crate::tree::properties::toolkit_trust::{ToolkitKind, kind};
 use crate::tree::vocabulary::role_numbers::is_menu_item;
-use crate::tree::vocabulary::states::{SHOWING, StateBits, VISIBLE};
+use crate::tree::vocabulary::states::{SHOWING, VISIBLE};
 use crate::tree::{AtspiElement, ObservedRead};
-
-fn bits(read: &ObservedRead) -> Option<StateBits<'_>> {
-    read.node
-        .traits
-        .states
-        .present()
-        .map(|words| StateBits::new(words))
-}
 
 /// Whether a Qt menu item is hidden only because its menu is closed while the
 /// menu bar entry that owns the menu is showing. Qt answers `Press` on such an
@@ -30,12 +22,22 @@ pub(super) fn closed_qt_item(read: &ObservedRead, toolkit: &ToolkitId) -> bool {
         .present()
         .copied()
         .is_some_and(is_menu_item)
-        && bits(read).is_some_and(|bits| !bits.has(VISIBLE) && !bits.has(SHOWING));
+        && read
+            .node
+            .traits
+            .states
+            .state_bits()
+            .is_some_and(|bits| !bits.has(VISIBLE) && !bits.has(SHOWING));
     item_is_closed && kind(toolkit) == ToolkitKind::Qt
 }
 
 pub(super) fn entry_showing(entry: &ObservedRead) -> bool {
-    bits(entry).is_some_and(|bits| bits.has(SHOWING))
+    entry
+        .node
+        .traits
+        .states
+        .state_bits()
+        .is_some_and(|bits| bits.has(SHOWING))
 }
 
 /// Whether the item answers while its menu is closed: a closed Qt item whose

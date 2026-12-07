@@ -156,10 +156,9 @@ fn unit_of(geometry: &Geometry, bounds: Option<Rect>, strict: bool) -> Result<Un
             "Capture the window with 'screenshot --window-id' instead",
         ));
     }
-    Ok(match (proven, geometry.frame.is_some()) {
-        (Unit::Unproven, true) => Unit::Frame,
-        (Unit::Unproven, false) => Unit::Client,
-        (unit, _) => unit,
+    Ok(match proven {
+        Unit::Unproven => Unit::Client,
+        unit => unit,
     })
 }
 
@@ -185,7 +184,8 @@ fn grab_rect_of(rect: Extents, inset: (i16, i16)) -> Result<GrabRect, AdapterErr
 }
 
 /// Which drawable and rectangle a grab takes. `strict` refuses a window whose
-/// drawables match no reported bounds.
+/// drawables match no reported bounds; otherwise such a window is grabbed as
+/// its client area less its shadow, the rectangle `bounds` names.
 pub(crate) fn plan_of(
     geometry: &Geometry,
     bounds: Option<Rect>,

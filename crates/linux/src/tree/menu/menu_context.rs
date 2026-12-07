@@ -107,14 +107,13 @@ impl MenuContext {
         }
         let root = rest[..root_len].to_owned();
         let rest = rest[root_len..].strip_prefix(':')?;
-        let (root, object) = (root, rest);
         Some((
             Self {
                 root,
                 shape,
                 complete,
             },
-            object,
+            rest,
         ))
     }
 }

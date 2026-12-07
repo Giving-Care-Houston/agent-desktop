@@ -6,19 +6,18 @@
 
 use super::absence::Liveness;
 use super::node_read::{
-    ACCESSIBLE_ID, CHILD_COUNT, NAME, NULL_PATH, call, count_value, deserialize, field, get_one,
-    string_value,
+    ACCESSIBLE_ID, CHILD_COUNT, NAME, call, count_value, deserialize, field, get_one,
+    is_null_object, property, string_value,
 };
-use crate::system::PROPERTIES_INTERFACE;
 use crate::tree::element::child_list::child_address_of;
 use crate::tree::element::child_view::ChildSlots;
+use crate::tree::interfaces::TABLE_INTERFACE;
 use crate::tree::{AtspiElement, Field};
 use agent_desktop_core::AdapterError;
 use zbus::Connection;
 use zbus::zvariant::{OwnedValue, Structure, Value};
 
 const TABLE_CELL_INTERFACE: &str = "org.a11y.atspi.TableCell";
-const TABLE_INTERFACE: &str = "org.a11y.atspi.Table";
 
 /// The zero-based row and column of a cell that spans one row and one column,
 /// the first text found in the other cells of its row, and the accessible id
@@ -32,9 +31,7 @@ pub(crate) struct CellPlace {
 }
 
 pub(in crate::tree) fn is_table_cell(interfaces: &Field<Vec<String>>) -> bool {
-    interfaces
-        .present()
-        .is_some_and(|list| list.iter().any(|entry| entry == TABLE_CELL_INTERFACE))
+    interfaces.lists(TABLE_CELL_INTERFACE)
 }
 
 /// The cell's index on one axis, when the platform reports a single-step span.
@@ -57,11 +54,11 @@ pub(crate) fn first_row_text<'a>(
         .map(str::to_owned)
 }
 
-fn address_of(value: OwnedValue) -> Option<(String, String)> {
+pub(crate) fn address_of(value: OwnedValue) -> Option<(String, String)> {
     let structure = Structure::try_from(value).ok()?;
     match structure.fields() {
         [Value::Str(bus), Value::ObjectPath(path)]
-            if !bus.is_empty() && path.as_str() != NULL_PATH =>
+            if !is_null_object(bus.as_str(), path.as_str()) =>
         {
             Some((bus.to_string(), path.to_string()))
         }
@@ -93,20 +90,12 @@ async fn read_table(
     cell: &AtspiElement,
     liveness: Liveness,
 ) -> Result<Option<AtspiElement>, AdapterError> {
-    let reply = call(
-        connection,
-        cell,
-        PROPERTIES_INTERFACE,
-        "Get",
-        &(TABLE_CELL_INTERFACE, "Table"),
+    Ok(
+        read_property::<OwnedValue>(connection, cell, TABLE_CELL_INTERFACE, "Table", liveness)
+            .await?
+            .and_then(address_of)
+            .map(|(bus, path)| AtspiElement::new(bus, path, cell.pid())),
     )
-    .await;
-    let read = field(deserialize::<OwnedValue>(reply), liveness)?;
-    Ok(read
-        .present()
-        .and_then(|value| value.try_clone().ok())
-        .and_then(address_of)
-        .map(|(bus, path)| AtspiElement::new(bus, path, cell.pid())))
 }
 
 async fn read_column_count(
@@ -114,19 +103,11 @@ async fn read_column_count(
     table: &AtspiElement,
     liveness: Liveness,
 ) -> Result<i32, AdapterError> {
-    let reply = call(
-        connection,
-        table,
-        PROPERTIES_INTERFACE,
-        "Get",
-        &(TABLE_INTERFACE, "NColumns"),
+    Ok(
+        read_property::<i32>(connection, table, TABLE_INTERFACE, "NColumns", liveness)
+            .await?
+            .unwrap_or(0),
     )
-    .await;
-    let read = field(deserialize::<OwnedValue>(reply), liveness)?;
-    Ok(read
-        .present()
-        .and_then(|value| i32::try_from(value.try_clone().ok()?).ok())
-        .unwrap_or(0))
 }
 
 async fn read_address(
@@ -291,9 +272,7 @@ pub(crate) struct GridRead {
 }
 
 fn advertises(interfaces: &Field<Vec<String>>, name: &str) -> bool {
-    interfaces
-        .present()
-        .is_some_and(|list| list.iter().any(|entry| entry == name))
+    interfaces.lists(name)
 }
 
 async fn read_property<T>(
@@ -306,17 +285,12 @@ async fn read_property<T>(
 where
     T: TryFrom<OwnedValue>,
 {
-    let reply = call(
-        connection,
-        element,
-        PROPERTIES_INTERFACE,
-        "Get",
-        &(interface, name),
-    )
-    .await;
-    Ok(field(deserialize::<OwnedValue>(reply), liveness)?
-        .present()
-        .and_then(|value| T::try_from(value.try_clone().ok()?).ok()))
+    Ok(field(
+        property(connection, element, interface, name).await,
+        liveness,
+    )?
+    .present()
+    .and_then(|value| T::try_from(value.try_clone().ok()?).ok()))
 }
 
 fn unsigned(value: i32) -> Option<u32> {

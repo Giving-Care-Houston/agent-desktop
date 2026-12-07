@@ -54,11 +54,7 @@ impl SessionKey {
 /// desktop entry name is `query`, found by scanning `/proc`: its process id
 /// and `comm`. A process of another session never matches.
 pub(crate) fn find_running(query: &str) -> Option<(u32, String)> {
-    find_in_session(query, &SessionKey::of_this_process())
-}
-
-fn find_in_session(query: &str, session: &SessionKey) -> Option<(u32, String)> {
-    find_with_environ(query, session, &|pid| {
+    find_with_environ(query, &SessionKey::of_this_process(), &|pid| {
         std::fs::read(format!("/proc/{pid}/environ")).ok()
     })
 }

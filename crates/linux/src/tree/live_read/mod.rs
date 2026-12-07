@@ -1,8 +1,6 @@
 use std::sync::Arc;
 
-use agent_desktop_core::{
-    AdapterError, Deadline, ElementState, ErrorCode, LiveElement, NativeHandle,
-};
+use agent_desktop_core::{AdapterError, Deadline, ElementState, LiveElement, NativeHandle};
 use zbus::Connection;
 
 use crate::system::display::session_capabilities::SessionCapabilities;
@@ -15,13 +13,13 @@ use super::live_read::live_offscreen::{
 };
 use super::live_read::live_project::{live_actions, live_element, live_state, live_value};
 use super::live_read::reader_scope::with_reader;
-use super::menu::menu_context::MenuContext;
 use super::observe::node_evidence::{NodeEvidence, read_evidence};
 use super::placement::Placement;
 use super::placement::visibility::settled_by_read;
 use super::properties::field::ReadPurpose;
-use super::resolve::resolve_errors::{stopped_app, stopped_aware};
-use super::{AtspiElement, atspi_element};
+use super::resolve::resolve_errors::stopped_aware_timeout;
+use super::{AtspiElement, Extents, atspi_element};
+use crate::system::x11::{MonitorFault, PendingRead, X11Monitor};
 use crate::system::{SharedBus, within};
 
 pub(crate) struct BusReader<'a> {
@@ -81,10 +79,6 @@ impl BusReader<'_> {
         })
     }
 
-    pub(crate) fn parent_lacks(&mut self, element: &AtspiElement) -> bool {
-        super::properties::absence::parent_lacks(self.connection, element, self.deadline)
-    }
-
     pub(crate) fn placement(&mut self, element: &AtspiElement, deadline: Deadline) -> Placement {
         self.caps.map_or_else(Placement::default, |caps| {
             placement(self.bus, caps, element, deadline)
@@ -114,14 +108,6 @@ impl BusReader<'_> {
     pub(crate) fn global_position(&mut self, element: &AtspiElement, deadline: Deadline) -> bool {
         global_position(self.bus, element, deadline)
     }
-
-    pub(crate) fn menu_context(
-        &mut self,
-        element: &AtspiElement,
-        deadline: Deadline,
-    ) -> Result<Option<MenuContext>, AdapterError> {
-        super::menu::menu_context::for_element(self.bus, element, deadline)
-    }
 }
 
 /// Reads the node a handle names once and maps what the read shows. An
@@ -135,14 +121,9 @@ pub(crate) fn read_live(
     let element = atspi_element(handle)?;
     let pid = element.frame().map_or_else(|| element.pid(), |f| f.pid());
     let outcome = reader.read(element);
-    let lacks = outcome.as_ref().is_ok_and(needs_parent_check) && reader.parent_lacks(element);
-    judge_read(outcome, lacks, pid).map_err(|error| {
-        if error.code == ErrorCode::Timeout {
-            stopped_aware(error, stopped_app(pid).as_deref())
-        } else {
-            error
-        }
-    })
+    let lacks = outcome.as_ref().is_ok_and(needs_parent_check)
+        && super::properties::absence::parent_lacks(reader.connection, element, reader.deadline);
+    judge_read(outcome, lacks, pid).map_err(|error| stopped_aware_timeout(error, pid))
 }
 
 pub(crate) fn state_via(
@@ -179,7 +160,7 @@ pub(crate) fn element_via(
     let mut live = live_element(&node.read, &node.evidence, &placed, global)?;
     closed_menu::reach_closed_menu_item(reader, element, &node.read, &placed.toolkit, &mut live);
     if element.is_menu_target() {
-        let context = reader.menu_context(element, deadline)?;
+        let context = super::menu::menu_context::for_element(reader.bus, element, deadline)?;
         live = retain_menu_object(live, element, context);
     }
     Ok(live)
@@ -295,3 +276,13 @@ mod popup_bounds_tests;
 #[cfg(test)]
 #[path = "live_modal_tests.rs"]
 mod modal_tests;
+
+pub(crate) fn display_bounds(
+    pending: PendingRead<Result<Vec<X11Monitor>, MonitorFault>>,
+    deadline: Deadline,
+) -> Option<Vec<Extents>> {
+    match pending.finish(deadline) {
+        Some(Ok(monitors)) => Some(monitors.into_iter().map(|monitor| monitor.bounds).collect()),
+        _ => None,
+    }
+}

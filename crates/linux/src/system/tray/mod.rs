@@ -15,9 +15,7 @@ mod fit_tests;
 
 pub(crate) use execute::execute;
 pub(crate) use execute::resolve;
-pub(crate) use live::{
-    actions as live_actions, bounds, element as live_element, observe, state as live_state,
-};
+pub(crate) use live::{element as live_element, observe};
 pub(crate) use watcher::require as require_watcher;
 
 /// A tray item or one of its menu entries, named by D-Bus identity.

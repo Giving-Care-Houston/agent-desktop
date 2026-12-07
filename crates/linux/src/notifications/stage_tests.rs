@@ -162,7 +162,6 @@ impl Stage {
                     name: node.name.clone(),
                     extents: Some(node.extents),
                     showing: true,
-                    visible: true,
                     children: node
                         .children
                         .iter()

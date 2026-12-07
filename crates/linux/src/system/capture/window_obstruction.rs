@@ -1,5 +1,6 @@
 use crate::system::x11::X11Read;
 use crate::system::x11::protocol::DesktopPlacement;
+use crate::system::x11::stacking::decode::frame_rectangle;
 use crate::system::x11::stacking::types::StackedWindow;
 use crate::system::x11::stacking::types::StackingSnapshot;
 use crate::tree::Extents;
@@ -18,19 +19,6 @@ fn overlaps(left: Extents, right: Extents) -> bool {
         && right.x < left.x.saturating_add(left.width)
         && left.y < right.y.saturating_add(right.height)
         && right.y < left.y.saturating_add(left.height)
-}
-
-fn frame_of(window: &StackedWindow) -> Extents {
-    let left = i32::try_from(window.extents.left).unwrap_or(0);
-    let right = i32::try_from(window.extents.right).unwrap_or(0);
-    let top = i32::try_from(window.extents.top).unwrap_or(0);
-    let bottom = i32::try_from(window.extents.bottom).unwrap_or(0);
-    Extents {
-        x: window.client.x - left,
-        y: window.client.y - top,
-        width: window.client.width + left + right,
-        height: window.client.height + top + bottom,
-    }
 }
 
 /// Whether a managed window is painted now: mapped, not minimised and on the
@@ -77,7 +65,7 @@ pub(crate) fn cover(read: &X11Read<StackingSnapshot>, target_client: u32, rect: 
     }
     let mut unknown = false;
     for window in above {
-        if !overlaps(frame_of(window), rect) {
+        if !overlaps(frame_rectangle(window.client, Some(window.extents)), rect) {
             continue;
         }
         match is_shown(window, snapshot) {

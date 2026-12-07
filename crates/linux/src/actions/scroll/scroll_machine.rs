@@ -14,6 +14,7 @@ use super::scroll_plan::{
 use super::scroll_ref::{BarFound, Geometry, View};
 use crate::system::focus::focus_cause::{Cause as FocusCause, refusal};
 use crate::tree::Extents;
+use crate::tree::placement::offscreen::usable;
 use crate::tree::properties::toolkit_id::ToolkitId;
 
 #[derive(Debug)]
@@ -112,12 +113,6 @@ fn failure(cause: Cause, tried: &[&str]) -> AdapterError {
         .with_disposition(DeliverySemantics::not_delivered())
 }
 
-fn usable(rect: Option<Extents>) -> Option<Extents> {
-    rect.filter(|rect| {
-        rect.width > 0 && rect.height > 0 && rect.x != i32::MIN && rect.y != i32::MIN
-    })
-}
-
 /// Whether the target has no position of its own while a sibling in the same
 /// scroll container does and the container's viewport is known: the toolkit
 /// places the rows it draws and leaves the others unplaced, so the target is
@@ -178,8 +173,7 @@ pub(crate) struct Scroller {
     delivered: bool,
     tried: Vec<&'static str>,
     cause: Cause,
-    rungs: &'static [Rung],
-    next_rung: usize,
+    rungs: std::slice::Iter<'static, Rung>,
     stopped_bar: Cause,
 }
 
@@ -191,8 +185,7 @@ impl Scroller {
             delivered: false,
             tried: Vec::new(),
             cause: Cause::NoRoute,
-            rungs: &[],
-            next_rung: 0,
+            rungs: [].iter(),
             stopped_bar: Cause::NoBar,
         }
     }
@@ -212,7 +205,7 @@ impl Scroller {
                 }
             }
             (Phase::Toolkit, Reply::Toolkit(toolkit)) => {
-                self.rungs = rungs_for(&toolkit);
+                self.rungs = rungs_for(&toolkit).iter();
                 self.begin_rung()
             }
             (Phase::ScrollTo, Reply::Scrolled(false)) => self.stopped(Cause::NoRoute),
@@ -310,7 +303,7 @@ impl Scroller {
     }
 
     fn begin_rung(&mut self) -> Request {
-        let Some(rung) = self.rungs.get(self.next_rung).copied() else {
+        let Some(rung) = self.rungs.next().copied() else {
             let error = failure(self.cause, &self.tried);
             return Request::Done(Err(if self.delivered {
                 error.with_disposition(DeliverySemantics::delivered_unverified())
@@ -318,7 +311,6 @@ impl Scroller {
                 error
             }));
         };
-        self.next_rung += 1;
         self.tried.push(rung.name());
         match rung {
             Rung::ScrollTo => self.ask(Phase::ScrollTo, Request::ScrollTo),

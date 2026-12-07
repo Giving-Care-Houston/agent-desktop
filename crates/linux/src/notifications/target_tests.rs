@@ -85,3 +85,24 @@ fn an_object_is_held_by_its_path_and_not_by_its_words() {
     assert!(holds(&list, &element("/two")));
     assert!(!holds(&list, &element("/one")));
 }
+
+#[test]
+fn a_slow_first_read_after_a_press_is_an_answer_not_a_daemon_that_stopped() {
+    use std::time::{Duration, Instant};
+    let world = Rig::new(&log(), vec![reading(&[spec("A", "one")])]);
+    let mut shell = world.shell();
+    let live = shell.read;
+    shell.read = Box::new(move |deadline| {
+        std::thread::sleep(Duration::from_millis(300));
+        live(deadline)
+    });
+    let started = Instant::now();
+
+    let listing = settle_read(&shell, deadline(5_000), Duration::from_millis(100), |_| {
+        false
+    })
+    .expect("the daemon answered, slowly");
+
+    assert_eq!(listing.len(), 1);
+    assert!(started.elapsed() < Duration::from_secs(2));
+}

@@ -19,9 +19,8 @@ use crate::system::{REGISTRY_ROOT_PATH, SharedBus, within};
 use crate::tree::element::child_list::CHILD_LIST_LIMIT;
 use crate::tree::menu::observe_menu::{rooted, scan_walk_structure};
 use crate::tree::properties::absence::Liveness;
-use crate::tree::properties::field::Field;
 use crate::tree::properties::field::ReadPurpose;
-use crate::tree::properties::node_read::{NAME, get_one, string_value};
+use crate::tree::properties::node_read::{CHILD_COUNT, NAME, count_value, get_one, string_value};
 use crate::tree::vocabulary::role_numbers::{
     COMBO_BOX, MENU, MENU_ITEM, POPUP_MENU, PUSH_BUTTON, PUSH_BUTTON_MENU, TOGGLE_BUTTON,
     is_bulk_container,
@@ -34,18 +33,6 @@ use crate::tree::{
 
 const TARGET_NODES: usize = 24;
 const POPUP_CONTAINER_CHILDREN: usize = 16;
-
-fn bits_of(read: &ObservedRead) -> Option<StateBits<'_>> {
-    read.node
-        .traits
-        .states
-        .present()
-        .map(|words| StateBits::new(words))
-}
-
-fn bits(node: &WalkedNode<ObservedRead>) -> Option<StateBits<'_>> {
-    bits_of(&node.payload)
-}
 
 /// The popup menus that show in a subtree, or `None` when a menu's states
 /// could not be read or the walk stopped short of a node's children: an
@@ -60,7 +47,9 @@ fn showing_popups(node: &WalkedNode<ObservedRead>) -> Option<u32> {
         return None;
     }
     let own = match role {
-        Some(MENU | POPUP_MENU) => u32::from(bits(node)?.has(SHOWING)),
+        Some(MENU | POPUP_MENU) => {
+            u32::from(node.payload.node.traits.states.state_bits()?.has(SHOWING))
+        }
         _ => 0,
     };
     let bare_items = match role {
@@ -79,42 +68,33 @@ fn shows_bare_item(node: &WalkedNode<ObservedRead>) -> Option<bool> {
     for child in &node.children {
         let role = child.payload.node.traits.role.present().copied();
         if matches!(role, Some(MENU_ITEM)) {
-            shown |= bits(child)?.has(SHOWING);
+            shown |= child.payload.node.traits.states.state_bits()?.has(SHOWING);
         }
     }
     Some(shown)
 }
 
-/// Whether a child list says the target has something below it: `None` when
-/// the read failed.
-pub(crate) fn has_children(children: &Field<Vec<ChildAddress>>) -> Option<bool> {
-    match children {
-        Field::Present(list) => Some(!list.is_empty()),
-        Field::Absent => Some(false),
-        Field::Failed(_) => None,
-    }
-}
-
 /// Whether a target can own a popup below it: a combo box, an element that
 /// reports the popup or expanded state, or a button that has children, since
-/// a toolkit can hang the menu items straight below the opener. Any other
-/// element has none, so the subtree below it is not read.
+/// a toolkit can hang the menu items straight below the opener. `children` is
+/// asked only of a button that reports neither state; `None` means unknown.
+/// Any other element has none, so the subtree below it is not read.
 pub(crate) fn may_own_popup(
     role: Option<u32>,
     bits: &StateBits<'_>,
-    children: Option<bool>,
+    children: impl FnOnce() -> Option<bool>,
 ) -> bool {
     let button = matches!(role, Some(PUSH_BUTTON | TOGGLE_BUTTON | PUSH_BUTTON_MENU));
     role == Some(COMBO_BOX)
         || bits.has(HAS_POPUP)
         || bits.has(EXPANDED)
-        || (button && children != Some(false))
+        || (button && children() != Some(false))
 }
 
 /// The popups open below the target: the popup menus that show in its
 /// subtree, or one when the target itself reports `EXPANDED`.
 pub(crate) fn surfaces_of(target: &WalkedNode<ObservedRead>) -> Option<u32> {
-    let bits = bits(target)?;
+    let bits = target.payload.node.traits.states.state_bits()?;
     let shown = showing_popups(target)?;
     Some(if shown == 0 && bits.has(EXPANDED) {
         1
@@ -158,13 +138,17 @@ fn gone(error: AdapterError) -> AdapterError {
     }
 }
 
+/// The target's selected state, value and open popups. The state read lists
+/// no children, so a button that reports no popup state is asked its
+/// `ChildCount`, which agrees with its child list on every node read (L2-3),
+/// and a childless button is not walked.
 fn target_witness(
     bus: &SharedBus,
     element: &AtspiElement,
     deadline: Deadline,
 ) -> Result<TargetWitness, AdapterError> {
     let connection = bus.get(deadline)?;
-    let (read, _) = within(deadline, async {
+    let (read, liveness) = within(deadline, async {
         read_observed(
             connection.inner(),
             element,
@@ -176,24 +160,41 @@ fn target_witness(
     })
     .map_err(gone)?;
     let role = read.node.traits.role.present().copied();
-    let surfaces = match bits_of(&read) {
-        Some(bits) if may_own_popup(role, &bits, has_children(&read.node.children)) => {
-            scan_walk_structure(
-                bus,
-                &rooted(element),
-                TARGET_NODES,
-                Some(POPUP_CONTAINER_CHILDREN),
-                deadline,
+    let has_children = || {
+        within(deadline, async {
+            get_one(
+                connection.inner(),
+                element,
+                CHILD_COUNT,
+                count_value,
+                liveness,
             )
-            .map_err(gone)
-            .ok()
-            .and_then(|walk| surfaces_of(&walk))
-        }
+            .await
+        })
+        .ok()
+        .and_then(|count| count.present().map(|count| *count > 0))
+    };
+    let surfaces = match read.node.traits.states.state_bits() {
+        Some(bits) if may_own_popup(role, &bits, has_children) => scan_walk_structure(
+            bus,
+            &rooted(element),
+            TARGET_NODES,
+            Some(POPUP_CONTAINER_CHILDREN),
+            deadline,
+        )
+        .map_err(gone)
+        .ok()
+        .and_then(|walk| surfaces_of(&walk)),
         Some(_) => Some(0),
         None => None,
     };
     Ok(TargetWitness {
-        selected: bits_of(&read).map(|bits| bits.has(SELECTED)),
+        selected: read
+            .node
+            .traits
+            .states
+            .state_bits()
+            .map(|bits| bits.has(SELECTED)),
         value: read.value.value.present().cloned(),
         surfaces,
     })

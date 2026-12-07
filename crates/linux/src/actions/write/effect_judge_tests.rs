@@ -1,4 +1,4 @@
-use agent_desktop_core::{DeliveryDisposition, RetryDisposition};
+use agent_desktop_core::{DeliveryDisposition, DeliveryObservation, RetryDisposition};
 
 use super::*;
 
@@ -6,8 +6,11 @@ fn same(a: &i32, b: &i32) -> bool {
     a == b
 }
 
-fn run(before: Option<i32>, after: Option<i32>) -> Judgement {
-    judge_effect(&5, before.as_ref(), after.as_ref(), same)
+fn run(before: Option<i32>, after: Option<i32>) -> Result<DeliveryObservation, ()> {
+    judge_effect(&5, before.as_ref(), after.as_ref(), same, || {
+        effect_not_observed("unchanged", "retype")
+    })
+    .map_err(|_| ())
 }
 
 #[test]
@@ -16,10 +19,10 @@ fn every_before_and_after_pair_lands_in_one_row() {
     for before in values {
         for after in values {
             let expected = match (before, after) {
-                (_, None) => Judgement::Unread,
-                (_, Some(5)) => Judgement::Verified,
-                (Some(old), Some(read)) if old == read => Judgement::EffectNotObserved,
-                _ => Judgement::Unverified,
+                (_, None) => Ok(DeliveryObservation::Unread),
+                (_, Some(5)) => Ok(DeliveryObservation::Verified),
+                (Some(old), Some(read)) if old == read => Err(()),
+                _ => Ok(DeliveryObservation::Unverified),
             };
             assert_eq!(run(before, after), expected, "{before:?} -> {after:?}");
         }

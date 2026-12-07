@@ -8,7 +8,6 @@ use crate::system::display::session_capabilities::SessionCapabilities;
 use crate::system::focus::focus_frame_view::FrameView;
 use crate::system::focus::restore_minimized::{self, Lifted};
 use crate::system::menu::menu_wait;
-use crate::system::menu::overview::overview_open;
 use crate::system::window::native_correlation::NativeCorrelation;
 use crate::system::window::surface_read::read_surface;
 use crate::system::window::surface_share::{forget_shared, remember_surface};
@@ -21,7 +20,7 @@ use crate::system::x11::stacking::types::StackingSource;
 use crate::system::x11::{ClientList, DisplayReader, X11Read};
 use crate::system::{SharedBus, bus::window_id};
 use crate::tree::surfaces::top_level::is_dialog_role;
-use crate::tree::vocabulary::states::{ACTIVE, MODAL, StateBits};
+use crate::tree::vocabulary::states::{ACTIVE, MODAL, SHOWING, StateBits};
 use crate::tree::{AtspiElement, list_children, read_node};
 
 #[path = "focus_send.rs"]
@@ -70,10 +69,15 @@ impl<'a> FocusTxn<'a> {
 
 impl FocusTxn<'_> {
     fn any_app_frame(&self, wanted: impl Fn(&str, &[u32]) -> bool) -> bool {
+        !self.app_frames(wanted, 1).is_empty()
+    }
+
+    fn app_frames(&self, wanted: impl Fn(&str, &[u32]) -> bool, most: usize) -> Vec<AtspiElement> {
         let Ok(shared) = self.bus.get(self.deadline) else {
-            return false;
+            return Vec::new();
         };
         within(self.deadline, async {
+            let mut found = Vec::new();
             let roots = AtspiElement::new(
                 crate::system::REGISTRY_SERVICE,
                 crate::system::REGISTRY_ROOT_PATH,
@@ -97,13 +101,16 @@ impl FocusTxn<'_> {
                         continue;
                     };
                     if wanted(frame.path(), states) {
-                        return Ok(true);
+                        found.push(frame);
+                        if found.len() >= most {
+                            return Ok(found);
+                        }
                     }
                 }
             }
-            Ok(false)
+            Ok(found)
         })
-        .unwrap_or(false)
+        .unwrap_or_default()
     }
 }
 
@@ -180,8 +187,21 @@ impl FocusTxn<'_> {
     }
 
     pub(super) fn send(&self, client: u32) -> Result<(), ControlError> {
-        forget_shared();
         activate_window(&self.caps, client, &self.owner, self.deadline, true)
+    }
+
+    /// Whether the display server answers a round trip now: a read that came
+    /// back short from a server that answers is the manager's evidence, not
+    /// the server, missing.
+    pub(super) fn display_answers(&self) -> bool {
+        let Some(display) = self.caps.x11_control().map(str::to_owned) else {
+            return false;
+        };
+        let pending = crate::system::x11::start(move || DisplayReader::reachable(&display));
+        matches!(
+            pending.finish(self.deadline.capped(ACTIVE_READ)),
+            Some(Ok(()))
+        )
     }
 
     pub(super) fn active(&self) -> Option<u32> {
@@ -189,7 +209,6 @@ impl FocusTxn<'_> {
     }
 
     pub(super) fn send_untimed(&self, client: u32) -> Result<(), ControlError> {
-        forget_shared();
         activate_window(&self.caps, client, &self.owner, self.deadline, false)
     }
 
@@ -210,25 +229,42 @@ impl FocusTxn<'_> {
         self.any_app_frame(|_, states| StateBits::new(states).has(ACTIVE))
     }
 
-    pub(super) fn overview_open(&self) -> Option<bool> {
-        overview_open()
-    }
-
     pub(super) fn modal_over(&self, client: u32) -> Option<String> {
         focus_send::dialog_over(&self.caps, client, self.deadline)
     }
 
+    /// The title of a modal dialog over `client`: a showing modal frame of
+    /// the application whose own window, the one client only it claims, is a
+    /// mapped transient of `client`.
     pub(super) fn modal_blocker(&self, client: u32) -> Option<String> {
-        let dialog = focus_send::transient_dialogs(&self.caps, client, self.deadline)
-            .into_iter()
-            .next()?;
+        let dialogs = focus_send::transient_dialogs(&self.caps, client, self.deadline);
+        if dialogs.is_empty() {
+            return None;
+        }
         let own = self.frame.path();
-        self.any_app_frame(|path, states| path != own && StateBits::new(states).has(MODAL))
-            .then_some(dialog)
+        let modal = self.app_frames(
+            |path, states| {
+                let bits = StateBits::new(states);
+                path != own && bits.has(SHOWING) && bits.has(MODAL)
+            },
+            usize::MAX,
+        );
+        modal.iter().find_map(|frame| {
+            let (_, state) = read_surface(self.bus, &self.caps, frame, None, self.deadline)
+                .ok()
+                .flatten()?;
+            let X11Read::Ready(NativeCorrelation::UniqueBijection(window)) = state.correlation
+            else {
+                return None;
+            };
+            dialogs
+                .iter()
+                .find(|(dialog, _)| *dialog == window)
+                .map(|(_, title)| title.clone())
+        })
     }
 
     pub(super) fn lift(&self, client: u32) -> Result<Lifted, AdapterError> {
-        forget_shared();
         restore_minimized::lift(&self.caps, client, &self.owner, self.deadline)
     }
 }

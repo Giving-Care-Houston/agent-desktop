@@ -3,6 +3,8 @@ use std::sync::{Mutex, PoisonError};
 
 use agent_desktop_core::AdapterError;
 
+use super::group_members::group_has_running_member;
+
 const SLOTS: usize = 64;
 const FORWARDED_SIGNALS: [i32; 3] = [libc::SIGHUP, libc::SIGINT, libc::SIGTERM];
 const GRACE_POLLS: u32 = 40;
@@ -16,8 +18,10 @@ const BINDING_POLL: libc::timespec = libc::timespec {
     tv_sec: 0,
     tv_nsec: 10_000_000,
 };
+const IN_FLIGHT_POLL: std::time::Duration = std::time::Duration::from_millis(1);
 
 static GROUPS: [AtomicI32; SLOTS] = [const { AtomicI32::new(0) }; SLOTS];
+static HANDLERS_IN_FLIGHT: AtomicUsize = AtomicUsize::new(0);
 static PREVIOUS_HANDLER: [AtomicUsize; 3] = [const { AtomicUsize::new(0) }; 3];
 static PREVIOUS_FLAGS: [AtomicI32; 3] = [const { AtomicI32::new(0) }; 3];
 static REGISTRY: Mutex<Registry> = Mutex::new(Registry {
@@ -53,6 +57,15 @@ impl ActiveGroup {
 
     pub(super) fn bind(&self, group: i32) {
         GROUPS[self.slot].store(group, Ordering::SeqCst);
+    }
+
+    /// Takes the group out of the set the interrupt handler signals and waits for every handler that may have
+    /// read it to finish, so the caller may reap the leader without a later signal reaching a reused group id.
+    pub(super) fn release(&self) {
+        GROUPS[self.slot].store(0, Ordering::SeqCst);
+        while HANDLERS_IN_FLIGHT.load(Ordering::SeqCst) != 0 {
+            std::thread::sleep(IN_FLIGHT_POLL);
+        }
     }
 }
 
@@ -127,7 +140,9 @@ fn forward_address() -> usize {
 }
 
 extern "C" fn forward(signal: i32, info: *mut libc::siginfo_t, context: *mut libc::c_void) {
+    HANDLERS_IN_FLIGHT.fetch_add(1, Ordering::SeqCst);
     stop_all_groups();
+    HANDLERS_IN_FLIGHT.fetch_sub(1, Ordering::SeqCst);
     let index = FORWARDED_SIGNALS
         .iter()
         .position(|forwarded| *forwarded == signal);
@@ -163,8 +178,7 @@ fn stop_all_groups() {
     for _ in 0..GRACE_POLLS {
         let mut alive = false;
         for_each_group(|group| {
-            unsafe { libc::waitpid(group, std::ptr::null_mut(), libc::WNOHANG) };
-            alive |= unsafe { libc::kill(-group, 0) } == 0;
+            alive |= group_has_running_member(group);
         });
         if !alive {
             return;

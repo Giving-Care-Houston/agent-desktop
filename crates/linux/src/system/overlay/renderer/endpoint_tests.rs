@@ -58,6 +58,13 @@ fn a_named_runtime_directory_must_be_private_to_the_user() {
         "an XDG_RUNTIME_DIR other users can write is not a directory to trust"
     );
     fs::set_permissions(&wide, fs::Permissions::from_mode(0o700)).unwrap();
+    let link = root.join("link");
+    std::os::unix::fs::symlink(&wide, &link).unwrap();
+    assert_eq!(
+        runtime_directory(Some(link.into_os_string()), &login, uid),
+        Some(login.join(uid.to_string())),
+        "a symlink can be pointed elsewhere after the check"
+    );
     assert_eq!(
         runtime_directory(Some(wide.clone().into_os_string()), &login, uid),
         Some(wide)

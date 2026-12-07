@@ -12,7 +12,7 @@ use crate::system::process::executable_identity::ExecutableIdentity;
 use crate::system::registry::registry_app::RegistryApp;
 use crate::system::registry::registry_frames::RootRead;
 use crate::system::registry::{Registry, read_registry_for};
-use crate::system::signal::signal_inventory::{Pass, run_pass, skipped_selected};
+use crate::system::signal::signal_inventory::{Pass, run_pass_with, skipped_selected};
 
 /// A same-executable application that was running before the spawn: its
 /// process, the window ids it had, and the desktop names it answers to.
@@ -92,7 +92,7 @@ pub(super) fn capture(
     deadline: Deadline,
 ) -> Result<HashSet<String>, AdapterError> {
     let registry = read_registry_for(bus, Some(owner.pid), deadline)?;
-    let pass = run_pass(
+    let (pass, _, _) = run_pass_with(
         bus,
         &SessionCapabilities::current(),
         &registry,

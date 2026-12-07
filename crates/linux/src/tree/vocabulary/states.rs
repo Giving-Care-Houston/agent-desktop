@@ -1,6 +1,5 @@
 use super::role_numbers::{
-    CHECK_BOX, CHECK_MENU_ITEM, PASSWORD_TEXT, PUSH_BUTTON, PUSH_BUTTON_MENU, RADIO_BUTTON,
-    RADIO_MENU_ITEM, TOGGLE_BUTTON,
+    PASSWORD_TEXT, PUSH_BUTTON, PUSH_BUTTON_MENU, TOGGLE_BUTTON, carries_checked,
 };
 use crate::tree::Field;
 use agent_desktop_core::LocatorField;
@@ -17,13 +16,6 @@ const UNGATED: [(u32, &str); 9] = [
     (MULTISELECTABLE, state::MULTISELECTABLE),
     (HAS_POPUP, state::HASPOPUP),
 ];
-
-fn can_be_checked(role: u32) -> bool {
-    matches!(
-        role,
-        CHECK_BOX | RADIO_BUTTON | CHECK_MENU_ITEM | RADIO_MENU_ITEM | TOGGLE_BUTTON
-    )
-}
 
 fn can_be_pressed(role: u32) -> bool {
     matches!(role, PUSH_BUTTON | PUSH_BUTTON_MENU)
@@ -64,7 +56,7 @@ pub(crate) fn resolve_states(
     if bits.has(INVALID_ENTRY) {
         tokens.push(state::INVALID);
     }
-    if can_be_checked(*role) || bits.has(CHECKABLE) || bits.has(CHECKED) {
+    if carries_checked(*role) || bits.has(CHECKABLE) || bits.has(CHECKED) {
         let on = bits.has(CHECKED) || (*role == TOGGLE_BUTTON && bits.has(PRESSED));
         if on {
             tokens.push(state::CHECKED);
@@ -111,6 +103,12 @@ pub(crate) const READ_ONLY: u32 = 43;
 /// word `n / 32`, the low word first.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct StateBits<'a>(&'a [u32]);
+
+impl Field<Vec<u32>> {
+    pub(crate) fn state_bits(&self) -> Option<StateBits<'_>> {
+        self.present().map(|words| StateBits::new(words))
+    }
+}
 
 impl<'a> StateBits<'a> {
     pub(crate) fn new(words: &'a [u32]) -> Self {

@@ -9,6 +9,7 @@ pub(crate) enum Cause {
     NoDisplay,
     NoWindowManager,
     X11Unavailable,
+    ManagerEvidenceMissing,
     WindowMinimized,
     WindowHidden,
     WindowNotMapped,
@@ -28,6 +29,7 @@ impl Cause {
             Self::NoDisplay => "no_display",
             Self::NoWindowManager => "no_window_manager",
             Self::X11Unavailable => "x11_unavailable",
+            Self::ManagerEvidenceMissing => "manager_evidence_missing",
             Self::WindowMinimized => "window_minimized",
             Self::WindowHidden => "window_hidden",
             Self::WindowNotMapped => "window_not_mapped",
@@ -51,6 +53,9 @@ impl Cause {
                 "No window manager is running, so nothing can activate the window"
             }
             Self::X11Unavailable => "The display server did not describe the window in time",
+            Self::ManagerEvidenceMissing => {
+                "The display server answered, but the window manager did not publish the window state this check needs"
+            }
             Self::WindowMinimized => "The window is minimized and the window manager kept it so",
             Self::WindowHidden => "The window manager reports the window hidden and kept it so",
             Self::WindowNotMapped => "The window is not mapped on the display",
@@ -78,6 +83,9 @@ impl Cause {
                 "The window manager granted no activation and no cause could be read; close any overview or lock screen, then retry, or focus the window yourself"
             }
             Self::OverviewOpen => "Close the Activities Overview (press Escape), then retry",
+            Self::ManagerEvidenceMissing => {
+                "Retrying gives the same answer until the window manager publishes its client lists; bring the window to the front yourself, then retry"
+            }
             Self::WaylandSession | Self::NoDisplay | Self::NoWindowManager => {
                 "Run the desktop session on X11 with a window manager, or focus the window yourself"
             }

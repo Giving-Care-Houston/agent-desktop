@@ -14,23 +14,18 @@ use crate::system::{SharedBus, owner_process_id, process::process_facts, within}
 use crate::tree::AtspiElement;
 use crate::tree::live_read::BusReader;
 use crate::tree::live_read::reader_scope::with_reader;
-use crate::tree::observe::node_evidence::read_evidence;
 use crate::tree::placement::popup_position::{PopupPosition, popup_position_via};
-use crate::tree::properties::absence::Liveness;
 use crate::tree::properties::field::ReadPurpose;
 use crate::tree::resolve::Source;
-use crate::tree::resolve::path_descent::Levels;
+use crate::tree::resolve::path_descent::{Levels, read_level};
 use crate::tree::resolve::resolve_anchor::resolve_anchor_from;
 use crate::tree::resolve::resolve_errors::{ambiguous, settle_gone, stopped_app};
 use crate::tree::resolve::resolve_gate::stored_window;
+use crate::tree::resolve::resolve_source::{identity_evidence, server_guid};
 use crate::tree::walk::level::Level;
 
 pub(crate) fn is_menu_entry(entry: &RefEntry) -> bool {
     entry.source.source_surface == SnapshotSurface::Menu
-}
-
-fn unanswered() -> AdapterError {
-    AdapterError::timeout("The accessible object did not answer in time")
 }
 
 pub(crate) fn menu_closed() -> AdapterError {
@@ -54,7 +49,7 @@ struct MenuSource {
 
 impl Source for MenuSource {
     fn bus_guid(&mut self) -> Result<String, AdapterError> {
-        Ok(self.connection.server_guid().to_string())
+        server_guid(&self.connection)
     }
 
     fn verify_window(&mut self, entry: &RefEntry) -> Result<AtspiElement, AdapterError> {
@@ -76,24 +71,16 @@ impl Source for MenuSource {
         element: &AtspiElement,
         toward: Option<usize>,
     ) -> Result<Level<AtspiElement>, AdapterError> {
-        match self.levels.as_mut() {
-            Some(levels) => levels.read(element, toward),
-            None => Err(AdapterError::internal(
-                "A level was read before the popup was opened",
-            )),
-        }
+        read_level(
+            self.levels.as_mut(),
+            element,
+            toward,
+            "A level was read before the popup was opened",
+        )
     }
 
     fn evidence(&mut self, element: &AtspiElement) -> Result<LocatorEvidence, AdapterError> {
-        let connection = &self.connection;
-        let read = within(
-            self.deadline,
-            read_evidence(connection, element, ReadPurpose::Identity),
-        )?;
-        match read.liveness {
-            Liveness::TimedOut => Err(unanswered()),
-            _ => Ok(read.evidence),
-        }
+        identity_evidence(&self.connection, element, self.deadline)
     }
 
     fn role_shows_gone(&mut self, _element: &AtspiElement) -> bool {

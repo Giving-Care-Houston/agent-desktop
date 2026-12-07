@@ -1,3 +1,4 @@
+use crate::tree::test_support::helpers::p2p_pair;
 use std::time::Instant;
 
 use super::*;
@@ -87,21 +88,7 @@ fn a_daemon_that_changed_owner_voids_what_was_heard() {
 
 #[test]
 fn a_bus_with_no_owner_for_the_service_is_no_subscription() {
-    let (client, server) = zbus::block_on(async {
-        let (near, far) = std::os::unix::net::UnixStream::pair().unwrap();
-        let (client, server) = futures_lite::future::zip(
-            zbus::connection::Builder::async_io_unix_stream(near)
-                .p2p()
-                .build(),
-            zbus::connection::Builder::async_io_unix_stream(far)
-                .server(zbus::Guid::generate())
-                .unwrap()
-                .p2p()
-                .build(),
-        )
-        .await;
-        (client.unwrap(), server.unwrap())
-    });
+    let (client, server) = p2p_pair(|builder| builder);
     assert!(Listening::open(&client, Deadline::after(2_000).unwrap()).is_err());
     drop(server);
 }

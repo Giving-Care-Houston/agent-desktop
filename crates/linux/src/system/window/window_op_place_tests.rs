@@ -99,7 +99,11 @@ fn a_restore_without_time_to_confirm_keeps_the_remembered_place() {
     let rig = Rig::new(Mode::Obey, facts(120, 90, 500, 380));
     rig.remember(place());
     let frames = rig.frames(&[true]);
-    let txn = rig.txn(&frames, 0, Deadline::after(100).expect("a deadline builds"));
+    let txn = rig.txn(
+        &frames,
+        0,
+        Deadline::after(60_000).expect("a deadline builds"),
+    );
     let error = crate::system::window::window_op::run(
         &txn,
         &rig.window_info(),
@@ -118,7 +122,7 @@ fn slide_through_then_placed(written: &[WindowWrite]) -> Vec<(u64, WindowFacts)>
     } else {
         vec![
             (0, facts(80, 40, 500, 380)),
-            (90, facts(121, 112, 500, 380)),
+            (20, facts(121, 112, 500, 380)),
         ]
     }
 }

@@ -1,6 +1,7 @@
 use super::roles::role_of;
 use crate::system::ACCESSIBLE_INTERFACE;
 use crate::tree::element::child_list::child_at_index;
+use crate::tree::interfaces::TEXT_INTERFACE;
 use crate::tree::properties::absence::Liveness;
 use crate::tree::properties::node_read::{NAME, call, get_one, string_value};
 use crate::tree::{AtspiElement, Field, RawNode};
@@ -40,8 +41,6 @@ async fn name_of(
 ) -> Result<Field<String>, AdapterError> {
     get_one(connection, target, NAME, string_value, Liveness::Alive).await
 }
-
-const TEXT_INTERFACE: &str = "org.a11y.atspi.Text";
 
 /// The text a label node holds when its own `Name` is blank: GTK 4 puts the
 /// visible label of a menu item in the `Text` of its label node and leaves

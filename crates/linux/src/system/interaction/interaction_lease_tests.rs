@@ -1,16 +1,7 @@
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use crate::system::test_support::scratch_dir::ScratchDir;
+use std::os::unix::fs::PermissionsExt;
 
 use super::*;
-
-fn scratch(name: &str) -> PathBuf {
-    let name = agent_desktop_core::temporary_file_name(std::ffi::OsStr::new(name));
-    let dir = std::env::temp_dir().join(name);
-    std::fs::DirBuilder::new()
-        .mode(0o700)
-        .create(&dir)
-        .expect("exclusive private temporary directory");
-    dir
-}
 
 #[test]
 fn an_inherited_descriptor_must_be_a_nonnegative_integer() {
@@ -24,7 +15,8 @@ fn an_inherited_descriptor_must_be_a_nonnegative_integer() {
 #[test]
 fn lock_root_selects_runtime_tmp_or_refuses() {
     let uid = unsafe { libc::geteuid() };
-    let root = scratch("linux-lock-root");
+    let guard_root = ScratchDir::new("linux-lock-root");
+    let root = guard_root.path().to_path_buf();
     let seats = root.join("seats");
     let run_user = root.join("run-user");
     let session = run_user.join(uid.to_string());
@@ -73,7 +65,8 @@ fn lock_root_selects_runtime_tmp_or_refuses() {
 #[test]
 fn a_guest_locks_in_its_own_private_runtime_dir_and_never_the_host_root() {
     let uid = unsafe { libc::geteuid() };
-    let root = scratch("linux-guest-lock-root");
+    let guard_root = ScratchDir::new("linux-guest-lock-root");
+    let root = guard_root.path().to_path_buf();
     let seats = root.join("seats");
     let run_user = root.join("run-user");
     std::fs::create_dir_all(run_user.join(uid.to_string())).expect("host root");

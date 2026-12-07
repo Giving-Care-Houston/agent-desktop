@@ -11,13 +11,14 @@ fn deadline(ms: u64) -> Deadline {
 
 #[test]
 fn unreachable_denied_and_a_missed_deadline_are_three_distinct_errors() {
-    let unreachable = bounded_grab::<()>(deadline(2_000), || {
-        Err(GrabError::Fault(MonitorFault::Unreachable(":9".to_owned())))
-    });
-    let denied = bounded_grab::<()>(deadline(2_000), || {
+    let unreachable =
+        bounded::<Result<(), GrabError>>(deadline(2_000), Err(GrabError::Timeout), || {
+            Err(GrabError::Fault(MonitorFault::Unreachable(":9".to_owned())))
+        });
+    let denied = bounded::<Result<(), GrabError>>(deadline(2_000), Err(GrabError::Timeout), || {
         Err(GrabError::Fault(MonitorFault::Denied("no".to_owned())))
     });
-    let late = bounded_grab::<()>(deadline(30), || {
+    let late = bounded::<Result<(), GrabError>>(deadline(30), Err(GrabError::Timeout), || {
         std::thread::sleep(Duration::from_millis(600));
         Ok(())
     });

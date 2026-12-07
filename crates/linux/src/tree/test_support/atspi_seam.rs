@@ -104,6 +104,10 @@ impl AtspiSeam {
         self.session.address()
     }
 
+    pub(crate) fn runtime_dir(&self) -> PathBuf {
+        self.directory.0.join("run")
+    }
+
     fn frame_lines(&self) -> String {
         let mut lines = String::new();
         for (app, frames) in self.frames.iter().enumerate() {
@@ -176,6 +180,12 @@ impl Scene {
     pub(crate) fn deadline(&self) -> Deadline {
         Deadline::after(10_000).expect("a deadline")
     }
+}
+
+/// Whether this process is the child that runs the checks, not the parent that
+/// serves the fixtures and reads what they saw.
+pub(crate) fn in_child() -> bool {
+    std::env::var_os(CHILD).is_some()
 }
 
 /// Runs `check` against production readers on the scripted tree. The parent

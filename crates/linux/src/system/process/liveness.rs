@@ -78,12 +78,19 @@ pub(crate) fn identity(pid: u32, instance: &str) -> Identity {
     identity_of(proc_stat::read_stat(pid), instance)
 }
 
-/// Whether the process the caller saw is running, stopped, or gone. A stat
-/// that cannot be read says the process is still there: only evidence of an
-/// exit may end a wait or a close.
+/// Whether the process the caller saw is running, stopped, or gone.
 pub(crate) fn liveness(pid: u32, instance: &str) -> Liveness {
-    match proc_stat::read_stat(pid) {
-        Ok(stat) => verdict(stat, instance),
+    liveness_of(proc_stat::read_stat(pid), instance)
+}
+
+/// As [`liveness`] over one stat read. A stat that cannot be read says the
+/// process is still there: only evidence of an exit may end a wait or a close.
+pub(in crate::system) fn liveness_of(
+    stat: Result<Option<ProcStat>, ()>,
+    expected: &str,
+) -> Liveness {
+    match stat {
+        Ok(stat) => verdict(stat, expected),
         Err(()) => Liveness::Alive,
     }
 }

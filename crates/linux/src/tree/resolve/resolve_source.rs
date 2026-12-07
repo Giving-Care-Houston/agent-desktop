@@ -3,9 +3,9 @@ use agent_desktop_core::{
 };
 use zbus::Connection;
 
-use super::path_descent::Levels;
+use super::path_descent::{Levels, read_level};
 use super::resolve_anchor::resolve_anchor_from;
-use super::resolve_errors::{settle_gone, stopped_app};
+use super::resolve_errors::{settle_gone, stopped_app, unanswered};
 use super::resolve_gate::stored_window;
 use crate::system::{SharedBus, owner_process_id, process::process_facts, shell, within};
 use crate::tree::menu::menu_resolve::resolve_menu;
@@ -17,10 +17,6 @@ use crate::tree::resolve::{Source, resolve};
 use crate::tree::walk::level::Level;
 use crate::tree::walk::walker::walk_tree;
 use crate::tree::{AtspiElement, WalkLimits};
-
-fn unanswered() -> AdapterError {
-    AdapterError::timeout("The accessible object did not answer in time")
-}
 
 /// Reads a resolution from the shared accessibility connection, every call
 /// racing the caller's deadline.
@@ -43,9 +39,28 @@ impl<'a> BusSource<'a> {
     }
 }
 
+pub(crate) fn server_guid(connection: &Connection) -> Result<String, AdapterError> {
+    Ok(connection.server_guid().to_string())
+}
+
+pub(crate) fn identity_evidence(
+    connection: &Connection,
+    element: &AtspiElement,
+    deadline: Deadline,
+) -> Result<LocatorEvidence, AdapterError> {
+    let read = within(
+        deadline,
+        read_evidence(connection, element, ReadPurpose::Identity),
+    )?;
+    match read.liveness {
+        Liveness::TimedOut => Err(unanswered()),
+        _ => Ok(read.evidence),
+    }
+}
+
 impl Source for BusSource<'_> {
     fn bus_guid(&mut self) -> Result<String, AdapterError> {
-        Ok(self.connection.server_guid().to_string())
+        server_guid(&self.connection)
     }
 
     fn verify_window(&mut self, entry: &RefEntry) -> Result<AtspiElement, AdapterError> {
@@ -121,24 +136,16 @@ impl Source for BusSource<'_> {
         element: &AtspiElement,
         toward: Option<usize>,
     ) -> Result<Level<AtspiElement>, AdapterError> {
-        match self.levels.as_mut() {
-            Some(levels) => levels.read(element, toward),
-            None => Err(AdapterError::internal(
-                "A level was read before the window was opened",
-            )),
-        }
+        read_level(
+            self.levels.as_mut(),
+            element,
+            toward,
+            "A level was read before the window was opened",
+        )
     }
 
     fn evidence(&mut self, element: &AtspiElement) -> Result<LocatorEvidence, AdapterError> {
-        let connection = &self.connection;
-        let read = within(
-            self.deadline,
-            read_evidence(connection, element, ReadPurpose::Identity),
-        )?;
-        match read.liveness {
-            Liveness::TimedOut => Err(unanswered()),
-            _ => Ok(read.evidence),
-        }
+        identity_evidence(&self.connection, element, self.deadline)
     }
 
     fn role_shows_gone(&mut self, element: &AtspiElement) -> bool {

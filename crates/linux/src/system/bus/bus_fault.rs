@@ -2,6 +2,14 @@ use agent_desktop_core::{AdapterError, ErrorCode};
 use serde_json::json;
 use std::io::ErrorKind;
 
+pub(crate) fn is_timed_out(error: &zbus::Error) -> bool {
+    matches!(
+        error,
+        zbus::Error::InputOutput(io) | zbus::Error::Connection(io, _)
+            if io.kind() == ErrorKind::TimedOut
+    )
+}
+
 pub(crate) const SERVICE_UNKNOWN: &str = "org.freedesktop.DBus.Error.ServiceUnknown";
 pub(crate) const NAME_HAS_NO_OWNER: &str = "org.freedesktop.DBus.Error.NameHasNoOwner";
 const SPAWN_ERROR_PREFIX: &str = "org.freedesktop.DBus.Error.Spawn.";
@@ -60,13 +68,17 @@ impl BusFault {
     }
 
     pub(crate) fn into_error(self, source: &zbus::Error) -> AdapterError {
-        AdapterError::new(
-            ErrorCode::PlatformNotSupported,
+        self.into_error_with(
+            source,
             "The AT-SPI accessibility bus is not available in this session",
         )
-        .with_suggestion(self.suggestion())
-        .with_details(json!({ "retryable": false }))
-        .with_platform_detail(source.to_string())
+    }
+
+    pub(crate) fn into_error_with(self, source: &zbus::Error, message: &str) -> AdapterError {
+        AdapterError::new(ErrorCode::PlatformNotSupported, message)
+            .with_suggestion(self.suggestion())
+            .with_details(json!({ "retryable": false }))
+            .with_platform_detail(source.to_string())
     }
 }
 

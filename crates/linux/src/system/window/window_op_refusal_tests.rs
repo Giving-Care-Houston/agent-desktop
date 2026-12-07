@@ -4,6 +4,7 @@ use x11rb::connection::Connection;
 use super::fixture::{Mode, Rig, facts};
 use super::{budget, headed, resize};
 use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
+use crate::system::window::window_filter::is_unproven;
 use crate::system::window::window_op::run;
 
 fn cause(error: &AdapterError) -> String {
@@ -37,11 +38,12 @@ fn a_wayland_session_with_no_xwayland_is_not_supported_before_any_write() {
 }
 
 #[test]
-fn no_window_manager_is_not_supported_before_any_write() {
+fn no_window_manager_leaves_the_window_unproven_before_any_write() {
     let rig = Rig::unmanaged(facts(0, 0, 400, 300));
     let error = refusal(&rig, &WindowOp::Maximize);
     assert_eq!(error.code, ErrorCode::ActionNotSupported);
-    assert_eq!(cause(&error), "no_window_manager");
+    assert!(is_unproven(&error), "{error:?}");
+    assert_eq!(error.disposition, DeliverySemantics::not_delivered());
 }
 
 #[test]

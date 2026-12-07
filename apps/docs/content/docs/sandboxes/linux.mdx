@@ -8,7 +8,7 @@ The `linux` provider starts a private desktop session on a Linux host: its own s
 
 ## Requirements
 
-- A Linux host with `Xvfb`, `openbox`, `dbus-daemon`, `dbus-update-activation-environment`, `at-spi-bus-launcher`, `timeout`, `xdpyinfo`, `xprop`, `gdbus`, `setsid`, `grep`, and `find`.
+- A Linux host with `Xvfb`, `xauth`, `od`, `openbox`, `dbus-daemon`, `dbus-update-activation-environment`, `at-spi-bus-launcher`, `timeout`, `xdpyinfo`, `xprop`, `gdbus`, `setsid`, `grep`, `find`, and `flock`.
 - No root access. The provider installs nothing. `sandbox install linux` answers `missing` and names each absent program.
 
 ## Run a session
@@ -52,7 +52,7 @@ If the session leader dies, `status` answers `broken`. Run `sandbox stop NAME` t
 
 ## What this isolates
 
-A session has its own display, buses, and agent-desktop state. It runs as your user and shares your network, files, and process table. Use a container or a hosted sandbox for code you do not trust.
+A session has its own display, buses, and agent-desktop state. The display admits only clients that present the session's cookie, a random 16-byte value in a 0600 file in the runtime directory that `XAUTHORITY` names in the guest environment, so another local user cannot read or drive it. It runs as your user and shares your network, files, and process table. Use a container or a hosted sandbox for code you do not trust.
 
 ## Limits
 

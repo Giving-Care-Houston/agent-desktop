@@ -1,11 +1,9 @@
-use agent_desktop_core::{
-    AdapterError, Deadline, ErrorCode, ImageBuffer, ScreenshotTarget, WindowInfo,
-};
+use agent_desktop_core::{AdapterError, Deadline, ImageBuffer, ScreenshotTarget, WindowInfo};
 
 use std::sync::Arc;
 
 use crate::system::SharedBus;
-use crate::system::capture::wayland_portal::capture_wayland;
+use crate::system::capture::wayland_portal::{capture_wayland, window_unsupported};
 use crate::system::capture::window::Capturer;
 use crate::system::capture::{display, window};
 use crate::system::display::session_capabilities::SessionCapabilities;
@@ -29,14 +27,6 @@ pub(crate) fn consent_deadline(command: Deadline) -> Result<Deadline, AdapterErr
     })
 }
 
-fn wayland_window() -> AdapterError {
-    AdapterError::new(
-        ErrorCode::PlatformNotSupported,
-        "A single window cannot be captured on a Wayland session",
-    )
-    .with_suggestion("Capture the screen instead, or run the application in an X11 session")
-}
-
 /// Captures `target` by the session's route. A window is only ever captured on
 /// X11; every Wayland window request is refused before any X11 call.
 pub(crate) fn capture_with(
@@ -46,7 +36,6 @@ pub(crate) fn capture_with(
     deadline: Deadline,
 ) -> Result<ImageBuffer, AdapterError> {
     match (route, target) {
-        (Route::PortalScreenshot, ScreenshotTarget::ExactWindow(_)) => Err(wayland_window()),
         (Route::PortalScreenshot, target) => capture_wayland(&target, consent_deadline(deadline)?),
         (Route::X11(_), ScreenshotTarget::ExactWindow(window)) => {
             window::capture(cx, &window, false, deadline)
@@ -58,7 +47,7 @@ pub(crate) fn capture_with(
             | Route::Unknown
             | Route::Unavailable(_),
             _,
-        ) => Err(wayland_window()),
+        ) => Err(window_unsupported()),
     }
     .map_err(AdapterError::unsent)
 }
@@ -77,7 +66,7 @@ pub(crate) fn capture_frame_with(
         | Route::PortalScreenshot
         | Route::WlClipboardTool
         | Route::Unknown
-        | Route::Unavailable(_) => Err(wayland_window()),
+        | Route::Unavailable(_) => Err(window_unsupported()),
     }
     .map_err(AdapterError::unsent)
 }

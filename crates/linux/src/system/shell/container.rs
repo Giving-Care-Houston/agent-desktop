@@ -37,6 +37,14 @@ fn unproven(anchor: Anchor) -> AdapterError {
     .with_disposition(DeliverySemantics::not_delivered())
 }
 
+pub(crate) fn is_container_unproven(error: &AdapterError) -> bool {
+    error.code == ErrorCode::ActionNotSupported
+        && error
+            .details
+            .as_ref()
+            .is_some_and(|details| details["kind"] == "shell_container_unproven")
+}
+
 fn lost_a_node(anchor: Anchor) -> AdapterError {
     unproven(anchor)
         .with_suggestion("Retry the command; the shell tree changed while it was read")

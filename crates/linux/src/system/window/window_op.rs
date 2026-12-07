@@ -100,8 +100,13 @@ impl<'a> WindowTxn<'a> {
         write_window(&self.caps, client, write, &self.owner, self.deadline)
     }
 
+    /// Lifts `client` as one write of the operation: it needs the same
+    /// authorization as a window write and counts toward the next one.
     pub(in crate::system) fn lift(&self, client: u32) -> Result<Lifted, AdapterError> {
-        lift(&self.caps, client, &self.owner, self.deadline)
+        authorize_write(self, client)?;
+        let lifted = lift(&self.caps, client, &self.owner, self.deadline)?;
+        self.writes.set(self.writes.get() + 1);
+        Ok(lifted)
     }
 
     pub(in crate::system) fn overview_open(&self) -> Option<bool> {
@@ -170,6 +175,15 @@ pub(in crate::system) fn ensure_owned_after(
     result
 }
 
+/// A write after the first needs a read taken after the write before it that
+/// still names the stored owner and `client`.
+fn authorize_write(txn: &WindowTxn, client: u32) -> Result<(), AdapterError> {
+    if txn.writes.get() > 0 && txn.authorized_after.get() != Some(txn.writes.get()) {
+        ensure_owned_after(txn, client)?;
+    }
+    Ok(())
+}
+
 fn settle(
     txn: &WindowTxn,
     client: u32,
@@ -210,8 +224,7 @@ fn settle(
     }
 }
 
-/// Writes `write` to `client`. A write after the first needs a read taken
-/// after the write before it that still names the stored owner and `client`.
+/// Writes `write` to `client` once `authorize_write` allows it.
 pub(in crate::system) fn apply(
     txn: &WindowTxn,
     win: &WindowInfo,
@@ -219,9 +232,7 @@ pub(in crate::system) fn apply(
     write: &WindowWrite,
     deadline: Deadline,
 ) -> Result<(), AdapterError> {
-    if txn.writes.get() > 0 && txn.authorized_after.get() != Some(txn.writes.get()) {
-        ensure_owned_after(txn, client)?;
-    }
+    authorize_write(txn, client)?;
     if *write == WindowWrite::SetMaximized(true) {
         remember_place(txn, win, client);
     }

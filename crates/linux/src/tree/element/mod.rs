@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 pub(crate) mod ancestry;
 pub(super) mod child_list;
-pub(super) mod child_view;
+pub(crate) mod child_view;
 pub(super) mod table_view;
 
 /// Identifies one accessible object on the accessibility bus: the unique bus
@@ -30,6 +30,10 @@ impl PartialEq for AtspiElement {
 impl Eq for AtspiElement {}
 
 impl AtspiElement {
+    pub(crate) fn same_object(&self, other: &AtspiElement) -> bool {
+        self.bus_name() == other.bus_name() && self.path() == other.path()
+    }
+
     pub(crate) fn new(bus_name: impl Into<String>, path: impl Into<String>, pid: u32) -> Self {
         Self {
             bus_name: bus_name.into(),
@@ -168,11 +172,6 @@ impl RawNode {
         .into_iter()
         .flatten()
         .collect()
-    }
-
-    /// The number of fields whose read failed.
-    pub(crate) fn failed_reads(&self) -> usize {
-        self.failures().len()
     }
 }
 

@@ -2,7 +2,7 @@ use crate::system::display::session_capabilities::SessionCapabilities;
 use crate::system::registry::Registry;
 use crate::system::registry::listed_window::ListedWindow;
 use crate::system::registry::registry_app::RegistryApp;
-use crate::system::signal::signal_inventory::read_selected;
+use crate::system::window::surface_read::{SurfaceRead, read_frames_of};
 use crate::system::window::window_ops::require_answered;
 use agent_desktop_core::ProcessIdentity;
 use agent_desktop_core::system::process_state::ProcessState;
@@ -164,7 +164,9 @@ pub(crate) fn scoped_windows_of(
     select: impl Fn(&RegistryApp) -> bool,
     deadline: Deadline,
 ) -> Result<Vec<ListedWindow>, AdapterError> {
-    let (windows, outcomes) = read_selected(
+    let SurfaceRead {
+        windows, outcomes, ..
+    } = read_frames_of(
         bus,
         &SessionCapabilities::current(),
         registry,
