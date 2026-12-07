@@ -164,3 +164,35 @@ pub(super) fn fitted_screen_scale(
         _ => bare.or(outer),
     }
 }
+
+/// Resolves the scale and logical top-left offset for a `--window-xy` point
+/// given the AT-SPI `frame`, shadow-trimmed `listed` bounds, and client shadow.
+pub(crate) fn window_point_scale(
+    frame: Extents,
+    listed: agent_desktop_core::Rect,
+    shadow: (i32, i32, i32, i32),
+    calibrated: Option<super::transform::Quarter>,
+) -> Option<(super::transform::Quarter, (i32, i32))> {
+    let (l, t, r, bot) = shadow;
+    let bare = Extents {
+        x: listed.x.round() as i32,
+        y: listed.y.round() as i32,
+        width: listed.width.round() as i32,
+        height: listed.height.round() as i32,
+    };
+    if let Some(s) = super::transform::fitted_scale(bare, frame) {
+        return Some((s, (0, 0)));
+    }
+    if shadow != (0, 0, 0, 0) {
+        let outer = Extents {
+            x: bare.x.saturating_sub(l),
+            y: bare.y.saturating_sub(t),
+            width: bare.width.saturating_add(l).saturating_add(r),
+            height: bare.height.saturating_add(t).saturating_add(bot),
+        };
+        if let Some(s) = super::transform::fitted_scale(outer, frame) {
+            return Some((s, (l, t)));
+        }
+    }
+    calibrated.map(|s| (s, (0, 0)))
+}
