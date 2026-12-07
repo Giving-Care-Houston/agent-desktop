@@ -133,3 +133,30 @@ NoAuthCheck trace: OwnerReplaced, ReadSurface (sees the replaced owner), WriteWi
 
 Assumptions and limits: the owner check inside `write_window` is atomic with the write, so a change between a fresh read and its
 write is not modeled; one owner, one frame, at most two clients; no fairness (safety only).
+
+## FocusActivate.tla
+
+Models `system/focus/focus_window.rs` `run`: up to four activation writes (switch desktop, lift, timed activate, untimed resend), each
+needing a surface read taken after the previous write, and a modal-blocker check before the first write. The environment can replace
+the owner, add a twin client, or open a modal blocker at any step. TLC 2026.12.03 (rev 5073dc5), `-workers 1`, safety only.
+
+| Action | Rust function it names |
+|---|---|
+| ReadSurface | `FocusWorld::surface` read through `focus_gate::first_client` (R0) and `focus_gate::reauthorize` (before each later write) |
+| ModalBlocker | `FocusWorld::modal_blocker` (`focus_send::transient_dialogs` plus an AT-SPI MODAL frame of the app) |
+| Write | `focus_send::switch_desktop`, `restore_minimized::lift`, `control_send::activate_window` timed and untimed |
+| Stop | the `map_err` at the end of `focus_window::run` that stamps the prior delivery |
+| OwnerReplaced, TwinAppears, BlockerAppears | outside events |
+
+Properties: `AuthorizedByFreshRead`, `AuthorizedOnSameOwnerAndOneClient`, `ModalCheckedBeforeFirstWrite`, `NoNotDeliveredAfterWrite`.
+
+| Config | Meaning | TLC verdict |
+|---|---|---|
+| FocusActivateFixed.cfg | all guards | No error. 1112 states generated, 338 distinct, depth 15 |
+| FocusActivatePreFix.cfg | `FreshRead` FALSE (the resend reuses the first read) | `Invariant AuthorizedByFreshRead is violated`, depth 5 |
+| FocusActivateNoAuthCheck.cfg | `AuthCheck` FALSE | `Invariant AuthorizedOnSameOwnerAndOneClient is violated` |
+| FocusActivateNoModalCheck.cfg | `ModalFirst` FALSE | `Invariant ModalCheckedBeforeFirstWrite is violated` |
+| FocusActivateNotDeliveredAfterWrite.cfg | an error after a write reads not_delivered | `Invariant NoNotDeliveredAfterWrite is violated` |
+
+Assumptions and limits: the write is atomic with its owner check; one owner, at most two clients; the post-write modal case only
+checks the disposition, not `focus_outcome`.

@@ -9,9 +9,8 @@ use zbus::blocking::Connection;
 use crate::input::x11::key_settle::{self, AnnouncedClient};
 use crate::system::bus::bus_deadline::within;
 use crate::system::bus::bus_fault::BusFault;
-use crate::system::bus::bus_stage::Stage;
-use crate::system::bus::client_lifecycle::{ClientEvent, ClientState, next};
-use crate::system::bus::opening::{connect, connect_probe};
+use crate::system::bus::bus_fault::Stage;
+use crate::system::bus::client_lifecycle::{ClientEvent, ClientState, connect, next};
 use crate::system::context::cached_connection::{self, CachedConnection, Endpoints, SlotState};
 use crate::system::context::service_owner::ServiceOwner;
 
@@ -188,7 +187,7 @@ impl SharedBus {
 
     fn take(&self, deadline: Deadline) -> Result<Connection, AdapterError> {
         cached_connection::get(&self.slot, deadline, |endpoints, reconnect| {
-            connect(self, endpoints, deadline, reconnect)
+            connect(self, endpoints, deadline, reconnect, ClientEvent::Read)
                 .map(|connection| connection.inner().clone())
                 .map_err(|error| lost_bus_error(reconnect, error))
         })
@@ -234,8 +233,10 @@ impl SharedBus {
         let endpoints = Endpoints::current();
         match cached_connection::state(&self.slot, &endpoints) {
             SlotState::Live(connection) => Ok(connection.into()),
-            SlotState::NeverOpened => connect_probe(self, &endpoints, deadline, false),
-            SlotState::Lost => connect_probe(self, &endpoints, deadline, true)
+            SlotState::NeverOpened => {
+                connect(self, &endpoints, deadline, false, ClientEvent::Probe)
+            }
+            SlotState::Lost => connect(self, &endpoints, deadline, true, ClientEvent::Probe)
                 .map_err(|error| lost_bus_error(true, error)),
         }
     }
@@ -298,6 +299,7 @@ impl SharedBus {
 pub(crate) mod tests;
 
 #[cfg(test)]
+#[path = "recovery_fixture_tests.rs"]
 pub(crate) mod recovery_fixture;
 
 #[cfg(test)]
@@ -331,7 +333,6 @@ pub(super) mod bus_deadline {
 pub(super) mod bus_fault;
 pub(crate) mod client_lifecycle;
 pub(super) mod observation_pin;
-pub(super) mod opening;
 pub(super) mod bus_process {
     use agent_desktop_core::AdapterError;
     use zbus::Connection;
@@ -393,6 +394,5 @@ pub(crate) mod bus_slice {
         .await
     }
 }
-pub(super) mod bus_stage;
 pub(crate) mod session_bus;
 pub(crate) mod window_id;

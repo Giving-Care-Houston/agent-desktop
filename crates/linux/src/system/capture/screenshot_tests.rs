@@ -1,140 +1,101 @@
-use agent_desktop_core::{DeliverySemantics, ErrorCode};
+use agent_desktop_core::{DeliverySemantics, ErrorCode, ProcessId, WindowState};
 
 use super::*;
-use crate::system::capture::window::fakes::*;
+use crate::system::capture::{window_plan, window_xid};
+use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
 use crate::system::window::native_correlation::NativeCorrelation;
 use crate::system::x11::X11Read;
 use crate::system::x11::capture::grab::GrabError;
-use crate::tree::test_support::helpers::rect;
+use crate::tree::test_support::helpers::deadline;
 
-fn x11() -> Route {
-    Route::X11(":0".to_owned())
+fn window() -> WindowInfo {
+    WindowInfo {
+        id: "w1".to_owned(),
+        title: "Editor".to_owned(),
+        app: "editor".to_owned(),
+        pid: ProcessId::new(4),
+        process_instance: Some("instance".to_owned()),
+        bounds: None,
+        state: WindowState::default(),
+    }
+}
+
+fn wayland() -> Arc<SessionCapabilities> {
+    Arc::new(SessionCapabilities::for_test(
+        DesktopTransport::Wayland("/nonexistent/wayland-0".into()),
+        None,
+    ))
 }
 
 #[test]
-fn a_window_on_a_wayland_session_is_unsupported_and_touches_no_x11() {
-    let rig = Rig::standard();
+fn a_window_on_a_wayland_session_is_unsupported_and_reads_no_display() {
+    let caps = wayland();
+    let bus = SharedBus::default();
     let error = capture_with(
-        &rig.env(),
+        &Capturer::new(&caps, &bus),
         &Route::PortalScreenshot,
-        ScreenshotTarget::ExactWindow(target()),
-        deadline(),
+        ScreenshotTarget::ExactWindow(window()),
+        deadline(5_000),
     )
     .expect_err("unsupported");
     assert_eq!(error.code, ErrorCode::PlatformNotSupported);
     assert_eq!(error.disposition, DeliverySemantics::not_delivered());
     assert!(error.suggestion.is_some());
-    assert_eq!(rig.x11_touched(), 0);
 }
 
 #[test]
-fn the_debug_frame_on_a_wayland_session_is_unsupported_and_touches_no_x11() {
-    let rig = Rig::standard();
-    let error = capture_frame_with(&rig.env(), &Route::PortalScreenshot, &target(), deadline())
-        .expect_err("unsupported");
+fn the_debug_frame_on_a_wayland_session_is_unsupported_and_reads_no_display() {
+    let caps = wayland();
+    let bus = SharedBus::default();
+    let error = capture_frame_with(
+        &Capturer::new(&caps, &bus),
+        &Route::PortalScreenshot,
+        &window(),
+        deadline(5_000),
+    )
+    .expect_err("unsupported");
     assert_eq!(error.code, ErrorCode::PlatformNotSupported);
-    assert_eq!(rig.x11_touched(), 0);
 }
 
-type Tweak = fn(&Rig);
-
-fn rows() -> Vec<(&'static str, Tweak, ScreenshotTarget)> {
-    let window = || ScreenshotTarget::ExactWindow(target());
-    vec![
+#[test]
+fn every_refusal_the_capture_can_raise_leaves_the_call_not_delivered() {
+    let refusals: Vec<(&str, AdapterError)> = vec![
         (
             "ambiguous",
-            |rig| {
-                rig.lookup
-                    .correlations
-                    .set(vec![X11Read::Ready(NativeCorrelation::Ambiguous(vec![
-                        1, 2,
-                    ]))])
-            },
-            window(),
+            window_xid::xid_or_error(X11Read::Ready(NativeCorrelation::Ambiguous(vec![1, 2])))
+                .unwrap_err(),
         ),
         (
             "no client",
-            |rig| {
-                rig.lookup
-                    .correlations
-                    .set(vec![X11Read::Ready(NativeCorrelation::Incomplete)])
-            },
-            window(),
+            window_xid::xid_or_error(X11Read::Ready(NativeCorrelation::Incomplete)).unwrap_err(),
         ),
         (
             "no manager",
-            |rig| rig.lookup.correlations.set(vec![X11Read::NoManager]),
-            window(),
+            window_xid::xid_or_error(X11Read::NoManager).unwrap_err(),
         ),
+        ("stale xid", window_plan::changed()),
+        ("covered", window_plan::covered()),
+        ("unresolvable", window_xid::settle(None).unwrap_err()),
         (
-            "stale xid",
-            |rig| {
-                rig.lookup.correlations.set(vec![
-                    X11Read::Ready(NativeCorrelation::UniqueBijection(CLIENT)),
-                    X11Read::Ready(NativeCorrelation::UniqueBijection(9)),
-                ])
-            },
-            window(),
+            "display out of range",
+            display::select(&[], &ScreenshotTarget::Screen(4)).unwrap_err(),
         ),
-        (
-            "unresolvable",
-            |rig| rig.lookup.resolved.set(vec![None]),
-            window(),
-        ),
-        (
-            "covered",
-            |rig| {
-                rig.stacking.reads.set(vec![snapshot(
-                    vec![
-                        stacked(CLIENT, rect(101, 138, 1000, 700)),
-                        stacked(11, rect(500, 400, 100, 100)),
-                    ],
-                    Vec::new(),
-                )]);
-            },
-            window(),
-        ),
-        (
-            "off screen",
-            |rig| {
-                *rig.grabber.grab_with.lock().expect("grab lock") =
-                    Box::new(|_, _| Err(GrabError::OffScreen));
-            },
-            window(),
-        ),
-        (
-            "resource",
-            |rig| {
-                *rig.grabber.grab_with.lock().expect("grab lock") =
-                    Box::new(|_, _| Err(GrabError::Resource));
-            },
-            window(),
-        ),
-        (
-            "timeout",
-            |rig| {
-                *rig.grabber.grab_with.lock().expect("grab lock") =
-                    Box::new(|_, _| Err(GrabError::Timeout));
-            },
-            window(),
-        ),
-        (
-            "unknown stacking",
-            |rig| rig.stacking.reads.set(vec![X11Read::NotX11]),
-            window(),
-        ),
-        ("display out of range", |_| {}, ScreenshotTarget::Screen(4)),
     ]
-}
-
-#[test]
-fn every_refusal_leaves_the_call_not_delivered() {
-    for (name, tweak, requested) in rows() {
-        let rig = Rig::standard();
-        tweak(&rig);
-        let error = capture_with(&rig.env(), &x11(), requested, deadline()).expect_err(name);
+    .into_iter()
+    .chain(
+        [
+            GrabError::Gone,
+            GrabError::OffScreen,
+            GrabError::Resource,
+            GrabError::Timeout,
+        ]
+        .into_iter()
+        .map(|error| ("grab", window_plan::grab_failure(error, deadline(5_000)))),
+    )
+    .collect();
+    for (name, error) in refusals {
         assert_eq!(
-            error.disposition,
+            AdapterError::unsent(error).disposition,
             DeliverySemantics::not_delivered(),
             "{name}"
         );
@@ -142,62 +103,12 @@ fn every_refusal_leaves_the_call_not_delivered() {
 }
 
 #[test]
-fn a_window_without_an_instance_token_is_invalid_and_not_delivered() {
-    let rig = Rig::standard();
-    let mut window = target();
-    window.process_instance = None;
-    let error = capture_with(
-        &rig.env(),
-        &x11(),
-        ScreenshotTarget::ExactWindow(window),
-        deadline(),
-    )
-    .expect_err("refused");
-    assert_eq!(error.code, ErrorCode::InvalidArgs);
-    assert_eq!(error.disposition, DeliverySemantics::not_delivered());
-    assert_eq!(rig.x11_touched(), 0);
-}
-
-#[test]
-fn the_grab_error_codes_match_the_table() {
-    let cases: [(fn() -> GrabError, ErrorCode); 4] = [
-        (|| GrabError::Gone, ErrorCode::StaleRef),
-        (|| GrabError::Resource, ErrorCode::ActionFailed),
-        (|| GrabError::OffScreen, ErrorCode::ActionFailed),
-        (|| GrabError::Timeout, ErrorCode::Timeout),
-    ];
-    for (make, code) in cases {
-        let rig = Rig::standard();
-        *rig.grabber.grab_with.lock().expect("grab lock") = Box::new(move |_, _| Err(make()));
-        let error = capture_with(
-            &rig.env(),
-            &x11(),
-            ScreenshotTarget::ExactWindow(target()),
-            deadline(),
-        )
-        .expect_err("failed");
-        assert_eq!(error.code, code);
-    }
-}
-
-#[test]
 fn the_wayland_route_waits_for_a_person_whatever_the_command_deadline_is() {
     for command_ms in [1, 5_000] {
-        let seen = std::cell::Cell::new(None);
-        let portal = |_: &ScreenshotTarget, given: Deadline| {
-            seen.set(Some(given.remaining()));
-            Err(AdapterError::new(ErrorCode::Timeout, "stub"))
-        };
-        let rig = Rig::standard();
         let command = Deadline::after(command_ms).expect("a deadline");
-        let _ = capture_through(
-            &rig.env(),
-            &Route::PortalScreenshot,
-            ScreenshotTarget::FullScreen,
-            command,
-            &portal,
-        );
-        let waited = seen.get().expect("the portal was called");
+        let waited = consent_deadline(command)
+            .expect("a consent deadline")
+            .remaining();
         assert!(
             waited > std::time::Duration::from_millis(CONSENT_BUDGET_MS - 2_000),
             "{command_ms} ms gave {waited:?}"

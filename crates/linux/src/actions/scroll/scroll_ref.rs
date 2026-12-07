@@ -119,7 +119,7 @@ fn translated(entry: &RefEntry, before: &Witness, after: &Witness) -> Option<Ref
 fn eligible(
     entry: &RefEntry,
     element: &AtspiElement,
-    toolkit: &crate::system::process::toolkit_id::ToolkitId,
+    toolkit: &crate::tree::properties::toolkit_id::ToolkitId,
 ) -> bool {
     entry.identity.role == "incrementor"
         && agent_desktop_core::refs::ref_identity::element_token(entry)

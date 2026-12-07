@@ -3,10 +3,10 @@ use std::time::Duration;
 use agent_desktop_core::{AdapterError, Deadline, DeliverySemantics, ErrorCode};
 use serde_json::json;
 
-use super::anchor::Anchor;
 use super::identity::ShellRoot;
+use super::kinds::Anchor;
+use super::kinds::Located;
 use super::light::{Light, LiveNodes, Nodes};
-use super::located::Located;
 use super::search::{Visit, walk, walk_showing};
 use crate::system::SharedBus;
 use crate::tree::AtspiElement;

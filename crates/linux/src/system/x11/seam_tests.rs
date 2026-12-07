@@ -133,6 +133,28 @@ impl Seam {
             .expect("root cleared");
     }
 
+    /// Names a window manager through `_NET_SUPPORTING_WM_CHECK` without
+    /// taking the root redirect, for a test that runs its own manager.
+    pub(crate) fn declare_manager(&self) {
+        let check = self.window(0);
+        let atom = self.atom("_NET_SUPPORTING_WM_CHECK");
+        for holder in [self.root, check] {
+            self.connection
+                .change_property32(PropMode::REPLACE, holder, atom, AtomEnum::WINDOW, &[check])
+                .expect("check set");
+        }
+        self.connection
+            .change_property8(
+                PropMode::REPLACE,
+                check,
+                self.atom("_NET_WM_NAME"),
+                self.atom("UTF8_STRING"),
+                b"Seam WM",
+            )
+            .expect("name set");
+        self.connection.flush().expect("flushed");
+    }
+
     pub(crate) fn become_manager(&mut self) {
         let check = self.window(0);
         let atom = self.atom("_NET_SUPPORTING_WM_CHECK");

@@ -2,7 +2,7 @@ use agent_desktop_core::{AdapterError, DeliverySemantics, ErrorCode};
 use serde_json::json;
 
 use super::Request;
-use super::standing::Standing;
+use crate::system::menu::menu_surface::NestedDialogs;
 use crate::system::x11::control::ControlError;
 use crate::system::x11::protocol::Toplevel;
 use crate::system::x11::protocol::WindowKind;
@@ -26,6 +26,17 @@ pub(super) fn protected(identifier: &str) -> AdapterError {
         "Target a regular application; processes the desktop session needs are never closed.",
     )
     .with_disposition(DeliverySemantics::not_delivered())
+}
+
+pub(super) fn unproven(request: &Request<'_>) -> AdapterError {
+    refused(
+        ErrorCode::ActionNotSupported,
+        "The session process ownership could not be proven",
+    )
+    .with_suggestion(
+        "Close only an application this tool launched or one that shows a window; otherwise end it from the session.",
+    )
+    .with_details(json!({ "app": request.name, "pid": request.pid }))
 }
 
 pub(super) fn missing_token(request: &Request<'_>) -> AdapterError {
@@ -132,6 +143,49 @@ pub(super) fn dialogs_unknown(request: &Request<'_>) -> AdapterError {
         "app": request.name,
         "pid": request.pid,
     }))
+}
+
+/// One read of what a process shows that a close request must not answer: its
+/// top-level windows, and the titles of the dialogs drawn inside them, which no
+/// list of top-level windows holds. `nested` is `None` when that read failed,
+/// so the presence of a dialog inside a window is unknown rather than absent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Standing {
+    pub(super) windows: Vec<Toplevel>,
+    pub(super) nested: Option<NestedDialogs>,
+}
+
+impl Standing {
+    /// A read whose deadline ran out is the command's own timeout, not an
+    /// unknown dialog state; every other failure leaves `nested` unknown.
+    pub(super) fn from_reads(
+        windows: Vec<Toplevel>,
+        nested: Result<NestedDialogs, AdapterError>,
+    ) -> Result<Self, AdapterError> {
+        let nested = match nested {
+            Ok(dialogs) => Some(dialogs),
+            Err(error) if error.code == ErrorCode::Timeout => return Err(error),
+            Err(_) => None,
+        };
+        Ok(Self { windows, nested })
+    }
+
+    pub(super) fn nested_titles(&self) -> &[String] {
+        self.nested
+            .as_ref()
+            .map(|nested| nested.titles.as_slice())
+            .unwrap_or(&[])
+    }
+
+    pub(super) fn has_dialog(&self) -> bool {
+        !self.nested_titles().is_empty() || self.windows.iter().any(is_dialog)
+    }
+
+    pub(super) fn dialogs_unknown(&self) -> bool {
+        self.nested
+            .as_ref()
+            .is_none_or(|nested| !nested.complete && nested.titles.is_empty())
+    }
 }
 
 pub(super) fn is_dialog(window: &Toplevel) -> bool {

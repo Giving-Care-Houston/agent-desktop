@@ -8,8 +8,8 @@ pub(crate) mod transform;
 
 use super::Extents;
 use super::surfaces::window_tie::WindowTie;
-use crate::system::process::toolkit_id::ToolkitId;
 use crate::system::x11::protocol::WindowX11State;
+use crate::tree::properties::toolkit_id::ToolkitId;
 
 /// Where a node sits relative to its window, as far as it could be read.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]

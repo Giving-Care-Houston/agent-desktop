@@ -12,7 +12,7 @@ use crate::tree::{AtspiElement, list_children};
 const TABLE_INTERFACE: &str = "org.a11y.atspi.Table";
 pub(in crate::actions) const UNPROVEN_INDEX_KIND: &str = "selection_index_unproven";
 
-fn supports_indices(toolkit: &crate::system::process::toolkit_id::ToolkitId) -> bool {
+fn supports_indices(toolkit: &crate::tree::properties::toolkit_id::ToolkitId) -> bool {
     match kind(toolkit) {
         ToolkitKind::Gtk4 => false,
         ToolkitKind::Other => is_gecko(toolkit),

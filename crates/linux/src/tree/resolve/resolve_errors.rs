@@ -112,6 +112,15 @@ pub(crate) fn window_replaced() -> AdapterError {
     )
 }
 
+/// The boot id is unreadable, so a process with the stored pid and start time
+/// cannot be told from the one the ref was taken from.
+pub(crate) fn process_identity_unproven() -> AdapterError {
+    settled(
+        "The target's process identity cannot be proven on this host because the boot id is unreadable",
+        "process_identity_unproven",
+    )
+}
+
 /// The ref carries no process-instance token to verify its window with.
 pub(crate) fn window_unverifiable() -> AdapterError {
     settled(

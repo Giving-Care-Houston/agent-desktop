@@ -4,9 +4,9 @@ use super::{
     capabilities, capability_of, click_verbs, selection_verbs, unsupported_entry_activation,
     verbs_for,
 };
-use crate::system::process::toolkit_id::ToolkitId;
 use crate::tree::Field;
 use crate::tree::RawNode;
+use crate::tree::properties::toolkit_id::ToolkitId;
 use crate::tree::test_support::helpers::read_of;
 use crate::tree::vocabulary::role_numbers::{CHECK_BOX, ENTRY, LIST_ITEM, PAGE_TAB};
 use crate::tree::vocabulary::role_numbers::{MENU_ITEM, PUSH_BUTTON};

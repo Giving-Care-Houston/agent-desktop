@@ -1,3 +1,4 @@
+use crate::system::process::process_instance::same_run;
 use std::cell::Cell;
 use std::sync::Arc;
 use std::time::Duration;
@@ -127,7 +128,7 @@ impl<'a> WindowTxn<'a> {
         };
         match rectangle {
             Some(place) => {
-                let alive = |pid: u32, instance: &str| matches!(process_facts::lookup(pid), Lookup::Found(facts) if facts.instance == instance);
+                let alive = |pid: u32, instance: &str| matches!(process_facts::lookup(pid), Lookup::Found(facts) if same_run(&facts.instance, instance));
                 let _ = store.save(client, win.pid.get(), instance, place, &alive);
             }
             None => store.forget(client, instance),

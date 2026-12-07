@@ -10,7 +10,9 @@ use crate::system::display::display_error::display_cause_error;
 use crate::system::display::session_capabilities::{
     DesktopTransport, SessionCapabilities, unix_table,
 };
+use crate::system::process::ownership::Ownership;
 use crate::system::process::process_facts;
+use crate::system::process::process_instance::same_run;
 use crate::system::process::process_lookup::Lookup;
 use crate::system::process::session_origin;
 use crate::system::registry::Registry;
@@ -67,17 +69,7 @@ fn listening_inodes(socket: &std::path::Path) -> Result<HashSet<String>, Adapter
 }
 
 fn holds_any(pid: u32, inodes: &HashSet<String>) -> Result<bool, AdapterError> {
-    let fds = std::fs::read_dir(format!("/proc/{pid}/fd")).map_err(|_| unknown())?;
-    for fd in fds {
-        let fd = fd.map_err(|_| unknown())?;
-        match std::fs::read_link(fd.path()) {
-            Ok(link) if inodes.contains(link.to_string_lossy().as_ref()) => return Ok(true),
-            Ok(_) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(_) => return Err(unknown()),
-        }
-    }
-    Ok(false)
+    crate::system::process::proc_scan::holds_inode(pid, inodes, unknown, || None)
 }
 
 #[cfg(test)]
@@ -190,14 +182,14 @@ fn shows_a_window(
     managed() || listed().is_ok_and(|windows| windows.iter().any(|window| !window.unshown))
 }
 
-fn answering_app_is_session_service(
+fn answering_app_ownership(
     caps: &SessionCapabilities,
     bus: &crate::system::SharedBus,
     registry: &Registry,
     pid: u32,
     deadline: Deadline,
-) -> Result<bool, AdapterError> {
-    session_origin::is_session_service(
+) -> Result<Ownership, AdapterError> {
+    session_origin::classify(
         || session_origin::launched_by_agent(pid),
         || {
             shows_a_window(
@@ -223,19 +215,17 @@ fn answering_app_is_session_service(
     )
 }
 
-/// Whether a process that does not answer on the accessibility bus is a
-/// session service: it owns a name on the session bus and the window manager
-/// manages no window of it. One that a launch of this tool started never is,
-/// whatever name it owns. A hung application keeps its windows and every
-/// unique application owns a name, so a managed window shows an application
-/// and not a service. A window read that fails clears nothing, and any other
-/// fact that cannot be read refuses.
-fn silent_app_is_session_service(
+/// The ownership of a process that does not answer on the accessibility bus.
+/// A launch of this tool or a managed window proves it the caller's. Owning a
+/// session bus name makes it a session service. Anything else is unproven, so
+/// a nameless helper is never taken for the caller's. A fact that cannot be
+/// read refuses.
+fn silent_app_ownership(
     launched: impl FnOnce() -> Result<bool, AdapterError>,
     windowed: impl FnOnce() -> bool,
     named: impl FnOnce() -> Result<bool, AdapterError>,
-) -> Result<bool, AdapterError> {
-    session_origin::is_session_service(launched, windowed, || Ok(false), || Ok(false), named)
+) -> Result<Ownership, AdapterError> {
+    session_origin::classify(launched, windowed, || Ok(false), || Ok(false), named)
 }
 
 /// Whether a process whose window frames the listing cannot classify is a
@@ -263,15 +253,14 @@ fn owns_session_bus_name(pid: u32, deadline: Deadline) -> Result<bool, AdapterEr
         .map_err(|error| error.with_disposition(DeliverySemantics::not_delivered()))
 }
 
-pub(crate) fn is_protected(
+pub(crate) fn ownership(
     caps: &SessionCapabilities,
     bus: &crate::system::SharedBus,
     pid: u32,
     instance: &str,
     deadline: Deadline,
-) -> Result<bool, AdapterError> {
-    let instance_matches =
-        || matches!(process_facts::lookup(pid), Lookup::Found(facts) if facts.instance == instance);
+) -> Result<Ownership, AdapterError> {
+    let instance_matches = || matches!(process_facts::lookup(pid), Lookup::Found(facts) if same_run(&facts.instance, instance));
     if !instance_matches() {
         return Err(unknown());
     }
@@ -280,34 +269,30 @@ pub(crate) fn is_protected(
         return Err(unknown());
     }
     if display_owner {
-        return Ok(true);
+        return Ok(Ownership::Protected);
     }
     let registry = crate::system::registry::read_registry_for(bus, Some(pid), deadline)
         .map_err(|error| unknown().with_platform_detail(error.to_string()))?;
     if !instance_matches() {
         return Err(unknown());
     }
-    if registry
+    let answered = registry
         .apps
         .iter()
-        .any(|app| app.root.pid() == pid && app.answered)
-    {
-        let session_started =
-            answering_app_is_session_service(caps, bus, &registry, pid, deadline)?;
-        if !instance_matches() {
-            return Err(unknown());
-        }
-        return Ok(session_started);
-    }
-    let owner = silent_app_is_session_service(
-        || session_origin::launched_by_agent(pid),
-        || has_managed_window(caps, pid, deadline),
-        || owns_session_bus_name(pid, deadline),
-    )?;
+        .any(|app| app.root.pid() == pid && app.answered);
+    let found = if answered {
+        answering_app_ownership(caps, bus, &registry, pid, deadline)?
+    } else {
+        silent_app_ownership(
+            || session_origin::launched_by_agent(pid),
+            || has_managed_window(caps, pid, deadline),
+            || owns_session_bus_name(pid, deadline),
+        )?
+    };
     if !instance_matches() {
         return Err(unknown());
     }
-    Ok(owner)
+    Ok(found)
 }
 
 #[cfg(test)]

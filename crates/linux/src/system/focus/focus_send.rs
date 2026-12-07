@@ -1,10 +1,10 @@
 use agent_desktop_core::Deadline;
 use x11rb::protocol::xproto::{
-    Atom, AtomEnum, ClientMessageEvent, ConnectionExt, EventMask, Window,
+    Atom, AtomEnum, ClientMessageEvent, ConnectionExt, EventMask, MapState, Window,
 };
 use x11rb::rust_connection::RustConnection;
 
-use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
+use crate::system::display::session_capabilities::SessionCapabilities;
 use crate::system::x11::control::ActivateError;
 use crate::system::x11::control::activate::first_window;
 use crate::system::x11::protocol::open;
@@ -12,12 +12,10 @@ use crate::system::x11::stacking::bounded;
 
 const NO_TIMESTAMP: u32 = 0;
 const FOCUS_DEPTH: usize = 8;
+const MAX_CLIENTS: u32 = 1024;
 
 fn native_display(caps: &SessionCapabilities) -> Option<String> {
-    match caps.desktop() {
-        DesktopTransport::X11Native(display) => Some(display.clone()),
-        DesktopTransport::Wayland(_) | DesktopTransport::BusOnly(_) => None,
-    }
+    caps.x11_control().map(str::to_owned)
 }
 
 fn connect(display: Option<&str>) -> Result<(RustConnection, Window), ActivateError> {
@@ -117,6 +115,49 @@ pub(super) fn dialog_over(
     })
 }
 
+fn client_windows(connection: &RustConnection, root: Window) -> Vec<Window> {
+    let Some(property) = atom(connection, b"_NET_CLIENT_LIST") else {
+        return Vec::new();
+    };
+    connection
+        .get_property(false, root, property, AtomEnum::WINDOW, 0, MAX_CLIENTS)
+        .ok()
+        .and_then(|cookie| cookie.reply().ok())
+        .and_then(|reply| reply.value32().map(Iterator::collect))
+        .unwrap_or_default()
+}
+
+/// The titles of the mapped windows that are transient for `client`, the
+/// dialogs of the application that can hold a modal grab over it.
+pub(super) fn transient_dialogs(
+    caps: &SessionCapabilities,
+    client: u32,
+    deadline: Deadline,
+) -> Vec<String> {
+    let display = native_display(caps);
+    bounded(deadline, Vec::new(), move || {
+        let Ok((connection, root)) = connect(display.as_deref()) else {
+            return Vec::new();
+        };
+        client_windows(&connection, root)
+            .into_iter()
+            .filter(|window| *window != client)
+            .filter(|window| {
+                first_window(&connection, *window, AtomEnum::WM_TRANSIENT_FOR.into())
+                    == Some(client)
+            })
+            .filter(|window| {
+                connection
+                    .get_window_attributes(*window)
+                    .ok()
+                    .and_then(|cookie| cookie.reply().ok())
+                    .is_some_and(|reply| reply.map_state == MapState::VIEWABLE)
+            })
+            .map(|window| title_of(&connection, window))
+            .collect()
+    })
+}
+
 /// Whether the input focus lies in `client`: the focus window is the client or
 /// one of its descendants.
 pub(crate) fn input_focus_in(caps: &SessionCapabilities, client: u32, deadline: Deadline) -> bool {
@@ -138,3 +179,7 @@ pub(crate) fn input_focus_in(caps: &SessionCapabilities, client: u32, deadline: 
     })
     .unwrap_or(false)
 }
+
+#[cfg(test)]
+#[path = "focus_send_seam_tests.rs"]
+mod seam_tests;

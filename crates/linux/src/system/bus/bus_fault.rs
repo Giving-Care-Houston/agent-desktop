@@ -1,9 +1,6 @@
-use std::io::ErrorKind;
-
 use agent_desktop_core::{AdapterError, ErrorCode};
 use serde_json::json;
-
-use super::bus_stage::Stage;
+use std::io::ErrorKind;
 
 pub(crate) const SERVICE_UNKNOWN: &str = "org.freedesktop.DBus.Error.ServiceUnknown";
 pub(crate) const NAME_HAS_NO_OWNER: &str = "org.freedesktop.DBus.Error.NameHasNoOwner";
@@ -71,4 +68,11 @@ impl BusFault {
         .with_details(json!({ "retryable": false }))
         .with_platform_detail(source.to_string())
     }
+}
+
+/// Which bus a failed connection was aimed at, so one D-Bus error can name the right fault.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Stage {
+    SessionBus,
+    AccessibilityBus,
 }

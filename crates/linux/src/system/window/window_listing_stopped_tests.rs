@@ -1,10 +1,10 @@
 use super::of_stopped_apps;
 use crate::system::bus::window_id;
 use crate::system::process::process_facts::ProcessFacts;
-use crate::system::process::toolkit_id::ToolkitId;
 use crate::system::registry::Registry;
 use crate::system::registry::registry_app::{RegistryApp, assemble};
 use crate::system::x11::{ClientList, X11Client, X11Read};
+use crate::tree::properties::toolkit_id::ToolkitId;
 use crate::tree::test_support::helpers::x11_client;
 use crate::tree::{AtspiElement, Extents};
 
@@ -15,7 +15,7 @@ fn app(pid: u32, answered: bool) -> RegistryApp {
             executable: None,
             comm: "gnome-calculator".to_owned(),
             exe_basename: Some("gnome-calculator".to_owned()),
-            instance: "boot:1".to_owned(),
+            instance: "0123456789abcdef0123456789abcdef:1".to_owned(),
         },
         answered.then(|| Some("Calculator".to_owned())),
         ToolkitId::default(),
@@ -76,7 +76,7 @@ fn a_stopped_apps_clients_are_listed_as_not_accessible_with_decodable_distinct_i
     let windows = of_stopped_apps(
         &registry,
         |_| true,
-        |pid, instance| pid == 7 && instance == "boot:1",
+        |pid, instance| pid == 7 && instance == "0123456789abcdef0123456789abcdef:1",
         &state,
         |_, _| None,
     );
@@ -87,7 +87,10 @@ fn a_stopped_apps_clients_are_listed_as_not_accessible_with_decodable_distinct_i
         assert_eq!(bus, ":1.9");
         assert!(!window.info.state.accessible);
         assert_eq!(window.info.pid.get(), 7);
-        assert_eq!(window.info.process_instance.as_deref(), Some("boot:1"));
+        assert_eq!(
+            window.info.process_instance.as_deref(),
+            Some("0123456789abcdef0123456789abcdef:1")
+        );
         assert_eq!(window.info.bounds.expect("bounds").width, 300.0);
     }
     assert_eq!(windows[1].info.state.minimized, Some(true));
@@ -111,7 +114,7 @@ fn only_stopped_unanswering_selected_apps_and_their_own_clients_are_listed() {
 fn a_recycled_pid_does_not_claim_the_replacement_process_clients() {
     let registry = registry(vec![app(7, false)]);
     let state = ready(vec![client(1, 7, false)]);
-    let replacement_instance = "boot:2";
+    let replacement_instance = "0123456789abcdef0123456789abcdef:2";
     let windows = of_stopped_apps(
         &registry,
         |_| true,
@@ -170,7 +173,8 @@ fn a_window_listed_before_the_stop_keeps_the_id_it_had() {
         |_, _| true,
         &state,
         |xid, instance| {
-            (xid == 0x40_0003 && instance == "boot:1").then(|| "w-1.9-org-gnome-before".to_owned())
+            (xid == 0x40_0003 && instance == "0123456789abcdef0123456789abcdef:1")
+                .then(|| "w-1.9-org-gnome-before".to_owned())
         },
     );
     assert_eq!(windows[0].info.id, "w-1.9-org-gnome-before");

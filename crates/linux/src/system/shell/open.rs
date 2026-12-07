@@ -1,19 +1,20 @@
-use std::time::Duration;
-
-use agent_desktop_core::{
-    AdapterError, Deadline, ErrorCode, InteractionLease, InteractionPolicy, MouseButton, Rect,
-    SurfaceOpening, WindowInfo, WindowState,
-};
-use serde_json::json;
-
 use super::container::{Landmark, locate_anchor};
 use super::identity::{ShellRoot, find_root};
 use super::kinds::{ShellKind, title_of};
 use crate::input::deliver::ensure_headed_click_policy;
 use crate::input::physical::target_pointer::click_shell;
-use crate::system::shell::anchor::Anchor;
-use crate::system::shell::located::Located;
-use crate::system::{SharedBus, bus::window_id, process::process_facts};
+use crate::system::SharedBus;
+use crate::system::bus::window_id;
+use crate::system::process::process_facts;
+use crate::system::shell::kinds::{Anchor, Located};
+use crate::tree::AtspiElement;
+use agent_desktop_core::{
+    Action, ActionRequest, ActionResult, ActionStep, AdapterError, Deadline, ErrorCode,
+    InteractionLease, InteractionPolicy, MouseButton, Point, Rect, StepMechanism, SurfaceOpening,
+    WindowInfo, WindowState,
+};
+use serde_json::json;
+use std::time::Duration;
 
 const POLL: Duration = Duration::from_millis(40);
 
@@ -277,10 +278,7 @@ fn is_unproven(error: &AdapterError) -> bool {
 }
 
 /// Visibility belongs to the structurally identified container.
-pub(super) fn showing_of(
-    kind: ShellKind,
-    located: &crate::system::shell::located::Located,
-) -> bool {
+pub(super) fn showing_of(kind: ShellKind, located: &crate::system::shell::kinds::Located) -> bool {
     match kind {
         ShellKind::MessageList => located.container.showing,
         ShellKind::SystemMenu => located.anchor.showing,
@@ -288,6 +286,43 @@ pub(super) fn showing_of(
     }
 }
 
+fn button_of(action: &Action) -> Option<MouseButton> {
+    match action {
+        Action::Click => Some(MouseButton::Left),
+        Action::RightClick => Some(MouseButton::Right),
+        _ => None,
+    }
+}
+
+/// Delivers a click on a shell control through the shell pointer path, which
+/// every display backend supports, so a shell ref never meets the generic
+/// pointer refusal of a backend that cannot aim at an ordinary window.
+pub(crate) fn deliver(
+    bus: &SharedBus,
+    element: &AtspiElement,
+    request: &ActionRequest,
+    lease: &InteractionLease,
+) -> Option<Result<ActionResult, AdapterError>> {
+    deliver_with(&request.action, |button| {
+        click_shell(bus, element, button, request.policy, lease)
+    })
+}
+
+pub(super) fn deliver_with(
+    action: &Action,
+    click: impl FnOnce(MouseButton) -> Result<Point, AdapterError>,
+) -> Option<Result<ActionResult, AdapterError>> {
+    let button = button_of(action)?;
+    Some(click(button).map(|_| {
+        let step =
+            ActionStep::succeeded("shell-pointer").with_mechanism(StepMechanism::PhysicalSynthetic);
+        ActionResult::from_execution(action, vec![step])
+    }))
+}
+
+#[cfg(test)]
+#[path = "deliver_tests.rs"]
+mod deliver_tests;
 #[cfg(test)]
 #[path = "open_tests.rs"]
 mod tests;

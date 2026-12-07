@@ -10,7 +10,9 @@ use std::time::Duration;
 use agent_desktop_core::{AdapterError, CursorOverlayControl, Deadline, ErrorCode};
 use serde_json::Value;
 
-use super::endpoint::{Endpoint, draw_request, read_line, write_line};
+use super::endpoint::{
+    Endpoint, HOLD_CAP, draw_request, hold_request, read_line, release_request, write_line,
+};
 use super::lifecycle::{ServeEffect, ServeEvent, ServeState, step};
 use super::process;
 use crate::input::clipboard::owner::owner_spawn::reap_when_done;
@@ -69,6 +71,18 @@ fn attempt(
     control: &CursorOverlayControl,
     deadline: Deadline,
 ) -> Result<Attempt, AdapterError> {
+    exchange(
+        endpoint,
+        &draw_request(control).map_err(connection_error)?,
+        deadline,
+    )
+}
+
+fn exchange(
+    endpoint: &Endpoint,
+    request: &Value,
+    deadline: Deadline,
+) -> Result<Attempt, AdapterError> {
     let stream = match UnixStream::connect(&endpoint.socket) {
         Ok(stream) => stream,
         Err(fault) if hung_up(fault.kind()) => return Ok(Attempt::Refused),
@@ -78,8 +92,7 @@ fn attempt(
     stream
         .set_write_timeout(Some(remaining))
         .map_err(connection_error)?;
-    let request = draw_request(control).map_err(connection_error)?;
-    match write_line(&stream, &request).and_then(|()| read_line(&stream, remaining)) {
+    match write_line(&stream, request).and_then(|()| read_line(&stream, remaining)) {
         Ok(reply) => Ok(Attempt::Answered(reply)),
         Err(fault) if hung_up(fault.kind()) => Ok(Attempt::Refused),
         Err(fault)
@@ -132,6 +145,31 @@ impl Started {
 impl Drop for Started {
     fn drop(&mut self) {
         self.hand_to_reaper();
+    }
+}
+
+/// Asks the renderer of `display`, when one runs, to unmap every overlay
+/// window until the capture releases it or `bound` passes, capped at
+/// `HOLD_CAP`; the renderer maps them again by itself at the bound. `true`
+/// when a renderer answered, so its windows are held; `false` when none runs,
+/// which leaves nothing of this renderer to hold.
+pub(crate) fn hold_for_capture(
+    display: &str,
+    bound: Duration,
+    deadline: Deadline,
+) -> Result<bool, AdapterError> {
+    let endpoint = Endpoint::for_current(display)?;
+    match exchange(&endpoint, &hold_request(bound.min(HOLD_CAP)), deadline)? {
+        Attempt::Answered(reply) => answered(&reply).map(|()| true),
+        Attempt::Refused => Ok(false),
+    }
+}
+
+/// Ends the hold a capture took. A renderer that is gone or does not answer
+/// has nothing held any more: it ends its own hold at the bound.
+pub(crate) fn release_capture(display: &str, deadline: Deadline) {
+    if let Ok(endpoint) = Endpoint::for_current(display) {
+        let _ = exchange(&endpoint, &release_request(), deadline);
     }
 }
 

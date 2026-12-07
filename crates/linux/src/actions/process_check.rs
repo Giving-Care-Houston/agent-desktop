@@ -1,5 +1,6 @@
 use agent_desktop_core::{AdapterError, Deadline, DeliverySemantics, ErrorCode, ProcessIdentity};
 
+use crate::system::process::process_instance::same_run;
 use crate::system::process::process_lookup::Lookup;
 use crate::system::{SharedBus, owner_process_id, process::process_facts, within};
 use crate::tree::AtspiElement;
@@ -30,7 +31,7 @@ pub(crate) fn judge_frame(
     match live {
         Lookup::Gone => Err(stale("The application of the element has exited")),
         Lookup::Unreadable => Err(identity_unread()),
-        Lookup::Found(facts) if facts.instance == expected.instance => Ok(()),
+        Lookup::Found(facts) if same_run(&facts.instance, &expected.instance) => Ok(()),
         Lookup::Found(_) => Err(stale("The application of the element was restarted")),
     }
 }

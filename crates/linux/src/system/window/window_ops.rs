@@ -10,11 +10,11 @@ use crate::system::SharedBus;
 use crate::system::display::session_capabilities::SessionCapabilities;
 use crate::system::process::proc_scan::find_running;
 use crate::system::process::proc_stat;
-use crate::system::process::unresponsive::{require_known_target, settle_scoped, stopped_target};
-use crate::system::registry::app_outcome::AppOutcome;
-use crate::system::registry::app_query::AppQuery;
+use crate::system::process::process_state::{require_known_target, stopped_target};
 use crate::system::registry::listed_window::ListedWindow;
+use crate::system::registry::registry_app::AppQuery;
 use crate::system::registry::registry_app::{RegistryApp, named_pids};
+use crate::system::registry::registry_frames::AppOutcome;
 use crate::system::registry::registry_frames::RootRead;
 use crate::system::registry::{Registry, read_registry_for, read_registry_query};
 use crate::system::signal::signal_inventory::{read_selected, run_pass_with};
@@ -108,7 +108,7 @@ pub(crate) fn list_windows(
         None => None,
     };
     let (mut pass, states, native) = run_pass_with(bus, caps, &registry, select, deadline)?;
-    let windows = settle_scoped(std::mem::take(&mut pass.windows), stopped)?;
+    let windows = stopped.map_or(Ok(std::mem::take(&mut pass.windows)), Err)?;
     pass.windows = require_answered(windows, &pass.outcomes, filter.app.is_some())?;
     finish_listing(&mut pass.windows, &states, &native, pass.focused);
     let mut ranked: Vec<(ListedWindow, SurfaceState)> =
@@ -144,10 +144,8 @@ pub(crate) fn windows_of_process(
     let registry = read_registry_for(bus, Some(pid), deadline)?;
     let select = |app: &RegistryApp| app.root.pid() == pid;
     let (mut pass, states, native) = run_pass_with(bus, caps, &registry, select, deadline)?;
-    pass.windows = settle_scoped(
-        std::mem::take(&mut pass.windows),
-        stopped_target(&registry, select, proc_stat::is_stopped),
-    )?;
+    pass.windows = stopped_target(&registry, select, proc_stat::is_stopped)
+        .map_or(Ok(std::mem::take(&mut pass.windows)), Err)?;
     let read = process_read(&pass.outcomes);
     finish_listing(&mut pass.windows, &states, &native, pass.focused);
     Ok((

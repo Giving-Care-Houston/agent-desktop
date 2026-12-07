@@ -1,10 +1,9 @@
-use crate::system::process::process_lookup::Lookup;
+use super::process_lookup::Lookup;
 use std::path::Path;
 use std::sync::OnceLock;
 
 use super::proc_stat;
-
-const BOOT_ID_PREFIX_LEN: usize = 8;
+use super::process_instance::ProcessInstance;
 
 /// What `/proc` knows about one process.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,11 +26,10 @@ pub(crate) fn lookup_for_error(error: &std::io::Error) -> Lookup {
     }
 }
 
-/// The token that tells two runs of one process id apart: a prefix of the
-/// boot id, so it differs across reboots, and the start time.
+/// The token that tells two runs of one process id apart: the whole boot id
+/// and the start time. A boot id that cannot be read gives an unknown token.
 pub(crate) fn process_instance(boot_id: &str, start_time: u64) -> String {
-    let prefix: String = boot_id.trim().chars().take(BOOT_ID_PREFIX_LEN).collect();
-    format!("{prefix}:{start_time}")
+    ProcessInstance::from_boot(boot_id, start_time).render()
 }
 
 /// The token for a start time on this boot.

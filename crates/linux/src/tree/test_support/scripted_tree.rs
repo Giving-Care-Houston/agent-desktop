@@ -1,6 +1,8 @@
 //! The scripted applications and the registry of an accessibility seam,
 //! served as `org.a11y.atspi` objects on a private accessibility bus.
 
+use std::sync::{Arc, Mutex};
+
 use zbus::Connection;
 use zbus::connection::Builder;
 use zbus::zvariant::OwnedObjectPath;
@@ -21,6 +23,7 @@ pub(crate) struct ScriptedNode {
     pub(crate) states: Vec<u32>,
     pub(crate) extents: (i32, i32, i32, i32),
     pub(crate) children: Vec<ScriptedNode>,
+    pub(crate) actions: Vec<String>,
 }
 
 impl ScriptedNode {
@@ -31,6 +34,7 @@ impl ScriptedNode {
             states: states.to_vec(),
             extents: (0, 0, 200, 100),
             children: Vec::new(),
+            actions: Vec::new(),
         }
     }
 
@@ -46,10 +50,12 @@ pub(crate) struct ScriptedApp {
     pub(crate) frames: Vec<ScriptedNode>,
 }
 
+type States = Arc<Mutex<Vec<u32>>>;
+
 struct Accessible {
     name: String,
     role: u32,
-    states: Vec<u32>,
+    states: States,
     children: Vec<(String, OwnedObjectPath)>,
     interfaces: Vec<String>,
 }
@@ -85,7 +91,7 @@ impl Accessible {
     }
 
     fn get_state(&self) -> Vec<u32> {
-        self.states.clone()
+        self.states.lock().expect("states").clone()
     }
 
     fn get_interfaces(&self) -> Vec<String> {
@@ -98,6 +104,44 @@ impl Accessible {
 
     fn get_children(&self) -> Vec<(String, OwnedObjectPath)> {
         self.children.clone()
+    }
+}
+
+const ACTION: &str = "org.a11y.atspi.Action";
+const SHOWING_WORD: usize = 0;
+const SHOWING_BIT: u32 = 1 << 25;
+
+/// An action interface whose `DoAction` hides what its node's children show,
+/// the way a dismissal closes a popup.
+struct Actions {
+    names: Vec<String>,
+    hides: Vec<States>,
+}
+
+#[zbus::interface(name = "org.a11y.atspi.Action")]
+impl Actions {
+    #[zbus(property, name = "NActions")]
+    fn n_actions(&self) -> i32 {
+        i32::try_from(self.names.len()).unwrap_or(i32::MAX)
+    }
+
+    fn get_name(&self, index: i32) -> String {
+        usize::try_from(index)
+            .ok()
+            .and_then(|index| self.names.get(index).cloned())
+            .unwrap_or_default()
+    }
+
+    fn do_action(&self, index: i32) -> bool {
+        let known = usize::try_from(index).is_ok_and(|index| index < self.names.len());
+        if known {
+            for hidden in &self.hides {
+                if let Some(word) = hidden.lock().expect("states").get_mut(SHOWING_WORD) {
+                    *word &= !SHOWING_BIT;
+                }
+            }
+        }
+        known
     }
 }
 
@@ -130,13 +174,15 @@ fn object_path(path: &str) -> OwnedObjectPath {
     OwnedObjectPath::try_from(path.to_owned()).expect("a scripted path parses")
 }
 
+type Served = (String, Accessible, Option<Geometry>, Option<Actions>);
+
 fn flatten(
     bus: &str,
     node: &ScriptedNode,
     path: String,
     counter: &mut usize,
-    out: &mut Vec<(String, Accessible, Option<Geometry>)>,
-) {
+    out: &mut Vec<Served>,
+) -> States {
     let paths: Vec<String> = node
         .children
         .iter()
@@ -150,12 +196,14 @@ fn flatten(
     if component {
         interfaces.push(COMPONENT.to_owned());
     }
+    let states: States = Arc::new(Mutex::new(words(&node.states)));
+    let slot = out.len();
     out.push((
         path,
         Accessible {
             name: node.name.clone(),
             role: node.role,
-            states: words(&node.states),
+            states: Arc::clone(&states),
             children: paths
                 .iter()
                 .map(|child| (bus.to_owned(), object_path(child)))
@@ -163,10 +211,20 @@ fn flatten(
             interfaces,
         },
         component.then_some(Geometry(node.extents)),
+        None,
     ));
+    let mut shown = Vec::new();
     for (child, path) in node.children.iter().zip(paths) {
-        flatten(bus, child, path, counter, out);
+        shown.push(flatten(bus, child, path, counter, out));
     }
+    if !node.actions.is_empty() {
+        out[slot].1.interfaces.push(ACTION.to_owned());
+        out[slot].3 = Some(Actions {
+            names: node.actions.clone(),
+            hides: shown,
+        });
+    }
+    states
 }
 
 pub(crate) fn serve_app(address: &str, app: &ScriptedApp) -> (Connection, Vec<(String, String)>) {
@@ -187,6 +245,7 @@ pub(crate) fn serve_app(address: &str, app: &ScriptedApp) -> (Connection, Vec<(S
         states: Vec::new(),
         extents: (0, 0, 0, 0),
         children: app.frames.clone(),
+        actions: Vec::new(),
     };
     let mut served = Vec::new();
     flatten(
@@ -199,15 +258,18 @@ pub(crate) fn serve_app(address: &str, app: &ScriptedApp) -> (Connection, Vec<(S
     let frames = served
         .iter()
         .skip(1)
-        .filter(|(_, accessible, _)| accessible.role == FRAME_ROLE)
-        .map(|(path, _, _)| (bus.clone(), path.clone()))
+        .filter(|(_, accessible, _, _)| accessible.role == FRAME_ROLE)
+        .map(|(path, _, _, _)| (bus.clone(), path.clone()))
         .collect();
     zbus::block_on(async {
-        for (path, accessible, geometry) in served {
+        for (path, accessible, geometry, actions) in served {
             let server = connection.object_server();
             server.at(path.as_str(), accessible).await?;
             if let Some(geometry) = geometry {
                 server.at(path.as_str(), geometry).await?;
+            }
+            if let Some(actions) = actions {
+                server.at(path.as_str(), actions).await?;
             }
         }
         Ok::<(), zbus::Error>(())
@@ -220,7 +282,7 @@ pub(crate) fn serve_registry(address: &str, apps: &[(String, String)]) -> Connec
     let registry = Accessible {
         name: String::new(),
         role: APPLICATION_ROLE,
-        states: Vec::new(),
+        states: States::default(),
         children: apps
             .iter()
             .map(|(bus, path)| (bus.clone(), object_path(path)))

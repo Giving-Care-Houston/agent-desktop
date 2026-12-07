@@ -49,7 +49,7 @@ pub(crate) fn read_window(
 ) -> Result<(WindowInfo, SurfaceState), AdapterError> {
     let (bus_name, path) = window_id::decode(&window.id)?;
     if shell::is_shell_window(window) {
-        shell::window_gate::verify(bus, &window.id, deadline)?;
+        shell::hit::verify(bus, &window.id, deadline)?;
         return Ok((window.clone(), SurfaceState::unread(X11Read::Unavailable)));
     }
     let Some(instance) = window

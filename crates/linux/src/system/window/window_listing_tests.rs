@@ -1,7 +1,7 @@
 use super::*;
 use crate::system::process::process_facts::ProcessFacts;
-use crate::system::process::toolkit_id::ToolkitId;
 use crate::system::registry::registry_app::assemble;
+use crate::tree::properties::toolkit_id::ToolkitId;
 use crate::tree::test_support::helpers::{attributes, read_of, words};
 use crate::tree::{AtspiElement, Extents, Field};
 
@@ -12,7 +12,7 @@ fn app(toolkit: Option<(&str, &str)>) -> RegistryApp {
             executable: None,
             comm: "x".to_owned(),
             exe_basename: Some("x".to_owned()),
-            instance: "boot:42".to_owned(),
+            instance: "0123456789abcdef0123456789abcdef:42".to_owned(),
         },
         Some(Some("App".to_owned())),
         ToolkitId {
@@ -40,7 +40,10 @@ fn a_shown_active_frame_becomes_a_window_with_the_process_instance() {
     };
     assert_eq!(window.info.title, "Doc");
     assert_eq!(window.info.app, "x");
-    assert_eq!(window.info.process_instance.as_deref(), Some("boot:42"));
+    assert_eq!(
+        window.info.process_instance.as_deref(),
+        Some("0123456789abcdef0123456789abcdef:42")
+    );
     assert_eq!(window.info.state.visible, Some(true));
     assert!(window.active);
     assert!(window.frame.global_position);

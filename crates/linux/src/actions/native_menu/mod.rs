@@ -14,6 +14,7 @@ use zbus::zvariant::{OwnedValue, Signature};
 use super::context::Target;
 use super::process_check::judge_owner;
 use crate::actions::chain::run_semantic_chain;
+use crate::system::bus::session_bus::SessionBus;
 use crate::system::window::surface_read::read_surface;
 use crate::system::x11::popups;
 use crate::system::{ACCESSIBLE_INTERFACE, PROPERTIES_INTERFACE, owner_process_id, within};
@@ -27,6 +28,15 @@ fn refuse(message: &str) -> AdapterError {
         message,
         json!({ "native_menu": "unresolved" }),
     )
+}
+
+fn session_refusal(error: AdapterError) -> AdapterError {
+    match error.code {
+        ErrorCode::Timeout => error,
+        _ => {
+            refuse("The exported menu action could not be read").with_platform_detail(error.message)
+        }
+    }
 }
 
 fn read_error(error: zbus::Error) -> AdapterError {
@@ -78,9 +88,7 @@ pub(super) fn try_click(
     else {
         return Ok(None);
     };
-    let session = within(target.deadline, async {
-        zbus::Connection::session().await.map_err(read_error)
-    })?;
+    let session = SessionBus::get(target.deadline).map_err(session_refusal)?;
     within(target.deadline, async {
         judge_owner(
             target.element.pid(),
@@ -180,3 +188,7 @@ pub(super) fn try_click(
 pub(crate) mod native_menu_action;
 pub(crate) mod native_menu_model;
 pub(crate) mod native_menu_search;
+
+#[cfg(test)]
+#[path = "native_menu_tests.rs"]
+mod tests;

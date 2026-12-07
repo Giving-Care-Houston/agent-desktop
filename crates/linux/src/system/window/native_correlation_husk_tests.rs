@@ -14,7 +14,7 @@ fn window(id: &str, title: &str, unshown: bool) -> ListedWindow {
             title: title.to_owned(),
             app: "qt".to_owned(),
             pid: 7.into(),
-            process_instance: Some("boot:7".to_owned()),
+            process_instance: Some("0123456789abcdef0123456789abcdef:7".to_owned()),
             bounds: None,
             state: WindowState::default(),
         },

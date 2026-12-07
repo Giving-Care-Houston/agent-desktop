@@ -4,7 +4,7 @@ use crate::system::display::session_capabilities::SessionCapabilities;
 use crate::system::process::identity::Identity;
 use crate::system::process::liveness;
 use crate::system::x11::control::ControlError;
-use crate::system::x11::protocol::{connect, native_display};
+use crate::system::x11::protocol::connect;
 use crate::system::x11::stacking::bounded;
 use agent_desktop_core::Deadline;
 use std::os::fd::AsFd;
@@ -83,14 +83,6 @@ pub(in crate::system::x11) fn server_time(
     stamp
 }
 
-/// The window the manager says is active, or `None` when it names none or
-/// cannot be asked.
-fn active_window(display: Option<String>) -> Option<u32> {
-    let (connection, root) = connect(display.as_deref()).ok()?;
-    let active = atom(&connection, b"_NET_ACTIVE_WINDOW").ok()?;
-    first_window(&connection, root, active)
-}
-
 /// The first window the property holds, or `None` when it is unset, names no
 /// window or cannot be read.
 pub(crate) fn first_window(
@@ -107,10 +99,6 @@ pub(crate) fn first_window(
     Some(u32::from_ne_bytes(bytes)).filter(|id| *id != 0)
 }
 
-fn deadline_of(budget: Duration) -> Option<agent_desktop_core::Deadline> {
-    agent_desktop_core::Deadline::from_duration(budget).ok()
-}
-
 /// The two phases apart: `prepare` runs on a worker the deadline can abandon,
 /// `send` only on the calling thread and only with what `prepare` returned in
 /// time.
@@ -125,11 +113,16 @@ pub(crate) fn request_via<P: Send + 'static>(
     send(prepared)
 }
 
-/// `active_window` bounded by `budget`.
+/// The window the manager says is active within `budget`, or `None` when it
+/// names none, cannot be asked or does not answer in time.
 pub(crate) fn active_window_within(caps: &SessionCapabilities, budget: Duration) -> Option<u32> {
-    let deadline = deadline_of(budget)?;
-    let display = native_display(caps);
-    bounded(deadline, None, move || active_window(display))
+    let deadline = agent_desktop_core::Deadline::from_duration(budget).ok()?;
+    let display = caps.x11_control().map(str::to_owned);
+    bounded(deadline, None, move || {
+        let (connection, root) = connect(display.as_deref()).ok()?;
+        let active = atom(&connection, b"_NET_ACTIVE_WINDOW").ok()?;
+        first_window(&connection, root, active)
+    })
 }
 
 pub(in crate::system::x11) const MESSAGE_LONGS: usize = 5;

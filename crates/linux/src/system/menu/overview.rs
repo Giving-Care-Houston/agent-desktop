@@ -1,24 +1,19 @@
 use std::time::Duration;
 
 use agent_desktop_core::Deadline;
-use zbus::connection::Builder;
+use zbus::Connection;
 use zbus::zvariant::OwnedValue;
 
 use crate::system::bus::bus_deadline::within;
 use crate::system::bus::bus_slice::within_slice;
-use crate::system::context::cached_connection::Endpoints;
+use crate::system::bus::session_bus::SessionBus;
 
 const SERVICE: &str = "org.gnome.Shell";
 const PATH: &str = "/org/gnome/Shell";
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 const READ_BUDGET: Duration = Duration::from_millis(500);
 
-async fn overview_active(endpoints: &Endpoints) -> Option<bool> {
-    let session = Builder::address(endpoints.session_address())
-        .ok()?
-        .build()
-        .await
-        .ok()?;
+async fn overview_active(session: &Connection) -> Option<bool> {
     let reply = session
         .call_method(
             Some(SERVICE),
@@ -39,16 +34,12 @@ async fn overview_active(endpoints: &Endpoints) -> Option<bool> {
 /// user's shell.
 pub(crate) fn overview_open() -> Option<bool> {
     let deadline = Deadline::from_duration(READ_BUDGET).ok()?;
-    let endpoints = Endpoints::current();
+    let session = SessionBus::get(deadline).ok()?;
     within(deadline, async {
-        Ok(within_slice(READ_BUDGET, overview_active(&endpoints))
+        Ok(within_slice(READ_BUDGET, overview_active(&session))
             .await
             .flatten())
     })
     .ok()
     .flatten()
 }
-
-#[cfg(test)]
-#[path = "overview_tests.rs"]
-mod tests;

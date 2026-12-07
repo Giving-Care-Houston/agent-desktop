@@ -1,19 +1,18 @@
 use std::sync::Arc;
 
 use crate::system::display::session_capabilities::SessionCapabilities;
-pub(crate) mod anchor;
-pub(crate) mod call_failure;
-pub(crate) mod located;
 use agent_desktop_core::{
-    AdapterError, Deadline, DeliverySemantics, ErrorCode, InteractionLease, InteractionPolicy,
-    ObservationRequest, ObservationRoot, ObservedTree, SnapshotSurface, SurfaceOpening, WindowInfo,
+    AdapterError, Deadline, DeliverySemantics, ErrorCode, IdentifierEvidence, InteractionLease,
+    InteractionPolicy, LocatorEvidence, LocatorField, LocatorRefEvidence, ObservationRequest,
+    ObservationRoot, ObservationSource, ObservedSubtree, ObservedTree, SnapshotSurface,
+    SurfaceOpening, WindowInfo,
 };
 
+use crate::system::tray::view::TrayView;
 use crate::system::{SharedBus, bus::window_id};
 use crate::tree::AtspiElement;
 
 pub(crate) mod container;
-pub(crate) mod deliver;
 pub(crate) mod detect;
 pub(crate) mod hit;
 pub(crate) mod identity;
@@ -21,11 +20,7 @@ pub(crate) mod kinds;
 pub(crate) mod light;
 pub(crate) mod live_state;
 pub(crate) mod open;
-mod reach;
-mod registry;
 pub(crate) mod search;
-mod tray_tree;
-pub(crate) mod window_gate;
 
 #[cfg(test)]
 mod fake_tree;
@@ -41,6 +36,26 @@ pub(crate) fn supported(bus: &SharedBus) -> Vec<SnapshotSurface> {
         return Vec::new();
     };
     kinds::advertised(&detect::detect(bus, deadline))
+}
+
+/// The status session object with whether the shell's surfaces are offered,
+/// and why not when they are not, from the detection `supported` runs.
+pub(crate) fn with_support(bus: &SharedBus, mut surface: serde_json::Value) -> serde_json::Value {
+    let fact = Deadline::after(SUPPORT_BUDGET_MS).map(|deadline| detect::detect(bus, deadline));
+    if let (Some(fields), Ok(fact)) = (surface.as_object_mut(), fact) {
+        fields.insert("shell_surfaces".to_owned(), support_of(&fact));
+    }
+    surface
+}
+
+pub(crate) fn support_of(fact: &detect::Fact) -> serde_json::Value {
+    match fact {
+        detect::Fact::Present => serde_json::json!({ "state": "offered" }),
+        detect::Fact::Absent(why) => serde_json::json!({ "state": "absent", "detail": why }),
+        detect::Fact::Unreadable(why) => {
+            serde_json::json!({ "state": "unreadable", "detail": why })
+        }
+    }
 }
 
 /// The answer for a gnome-shell process that this session's accessibility
@@ -90,7 +105,7 @@ pub(crate) fn resolve_surface(
     let located = container::locate_anchor(
         bus,
         &root,
-        crate::system::shell::anchor::Anchor::Landmark(landmark),
+        crate::system::shell::kinds::Anchor::Landmark(landmark),
         deadline,
     )?;
     open::window_info(kind, &root, &located)
@@ -113,7 +128,18 @@ pub(crate) fn open_surface(
         .with_suggestion("Open system-tray or action-center instead")
         .with_disposition(DeliverySemantics::not_delivered()));
     }
-    open::open(bus, kind, policy, lease).map(|(window, how)| how.opening(window))
+    open::open(bus, kind, policy, lease)
+        .map(|(window, how)| how.opening(presented_by_shell(window)))
+}
+
+/// A shell surface is a container inside the shell, which no window lookup
+/// resolves, so its opening names the shell's process and carries no window
+/// id: `snapshot --surface <kind>` reads it.
+pub(crate) fn presented_by_shell(window: WindowInfo) -> WindowInfo {
+    WindowInfo {
+        id: String::new(),
+        ..window
+    }
 }
 
 pub(crate) fn observe_shell(
@@ -122,7 +148,7 @@ pub(crate) fn observe_shell(
     window: &WindowInfo,
     request: &ObservationRequest,
 ) -> Result<ObservedTree, AdapterError> {
-    window_gate::verify(bus, &window.id, request.deadline)?;
+    hit::verify(bus, &window.id, request.deadline)?;
     let current = resolve_surface(bus, request.surface, request.deadline)?;
     if current.id != window.id {
         return Err(AdapterError::new(
@@ -135,7 +161,34 @@ pub(crate) fn observe_shell(
     let root = ObservationRoot::Window(window);
     if kinds::kind_of(request.surface) == Some(kinds::ShellKind::Tray) {
         let view = crate::system::tray::view::read(request.deadline)?;
-        return tray_tree::logical_tree(&view, window, request.surface);
+        return logical_tree(&view, window, request.surface);
     }
     crate::tree::observe_tree(bus, caps, root, &inner)
+}
+
+pub(crate) fn logical_tree(
+    view: &TrayView,
+    window: &WindowInfo,
+    surface: SnapshotSurface,
+) -> Result<ObservedTree, AdapterError> {
+    let evidence = LocatorEvidence {
+        role: LocatorField::Known("group".to_owned()),
+        name: LocatorField::Known("System tray".to_owned()),
+        description: LocatorField::Absent,
+        value: LocatorField::Absent,
+        identifiers: IdentifierEvidence::absent(),
+        states: LocatorField::Known(Vec::new()),
+        ref_evidence: LocatorRefEvidence {
+            bounds: LocatorField::Absent,
+            window_bounds: LocatorField::Absent,
+            available_actions: LocatorField::Known(Vec::new()),
+            descriptors: Default::default(),
+        },
+    };
+    ObservedTree::from_roots(
+        vec![ObservedSubtree::new(evidence, view.subtrees(), true, None)],
+        ObservationSource::from_root(&ObservationRoot::Window(window), surface),
+        Default::default(),
+        true,
+    )
 }

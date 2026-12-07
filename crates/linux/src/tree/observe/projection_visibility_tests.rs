@@ -262,7 +262,7 @@ fn snapshot_and_live_agree_when_a_shown_node_is_beyond_every_display() {
             node: Some(bounds),
             frame: Some(rect(0, 0, 600, 900)),
             displays: displays.map(<[Extents]>::to_vec),
-            toolkit: crate::system::process::toolkit_id::ToolkitId {
+            toolkit: crate::tree::properties::toolkit_id::ToolkitId {
                 name: Some("GTK".into()),
                 version: Some("3.24".into()),
             },

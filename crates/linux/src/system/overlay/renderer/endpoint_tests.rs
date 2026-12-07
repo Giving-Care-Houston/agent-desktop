@@ -189,7 +189,10 @@ fn a_peer_that_drips_bytes_is_cut_off_at_the_total_time_limit() {
 fn only_a_draw_request_with_a_control_is_accepted() {
     let control = CursorOverlayControl::hide("s".into());
     let request = draw_request(&control).unwrap();
-    assert_eq!(parse_request(request.clone()).unwrap(), control);
+    assert_eq!(
+        parse_request(request.clone()).unwrap(),
+        Request::Draw(Box::new(control.clone()))
+    );
     let mut renamed = request.clone();
     renamed["method"] = json!("type");
     let mut extra = request.clone();
@@ -203,6 +206,24 @@ fn only_a_draw_request_with_a_control_is_accepted() {
         bare,
         json!([]),
         json!({"method": 7}),
+    ] {
+        assert!(parse_request(refused.clone()).is_err(), "{refused}");
+    }
+}
+
+#[test]
+fn a_hold_and_a_release_are_accepted_with_exactly_their_own_fields() {
+    let bound = Duration::from_millis(750);
+    assert_eq!(
+        parse_request(hold_request(bound)).unwrap(),
+        Request::Hold { bound }
+    );
+    assert_eq!(parse_request(release_request()).unwrap(), Request::Release);
+    for refused in [
+        json!({"method": HOLD_METHOD}),
+        json!({"method": HOLD_METHOD, "bound_ms": "soon"}),
+        json!({"method": HOLD_METHOD, "bound_ms": 5, "extra": 1}),
+        json!({"method": RELEASE_METHOD, "bound_ms": 5}),
     ] {
         assert!(parse_request(refused.clone()).is_err(), "{refused}");
     }

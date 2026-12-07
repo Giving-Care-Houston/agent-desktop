@@ -1,7 +1,7 @@
 use std::time::Duration;
 
-use crate::system::process::toolkit_id::ToolkitId;
 use crate::tree::Extents;
+use crate::tree::properties::toolkit_id::ToolkitId;
 
 /// How long a scroll is watched for before it is judged not to have moved the
 /// target. A `Value` write to the Files scroll bar realised its virtualised

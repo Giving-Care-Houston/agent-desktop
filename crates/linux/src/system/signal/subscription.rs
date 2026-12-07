@@ -1,18 +1,16 @@
+use crate::system::bus::classify;
+use crate::system::context::cached_connection::Endpoints;
+use crate::system::process::process_instance::same_run;
+use crate::system::{SharedBus, within};
+use agent_desktop_core::{AdapterError, Deadline, SignalFilter, WaitWakeup};
+use futures_lite::{future, io::AsyncReadExt};
+use futures_util::StreamExt;
 use std::io::Write;
 use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::Duration;
-
-use agent_desktop_core::{AdapterError, Deadline, SignalFilter, WaitWakeup};
-use futures_lite::{future, io::AsyncReadExt};
-use futures_util::StreamExt;
 use zbus::{AsyncDrop, Connection, MatchRule, MessageStream, connection::Builder};
-
-use super::wake_state::WakeState;
-use crate::system::bus::classify;
-use crate::system::context::cached_connection::Endpoints;
-use crate::system::{SharedBus, within};
 
 type Relevant = Box<dyn Fn(&zbus::Message) -> bool + Send>;
 
@@ -161,23 +159,6 @@ impl Subscription {
         })
     }
 
-    /// Listens on a session bus connection of its own, so ending the
-    /// subscription closes nothing another caller holds.
-    pub(crate) fn on_session(
-        rule: MatchRule<'static>,
-        keep: usize,
-        relevant: Relevant,
-        deadline: Deadline,
-    ) -> Result<Self, AdapterError> {
-        Self::listen(
-            &session(&Endpoints::current(), deadline)?,
-            rule,
-            keep,
-            relevant,
-            deadline,
-        )
-    }
-
     /// The signals held since the last call.
     pub(crate) fn take(&self) -> Vec<zbus::Message> {
         let mut held = self.wake.0.lock().unwrap_or_else(PoisonError::into_inner);
@@ -196,7 +177,7 @@ impl Subscription {
                     .into_iter()
                     .filter(|app| {
                         app.root.pid() == process.pid.get()
-                            && app.facts.instance == process.instance
+                            && same_run(&app.facts.instance, &process.instance)
                     })
                     .map(|app| app.root.bus_name().to_owned())
                     .collect()
@@ -287,6 +268,14 @@ impl Drop for Subscription {
             let _ = reader.join();
         }
     }
+}
+
+#[derive(Default)]
+pub(super) enum WakeState {
+    #[default]
+    Quiet,
+    Pending,
+    Lost,
 }
 
 #[cfg(test)]

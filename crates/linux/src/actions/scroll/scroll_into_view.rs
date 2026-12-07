@@ -14,7 +14,7 @@ use super::scroll_plan::{
 use crate::system::SharedBus;
 use crate::system::display::session_capabilities::SessionCapabilities;
 use crate::system::focus::focus_cause::{Cause as FocusCause, refusal};
-use crate::system::process::toolkit_id::ToolkitId;
+use crate::tree::properties::toolkit_id::ToolkitId;
 use crate::tree::{Extents, atspi_element};
 
 /// What the target reads as before anything is tried.

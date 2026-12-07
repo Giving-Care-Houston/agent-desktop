@@ -25,20 +25,6 @@ pub(crate) struct Raw {
     pub(crate) format: VisualFormat,
 }
 
-/// Reads pixels and facts from the display. A drawable of `0` names the root
-/// window of the session's screen, for both `describe` and `grab`.
-pub(crate) trait Grabber: Send + Sync {
-    fn describe(&self, window: u32, deadline: Deadline) -> Result<DrawableInfo, GrabError>;
-    fn grab(&self, drawable: u32, rect: GrabRect, deadline: Deadline) -> Result<Raw, GrabError>;
-    fn compositing(&self, deadline: Deadline) -> Result<bool, GrabError>;
-    fn grab_redirected(
-        &self,
-        window: u32,
-        rect: GrabRect,
-        deadline: Deadline,
-    ) -> Result<Raw, GrabError>;
-}
-
 /// The real grabber: it connects on every call and keeps nothing, because a
 /// connection kept between calls would outlive a server that stopped answering.
 pub(crate) struct DisplayGrabber<'a> {
@@ -149,26 +135,37 @@ pub(in crate::system::x11) fn read_strips(
     })
 }
 
-impl Grabber for DisplayGrabber<'_> {
-    fn describe(&self, window: u32, deadline: Deadline) -> Result<DrawableInfo, GrabError> {
+impl DisplayGrabber<'_> {
+    /// Reads facts from the display. A drawable of `0` names the root window
+    /// of the session's screen, for both `describe` and `grab`.
+    pub(crate) fn describe(
+        &self,
+        window: u32,
+        deadline: Deadline,
+    ) -> Result<DrawableInfo, GrabError> {
         on_display(self.caps, deadline, move |connection, screen| {
             let root = root_of(connection, screen)?;
             describe(connection, root, window_of(connection, screen, window)?)
         })
     }
 
-    fn grab(&self, drawable: u32, rect: GrabRect, deadline: Deadline) -> Result<Raw, GrabError> {
+    pub(crate) fn grab(
+        &self,
+        drawable: u32,
+        rect: GrabRect,
+        deadline: Deadline,
+    ) -> Result<Raw, GrabError> {
         on_display(self.caps, deadline, move |connection, screen| {
             let target = window_of(connection, screen, drawable)?;
             read_strips(connection, target, rect, deadline, None)
         })
     }
 
-    fn compositing(&self, deadline: Deadline) -> Result<bool, GrabError> {
+    pub(crate) fn compositing(&self, deadline: Deadline) -> Result<bool, GrabError> {
         on_display(self.caps, deadline, super::drawable::read_compositing)
     }
 
-    fn grab_redirected(
+    pub(crate) fn grab_redirected(
         &self,
         window: u32,
         rect: GrabRect,

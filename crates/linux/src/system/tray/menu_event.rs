@@ -10,7 +10,6 @@ use zbus::zvariant::Value;
 use super::TrayTarget;
 use super::call;
 use super::menu_layout::{self, Layout, LayoutEntry};
-use super::menu_resolve;
 
 const MENU_INTERFACE: &str = "com.canonical.dbusmenu";
 const VERIFY_WINDOW: Duration = Duration::from_millis(600);
@@ -113,7 +112,7 @@ fn checked_after(
     loop {
         let flipped = reread(connection, target, deadline)
             .ok()
-            .and_then(|layout| menu_resolve::find(&layout, target).ok().map(|e| e.checked))
+            .and_then(|layout| menu_layout::find(&layout, target).ok().map(|e| e.checked))
             .is_some_and(|now| now != Some(before));
         if flipped {
             return true;
@@ -139,7 +138,7 @@ pub(crate) fn deliver(
     deadline: Deadline,
 ) -> Result<ActionResult, AdapterError> {
     let layout = reread(connection, target, deadline)?;
-    let entry = menu_resolve::find(&layout, target)?;
+    let entry = menu_layout::find(&layout, target)?;
     let id = entry.id;
     match validate(entry)? {
         Pick::Clicked => {
@@ -163,7 +162,7 @@ pub(crate) fn deliver(
             let opened = reread(connection, target, deadline)
                 .ok()
                 .and_then(|after| {
-                    menu_resolve::find(&after, target).ok().map(|after_entry| {
+                    menu_layout::find(&after, target).ok().map(|after_entry| {
                         !after_entry.children.is_empty() && after_entry.children != entry.children
                     })
                 })

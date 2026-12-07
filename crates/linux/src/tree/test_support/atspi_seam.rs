@@ -100,6 +100,10 @@ impl AtspiSeam {
         }
     }
 
+    pub(crate) fn session_address(&self) -> &str {
+        self.session.address()
+    }
+
     fn frame_lines(&self) -> String {
         let mut lines = String::new();
         for (app, frames) in self.frames.iter().enumerate() {

@@ -2,8 +2,8 @@ use agent_desktop_core::{Action, LocatorField, actions::capability};
 
 use super::capability_rules::{Facts, rule_tokens, scroll_tokens_in};
 use crate::system::display::session_capabilities::SessionCapabilities;
-use crate::system::process::toolkit_id::ToolkitId;
 use crate::tree::RawNode;
+use crate::tree::properties::toolkit_id::ToolkitId;
 use crate::tree::vocabulary::role_numbers::{LIST_ITEM, PAGE_TAB, is_menu_item};
 use crate::tree::vocabulary::state_bits::{CHECKABLE, SELECTABLE};
 
