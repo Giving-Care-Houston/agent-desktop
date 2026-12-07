@@ -4,6 +4,8 @@ use std::process::{Command, Stdio};
 use agent_desktop_core::system::launch_options::LaunchOptions;
 use agent_desktop_core::{AdapterError, DeliverySemantics, ErrorCode};
 
+use crate::system::display::display_env::{SESSION_ENDPOINT_VARIABLES, running_in_sandbox_guest};
+
 use super::launch_observe::Spawned;
 use super::launch_target::Plan;
 
@@ -16,6 +18,29 @@ fn invalid(message: &str) -> AdapterError {
 }
 
 pub(super) fn validate(options: &LaunchOptions) -> Result<(), AdapterError> {
+    validate_in(options, running_in_sandbox_guest())
+}
+
+pub(super) fn validate_in(
+    options: &LaunchOptions,
+    sandbox_guest: bool,
+) -> Result<(), AdapterError> {
+    if sandbox_guest {
+        if let Some(key) = SESSION_ENDPOINT_VARIABLES
+            .iter()
+            .find(|key| options.env.contains_key(**key))
+        {
+            return Err(before_spawn(
+                AdapterError::new(
+                    ErrorCode::InvalidArgs,
+                    format!("The launch environment cannot override {key} inside a sandbox"),
+                )
+                .with_suggestion(
+                    "The sandbox owns its display, accessibility bus, session bus and runtime directory. Remove this --env entry.",
+                ),
+            ));
+        }
+    }
     if options.args.iter().any(|arg| arg.contains('\0')) {
         return Err(invalid("A launch argument holds a NUL"));
     }
@@ -86,3 +111,7 @@ pub(super) fn spawn(
         .map(|child| Spawned::new(child, identifier))
         .map_err(|error| spawn_error(identifier, &error))
 }
+
+#[cfg(test)]
+#[path = "launch_spawn_tests.rs"]
+mod tests;

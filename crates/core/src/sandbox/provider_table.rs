@@ -13,16 +13,30 @@ const MACOS_VM_ENTITLEMENTS: &str = include_str!("../../../../providers/macos/vm
 const MACOS_VM_GUEST_SETUP: &str = include_str!("../../../../providers/macos/guest-setup.sh");
 
 #[cfg(not(test))]
-pub(crate) const PROVIDERS: &[ProviderSpec] = &[ProviderSpec {
-    name: "macos",
-    files: &[
-        ("provider.sh", MACOS_VM_PROVIDER),
-        ("vmhost.swift", MACOS_VM_HOST),
-        ("guestagent.swift", MACOS_VM_GUEST_AGENT),
-        ("vm.entitlements", MACOS_VM_ENTITLEMENTS),
-        ("guest-setup.sh", MACOS_VM_GUEST_SETUP),
-    ],
-}];
+const LINUX_PROVIDER: &str = include_str!("../../../../providers/linux/provider.sh");
+#[cfg(not(test))]
+const LINUX_SESSION: &str = include_str!("../../../../providers/linux/session.sh");
+
+#[cfg(not(test))]
+pub(crate) const PROVIDERS: &[ProviderSpec] = &[
+    ProviderSpec {
+        name: "macos",
+        files: &[
+            ("provider.sh", MACOS_VM_PROVIDER),
+            ("vmhost.swift", MACOS_VM_HOST),
+            ("guestagent.swift", MACOS_VM_GUEST_AGENT),
+            ("vm.entitlements", MACOS_VM_ENTITLEMENTS),
+            ("guest-setup.sh", MACOS_VM_GUEST_SETUP),
+        ],
+    },
+    ProviderSpec {
+        name: "linux",
+        files: &[
+            ("provider.sh", LINUX_PROVIDER),
+            ("session.sh", LINUX_SESSION),
+        ],
+    },
+];
 
 #[cfg(test)]
 pub(crate) const PROVIDERS: &[ProviderSpec] = &[

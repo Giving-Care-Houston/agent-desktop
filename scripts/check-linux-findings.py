@@ -9,12 +9,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from linux_probe_gate import KNOWN_PROBES  # noqa: E402
-STACKS = {"dbus", "gi-atspi", "tool"}
+STACKS = {"dbus", "gi-atspi", "tool", "x11", "wayland"}
 SCOPES = {"api-contract", "app", "box"}
 VERDICT = re.compile(r"(CONFIRMS|CONTRADICTS|NEW-EDGE|DEFERRED)(?: \([^()]*\))?")
 ROW = re.compile(r"^\|\s*((?:L\d+-\d+)|(?:P\d+-\d+))\s*\|")
 SEPARATOR = re.compile(r"^\|[\s:|-]*-[\s:|-]*\|?\s*$")
-CLOSURE = re.compile(r"closure:\s*3\.(?:1[0-5]|[0-9])(?:\.\d+)?(?!\d)")
+CLOSURE = re.compile(r"closure:\s*(?:3\.(?:1[0-5]|[0-9])(?:\.\d+)?|U(?:2[0-8]|1[0-9]|[1-9]))(?!\d)")
 IDENTITY = [
     (re.compile(r"/home/\w+"), "home path"),
     (re.compile(r"(?<![\d.])100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}(?![\d])"), "tailnet address"),
@@ -50,14 +50,14 @@ def check_row(cells):
     _, _, stack, scope, _, _, verdict, action = cells
     problems = []
     if not stack or set(stack.split(" + ")) - STACKS:
-        problems.append(f"stack {stack!r} is not dbus, gi-atspi, tool or a ' + ' combination")
+        problems.append(f"stack {stack!r} is not dbus, gi-atspi, tool, x11, wayland or a ' + ' combination")
     if scope not in SCOPES:
         problems.append(f"scope {scope!r} is not api-contract, app or box")
     match = VERDICT.fullmatch(verdict)
     if not match:
         problems.append(f"verdict {verdict!r} is not CONFIRMS, CONTRADICTS, NEW-EDGE or DEFERRED, optionally with one parenthetical note")
     if match and match.group(1) == "DEFERRED" and not ("needs:" in action and CLOSURE.search(action)):
-        problems.append("DEFERRED action needs 'needs:' and 'closure: 3.<n>'")
+        problems.append("DEFERRED action needs 'needs:' and 'closure: 3.<n>' or 'closure: U<n>'")
     return problems
 
 

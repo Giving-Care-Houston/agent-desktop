@@ -70,28 +70,6 @@ fn kill(spawned: &Spawned) {
 }
 
 #[test]
-fn a_bad_argument_environment_or_directory_is_invalid_before_any_spawn() {
-    let nul = LaunchOptions {
-        args: vec!["a\0b".to_owned()],
-        ..options()
-    };
-    let env = |key: &str, value: &str| LaunchOptions {
-        env: BTreeMap::from([(key.to_owned(), value.to_owned())]),
-        ..options()
-    };
-    let missing = LaunchOptions {
-        cwd: Some(PathBuf::from("/nonexistent/dir")),
-        ..options()
-    };
-    for bad in [nul, env("", "v"), env("A=B", "v"), env("A", "v\0"), missing] {
-        let error = validate(&bad).expect_err("invalid");
-        assert_eq!(error.code, ErrorCode::InvalidArgs);
-        assert_eq!(error.disposition, DeliverySemantics::not_delivered());
-    }
-    assert!(validate(&env("FINE", "1")).is_ok());
-}
-
-#[test]
 fn a_missing_program_is_app_not_found_and_the_error_holds_no_argument_or_environment_value() {
     let launch = LaunchOptions {
         env: BTreeMap::from([("MARKER_ENV".to_owned(), "MARKER_SECRET_ENV".to_owned())]),

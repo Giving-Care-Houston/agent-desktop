@@ -69,3 +69,46 @@ fn lock_root_selects_runtime_tmp_or_refuses() {
 
     std::fs::remove_dir_all(&root).unwrap();
 }
+
+#[test]
+fn a_guest_locks_in_its_own_private_runtime_dir_and_never_the_host_root() {
+    let uid = unsafe { libc::geteuid() };
+    let root = scratch("linux-guest-lock-root");
+    let seats = root.join("seats");
+    let run_user = root.join("run-user");
+    std::fs::create_dir_all(run_user.join(uid.to_string())).expect("host root");
+    std::fs::set_permissions(
+        run_user.join(uid.to_string()),
+        std::fs::Permissions::from_mode(0o700),
+    )
+    .expect("private host root");
+    let guest = root.join("guest-private");
+    std::fs::create_dir(&guest).expect("guest runtime");
+    std::fs::set_permissions(&guest, std::fs::Permissions::from_mode(0o700)).expect("private");
+    let open = root.join("guest-open");
+    std::fs::create_dir(&open).expect("open runtime");
+    std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o750)).expect("open");
+    let missing = root.join("guest-missing");
+    let select = |guest_flag: bool, runtime: Option<&Path>| {
+        select_lock_root(guest_flag, runtime, &seats, &run_user, uid)
+    };
+    assert_eq!(
+        select(true, Some(&guest)),
+        LockRoot::UserRuntime(guest.clone())
+    );
+    assert!(matches!(
+        select(true, Some(&open)),
+        LockRoot::InvalidRuntime(_)
+    ));
+    assert!(matches!(
+        select(true, Some(&missing)),
+        LockRoot::InvalidRuntime(_)
+    ));
+    assert!(matches!(select(true, None), LockRoot::InvalidRuntime(_)));
+    for runtime in [Some(guest.as_path()), Some(open.as_path()), None] {
+        assert_eq!(
+            select(false, runtime),
+            LockRoot::UserRuntime(run_user.join(uid.to_string()))
+        );
+    }
+}
