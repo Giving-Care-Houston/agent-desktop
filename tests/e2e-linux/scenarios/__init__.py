@@ -41,6 +41,7 @@ from scenarios import controlled_targets
 from scenarios import gaps_decisions
 from scenarios import error_contract
 from scenarios import batch_contract
+from scenarios import sandbox
 
 __all__ = [
     "batch_contract",
@@ -65,6 +66,7 @@ __all__ = [
     "ref_focus",
     "ref_disclosure",
     "ref_scroll",
+    "sandbox",
     "scroll",
     "select",
     "state",

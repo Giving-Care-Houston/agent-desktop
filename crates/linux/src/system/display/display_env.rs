@@ -1,5 +1,19 @@
 use std::path::PathBuf;
 
+pub(crate) const SESSION_ENDPOINT_VARIABLES: [&str; 5] = [
+    "DISPLAY",
+    "WAYLAND_DISPLAY",
+    "DBUS_SESSION_BUS_ADDRESS",
+    "AT_SPI_BUS_ADDRESS",
+    "XDG_RUNTIME_DIR",
+];
+
+const SANDBOX_GUEST_MARKER: &str = "AGENT_DESKTOP_SANDBOX_GUEST";
+
+pub(crate) fn running_in_sandbox_guest() -> bool {
+    std::env::var_os(SANDBOX_GUEST_MARKER).is_some_and(|value| value == "1")
+}
+
 /// The environment the choice reads. An empty value counts as unset (L13-2).
 #[derive(Debug, Clone, Default)]
 pub(crate) struct DisplayEnv {
