@@ -36,8 +36,16 @@ fn calibrated(transform: Transform) -> Calibration {
 
 #[test]
 fn a_gtk3_client_at_scale_two_under_a_decorated_frame_calibrates_at_eight_quarters() {
-    let clients = [client(7, rect(200, 100, 800, 600), (0, 0, 0, 0))];
-    let transform = measured(Space::Screen, rect(100, 50, 402, 311), &unique(7), &clients);
+    let clients = [X11Client {
+        extents: Some(crate::system::x11::FrameExtents {
+            left: 2,
+            right: 2,
+            top: 40,
+            bottom: 4,
+        }),
+        ..client(7, rect(200, 100, 800, 600), (0, 0, 0, 0))
+    }];
+    let transform = measured(Space::Screen, rect(99, 30, 402, 322), &unique(7), &clients);
     let calibration = calibrated(transform);
     assert_eq!(
         calibration.scale().scale_rect(rect(1, 1, 1, 1)).unwrap().x,

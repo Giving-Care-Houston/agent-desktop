@@ -173,13 +173,21 @@ pub(in crate::system::x11) fn managed_stack(
 }
 
 /// The managed windows of the session's X11 display from the bottom of the
-/// stacking order to the top, or `None` when the session is not X11 or the
-/// window manager lists no client.
-pub(crate) fn read_client_stack(caps: &SessionCapabilities) -> Option<Vec<u32>> {
+/// stacking order to the top, or `None` when the order cannot be read.
+pub(crate) fn read_client_stack(caps: &SessionCapabilities, caller: Deadline) -> Option<Vec<u32>> {
+    let deadline = capped(caller)?;
+    start_client_stack(caps)?.finish(deadline).flatten()
+}
+
+pub(crate) fn start_client_stack(
+    caps: &SessionCapabilities,
+) -> Option<super::PendingRead<Option<Vec<u32>>>> {
     let display = native_display(caps)?;
-    let (connection, root) = open(&display)?;
-    let lists = decode::names(&connection)?.root;
-    managed_stack(&connection, root, &lists).filter(|stack| !stack.is_empty())
+    Some(start(move || {
+        let (connection, root) = open(&display)?;
+        let lists = decode::names(&connection)?.root;
+        managed_stack(&connection, root, &lists)
+    }))
 }
 
 #[cfg(test)]

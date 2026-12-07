@@ -15,8 +15,8 @@ use crate::actions::call::run_semantic_chain;
 use crate::system::within;
 use crate::tree::capabilities::action_names::{click_verbs, toggle_verbs, verbs_for};
 use crate::tree::capabilities::action_read::{NodeView, read_node_view};
+use crate::tree::vocabulary::role_numbers::TABLE_CELL;
 use crate::tree::vocabulary::role_numbers::carries_checked;
-use crate::tree::vocabulary::role_numbers::{PUSH_BUTTON, TABLE_CELL};
 use crate::tree::vocabulary::states::{HAS_POPUP, SELECTABLE};
 use crate::tree::{AtspiElement, element::ancestry, list_children};
 
@@ -223,7 +223,7 @@ pub(crate) fn activate(target: &Target<'_>, action: &Action) -> Result<ActionRes
         Action::Click => click_verbs(view.role()),
         _ => verbs_for(action),
     };
-    let container = view.role() == Some(PUSH_BUTTON);
+    let container = matches!(action, Action::Click) && view.is_toggle_container();
     let (budget, step) = if opens_popup(&view) || container {
         (POPUP_SETTLE, POLL_STEP)
     } else {

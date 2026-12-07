@@ -24,7 +24,9 @@ const WRITE_BUDGET: Duration = ACTIVATION_GRACE;
 pub(crate) fn read_front(deadline: Deadline) -> Result<FrontView, AdapterError> {
     let caps = SessionCapabilities::current();
     let read = DisplayReader::new(&caps).clients_within(deadline);
-    front_from_read(read, &caps, || read_client_stack(&caps).unwrap_or_default())
+    front_from_read(read, &caps, || {
+        read_client_stack(&caps, deadline).unwrap_or_default()
+    })
 }
 
 fn front_from_read(
@@ -35,6 +37,9 @@ fn front_from_read(
     let X11Read::Ready(ClientList { active, clients }) = read else {
         return Err(unreadable_or_unsupported(caps));
     };
+    if active.is_some_and(|id| !clients.iter().any(|client| client.id == id)) {
+        return Err(unreadable_or_unsupported(caps));
+    }
     Ok(view_of(active, &clients, &stack()))
 }
 
