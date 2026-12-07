@@ -151,6 +151,10 @@ impl FocusTxn<'_> {
         .ok()
     }
 
+    pub(super) fn deadline(&self) -> Deadline {
+        self.deadline
+    }
+
     pub(super) fn own_frame(&self) -> (&str, &str) {
         (self.frame.bus_name(), self.frame.path())
     }

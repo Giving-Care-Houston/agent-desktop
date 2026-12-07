@@ -12,6 +12,7 @@ use serde_json::Value;
 use super::native_correlation::NativeCorrelation;
 use super::surface_read::read_surface;
 use super::surface_state::{Owner, SurfaceState};
+use super::wayland_toplevels::hint_for;
 use super::window_op_hold::{
     PlaceStore, confirm_rectangle, holds_place, is_resize, move_client, remember_place, restore,
     to_client, to_visible, visible_of,
@@ -298,7 +299,7 @@ fn dispatch(
     let state = txn
         .read()
         .map_err(|error| error.with_disposition(DeliverySemantics::not_delivered()))?;
-    let (client, shadow) = locate(&state, &txn.caps)?;
+    let (client, shadow) = locate(&state, &txn.caps, || hint_for(&txn.caps, win, deadline))?;
     if deadline.is_expired() {
         return Err(deadline
             .timeout_error()

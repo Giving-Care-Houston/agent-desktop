@@ -1,7 +1,11 @@
 from __future__ import annotations
 
-from oracle import atspi_raw, wlroots
-from runner.helper import command, managed, one, ref, remove, require, root
+import os
+import signal
+from pathlib import Path
+
+from oracle import atspi_raw, clipboard as oracle_clipboard, wlroots
+from runner.helper import changed, command, managed, one, ref, remove, require, root
 from runner.legs import implementation
 from runner.verdict import LegContext
 
@@ -45,6 +49,51 @@ def list_displays_match_outputs(ctx: LegContext) -> None:
         if created is not None:
             wlroots.command(ctx.tier, f"output {created} unplug")
     ctx.restored("wlroots.outputs", wlroots.outputs(ctx.tier))
+
+
+OWNER_NAME = "agent-desktop-linux-clipboard-owner"
+TEXT = "text/plain;charset=utf-8"
+
+
+def owner_pids(ctx: LegContext) -> list[int]:
+    socket = ctx.tier.wayland_display or ""
+    found = []
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            exe = (entry / "cmdline").read_bytes().split(b"\0")[0].decode(errors="replace")
+            env = (entry / "environ").read_bytes().split(b"\0")
+        except OSError:
+            continue
+        if exe.endswith(OWNER_NAME) and any(
+            item.startswith(b"WAYLAND_DISPLAY=") and item.split(b"=", 1)[1].decode().endswith(socket)
+            for item in env
+        ):
+            found.append(int(entry.name))
+    return found
+
+
+@implementation("wayland_wlr.clipboard_owner_lifetime")
+def clipboard_owner_lifetime(ctx: LegContext) -> None:
+    read = lambda: oracle_clipboard.foreign_get(ctx.tier, TEXT)
+    ctx.before("clipboard.selection", read())
+    try:
+        reply = ctx.product(["clipboard-set", "outlives the setter"])
+        require(reply.ok, f"clipboard-set: {reply.raw}")
+        got = changed(read, b"outlives the setter")
+        require(got == b"outlives the setter")
+        owners = owner_pids(ctx)
+        require(len(owners) == 1, f"expected one detached owner, found {owners}")
+        os.kill(owners[0], signal.SIGKILL)
+        gone = changed(read, None)
+        reply = ctx.product(["clipboard-get"])
+        require(reply.ok, f"clipboard-get: {reply.raw}")
+        require(reply.data.get("found") is False, f"a crashed owner left content: {reply.data}")
+        ctx.after("clipboard.selection", gone)
+    finally:
+        ctx.product(["clipboard-clear"])
+    ctx.restored("clipboard.selection", changed(read, None))
 
 
 def entry_text(ctx, app) -> str:

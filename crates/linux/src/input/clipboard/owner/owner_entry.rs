@@ -4,10 +4,12 @@ use std::os::fd::{FromRawFd, OwnedFd};
 
 use agent_desktop_core::MAX_PNG_INPUT_BYTES;
 
+use super::owner_data_control::{self, DataOwner, is_wayland_key};
 use super::owner_files;
 use super::owner_record::{self, OwnerRecord};
 use super::owner_serve::serve;
-use super::owner_wire::claim;
+use super::owner_wire::{Claimed, claim};
+use crate::input::clipboard::data_control::window_of;
 use crate::input::clipboard::payload::{GENERATION, Payload, unframe};
 
 pub(crate) const MARKER_ENV: &str = "AGENT_DESKTOP_SELECTION_OWNER";
@@ -81,6 +83,36 @@ fn fail(env: &OwnerEnv, message: &str) -> i32 {
     EXIT_FAILED
 }
 
+enum Held {
+    X11(Box<Claimed>),
+    DataControl(Box<DataOwner>),
+}
+
+impl Held {
+    fn claim(display: &str, payload: &Payload, nonce: &str) -> Result<Self, String> {
+        if is_wayland_key(display) {
+            owner_data_control::claim(display, payload, nonce)
+                .map(|owner| Self::DataControl(Box::new(owner)))
+        } else {
+            claim(display, payload).map(|claimed| Self::X11(Box::new(claimed)))
+        }
+    }
+
+    fn window(&self, nonce: &str) -> u32 {
+        match self {
+            Self::X11(claimed) => claimed.window,
+            Self::DataControl(_) => window_of(nonce),
+        }
+    }
+
+    fn serve(&mut self) {
+        match self {
+            Self::X11(claimed) => serve(&mut claimed.wire, &claimed.answerer, claimed.chunk_bytes),
+            Self::DataControl(owner) => owner.serve(),
+        }
+    }
+}
+
 fn run_owner(env: OwnerEnv) -> i32 {
     let (Some(display), Some(nonce)) = (env.display.clone(), env.nonce.clone()) else {
         return EXIT_USAGE;
@@ -104,8 +136,8 @@ fn run_owner(env: OwnerEnv) -> i32 {
         Ok(payload) => payload,
         Err(message) => return fail(&env, &message),
     };
-    let mut claimed = match claim(&display, &payload) {
-        Ok(claimed) => claimed,
+    let mut held = match Held::claim(&display, &payload, &nonce) {
+        Ok(held) => held,
         Err(message) => return fail(&env, &message),
     };
     let pid = std::process::id();
@@ -116,7 +148,7 @@ fn run_owner(env: OwnerEnv) -> i32 {
         pid,
         start_ticks,
         display: owner_record::normalise_display(&display),
-        window: claimed.window,
+        window: held.window(&nonce),
         nonce,
     };
     if let Err(error) = owner_record::publish(&dir, &record) {
@@ -125,7 +157,7 @@ fn run_owner(env: OwnerEnv) -> i32 {
             &format!("the owner record could not be written: {error}"),
         );
     }
-    serve(&mut claimed.wire, &claimed.answerer, claimed.chunk_bytes);
+    held.serve();
     owner_record::remove_own(&dir, &record);
     EXIT_OK
 }

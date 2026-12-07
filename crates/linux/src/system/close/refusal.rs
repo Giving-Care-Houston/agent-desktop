@@ -3,6 +3,7 @@ use serde_json::json;
 
 use super::Request;
 use crate::system::menu::menu_surface::NestedDialogs;
+use crate::system::window::toplevel_hint::HintMatch;
 use crate::system::x11::control::ControlError;
 use crate::system::x11::protocol::Toplevel;
 use crate::system::x11::protocol::WindowKind;
@@ -67,17 +68,21 @@ pub(super) fn no_route(request: &Request<'_>) -> AdapterError {
     .with_details(json!({ "app": request.name, "pid": request.pid }))
 }
 
+fn wayland_details(request: &Request<'_>) -> serde_json::Value {
+    let mut details = HintMatch::None.refusal_details();
+    details.insert("cause".to_owned(), json!("wayland_session"));
+    details.insert("app".to_owned(), json!(request.name));
+    details.insert("pid".to_owned(), json!(request.pid));
+    serde_json::Value::Object(details)
+}
+
 pub(super) fn wayland_session(request: &Request<'_>) -> AdapterError {
     refused(
         ErrorCode::ActionNotSupported,
         "A Wayland compositor has no close request for another client's window",
     )
     .with_suggestion(FORCE)
-    .with_details(json!({
-        "cause": "wayland_session",
-        "app": request.name,
-        "pid": request.pid,
-    }))
+    .with_details(wayland_details(request))
 }
 
 pub(super) fn wayland_headless_graceful(request: &Request<'_>) -> AdapterError {

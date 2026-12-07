@@ -216,6 +216,7 @@ REGISTRY += (
     Leg('wayland_wlr.ref_click_is_refused_for_a_native_surface', 'a headed ref click on a native Wayland GTK3 surface is refused with the display mapping reason and a sandbox suggestion, and the application log stays empty', 'Zoo GTK3', WLROOTS_ONLY, HEADED, ('applog',), 'asserted-refusal', 'ACTION_NOT_SUPPORTED, reason=display_mapping, suggestion names the sandbox, not_delivered'),
     Leg('wayland_wlr.ref_drag_is_refused_for_a_native_surface', 'a headed drag between refs of a native Wayland GTK3 surface is refused with the display mapping reason and a drag between screen points still works', 'Zoo GTK3', WLROOTS_ONLY, HEADED, ('applog', 'wlroots'), 'asserted-refusal', 'ACTION_NOT_SUPPORTED, reason=display_mapping, not_delivered, application log empty; the screen-point drag is delivered'),
     Leg('wayland_wlr.list_displays_match_outputs', 'list-displays on a wlroots session reports every output with the logical rectangle and scale the compositor holds, across a negative origin and a fractional scale', 'a headless wlroots compositor', WLROOTS_ONLY, HEADLESS, ('wlroots',), 'pass', ''),
+    Leg('wayland_wlr.clipboard_owner_lifetime', 'A clipboard set outlives the CLI and an independent wl-paste reads it; killing the detached owner leaves no content and clipboard-get reports not found', 'a headless wlroots compositor', WLROOTS_ONLY, HEADED, ('clipboard',), 'pass', ''),
 )
 
 RESTORED_MUTTER_EVENTS = (

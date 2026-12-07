@@ -16,7 +16,7 @@ type Displays<'a> = &'a dyn Fn(Deadline) -> Result<Vec<DisplayInfo>, AdapterErro
 pub(crate) fn window_unsupported() -> AdapterError {
     AdapterError::new(
         ErrorCode::PlatformNotSupported,
-        "A single window cannot be captured on a Wayland session",
+        "A single window cannot be captured on a Wayland session: the compositor offers no authoritative join between a toplevel and its accessibility frame",
     )
     .with_suggestion("Capture the screen instead, or run the application in an X11 session")
 }

@@ -1,6 +1,8 @@
 use agent_desktop_core::{AdapterError, DeliverySemantics, ErrorCode};
 use serde_json::json;
 
+use crate::system::window::toplevel_hint::HintMatch;
+
 /// Why `focus_window` ended without the window being active. Every cause
 /// but a post-send one is decided before anything is sent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -181,4 +183,14 @@ pub(crate) fn refusal(cause: Cause) -> AdapterError {
             "cause": cause.as_str(),
         }))
         .with_disposition(DeliverySemantics::not_delivered())
+}
+
+/// The refusal of a window activation on a native Wayland window, naming how
+/// far a toplevel handle ties to the window.
+pub(super) fn wayland_refusal(hint: HintMatch) -> AdapterError {
+    let mut error = refusal(Cause::WaylandSession);
+    if let Some(serde_json::Value::Object(details)) = error.details.as_mut() {
+        details.extend(hint.refusal_details());
+    }
+    error
 }

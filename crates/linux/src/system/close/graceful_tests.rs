@@ -165,7 +165,10 @@ fn wayland_refusals_keep_the_wayland_cause() {
         scene.wayland = true;
         let (error, check_gone) = refused(scene.plan());
         assert_eq!(error.code, ErrorCode::ActionNotSupported);
-        assert_eq!(error.details.expect("details")["cause"], "wayland_session");
+        let details = error.details.expect("details");
+        assert_eq!(details["cause"], "wayland_session");
+        assert_eq!(details["correlation"], "none");
+        assert_eq!(details["reason"], "no_authoritative_join");
         assert_eq!(error.disposition, DeliverySemantics::not_delivered());
         assert!(check_gone);
     }

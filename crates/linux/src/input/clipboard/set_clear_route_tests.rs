@@ -69,7 +69,11 @@ fn tools_on(path: &std::path::Path) -> ClipboardTools {
 fn a_wayland_clipboard_without_both_tools_is_refused_by_the_route_before_any_tool_runs() {
     let empty = std::env::temp_dir().join(format!("ad-clip-none-{}", std::process::id()));
     std::fs::create_dir_all(&empty).expect("scratch dir");
-    let routed = routed(&wayland(), &tools_on(&empty));
+    let routed = routed(
+        &wayland(),
+        &tools_on(&empty),
+        Deadline::after(1_000).expect("a deadline"),
+    );
     std::fs::remove_dir_all(&empty).expect("cleanup");
     let error = routed.err().expect("refused");
     assert_refused_before_any_change(error);
@@ -85,7 +89,74 @@ fn a_wayland_clipboard_with_both_tools_goes_to_the_tools() {
         std::fs::write(&file, "#!/bin/sh\n").expect("write tool");
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).expect("chmod");
     }
-    let routed = routed(&wayland(), &tools_on(&dir));
+    let routed = routed(
+        &wayland(),
+        &tools_on(&dir),
+        Deadline::after(1_000).expect("a deadline"),
+    );
     std::fs::remove_dir_all(&dir).expect("cleanup");
     assert!(matches!(routed, Ok(Target::Tools)));
+}
+
+fn both_tools_in(label: &str) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("ad-clip-{label}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("scratch dir");
+    for tool in ["wl-copy", "wl-paste"] {
+        let file = dir.join(tool);
+        std::fs::write(&file, "#!/bin/sh\n").expect("write tool");
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    }
+    dir
+}
+
+fn routed_over_compositor(globals: &'static [(u32, &'static str, u32)]) -> Target {
+    use crate::system::test_support::scratch_dir::ScratchDir;
+    use crate::system::test_support::wayland_wire::{
+        callback_done, first_round, read_until_sync, send, sync_callback,
+    };
+    let scratch = ScratchDir::new("clip-route");
+    let socket = scratch.join("wayland-0");
+    let listener = std::os::unix::net::UnixListener::bind(&socket).expect("a socket");
+    let compositor = std::thread::spawn(move || {
+        let Ok((mut stream, _)) = listener.accept() else {
+            return;
+        };
+        first_round(&mut stream, globals);
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            loop {
+                let requests = read_until_sync(&mut stream);
+                send(&mut stream, &callback_done(sync_callback(&requests)));
+            }
+        }));
+    });
+    let caps = SessionCapabilities::for_test(DesktopTransport::Wayland(socket.clone()), None);
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let label = format!(
+        "route-{}",
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    );
+    let tools = both_tools_in(&label);
+    let target = routed(
+        &caps,
+        &tools_on(&tools),
+        Deadline::after(3_000).expect("a deadline"),
+    )
+    .expect("a route");
+    std::fs::remove_dir_all(&tools).expect("cleanup");
+    compositor.join().expect("the compositor thread ends");
+    target
+}
+
+#[test]
+fn a_session_that_advertises_data_control_gets_the_native_owner_even_with_the_tools_installed() {
+    let target =
+        routed_over_compositor(&[(1, "wl_seat", 9), (2, "ext_data_control_manager_v1", 1)]);
+    assert!(matches!(target, Target::DataControl(_)));
+}
+
+#[test]
+fn a_session_without_data_control_goes_to_the_tools() {
+    let target = routed_over_compositor(&[(1, "wl_seat", 9)]);
+    assert!(matches!(target, Target::Tools));
 }

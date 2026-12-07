@@ -1,12 +1,18 @@
-use agent_desktop_core::{AdapterError, Deadline, ImageBuffer, ScreenshotTarget, WindowInfo};
+use agent_desktop_core::{
+    AdapterError, Deadline, ErrorCode, ImageBuffer, ScreenshotTarget, WindowInfo,
+};
 
 use std::sync::Arc;
 
 use crate::system::SharedBus;
+use crate::system::capture::display::select;
+use crate::system::capture::wayland_copy::capture_output;
+use crate::system::capture::wayland_copy_model::CopyFailure;
 use crate::system::capture::wayland_portal::{capture_wayland, window_unsupported};
 use crate::system::capture::window::Capturer;
 use crate::system::capture::{display, window};
-use crate::system::display::session_capabilities::SessionCapabilities;
+use crate::system::display::list_wayland_displays;
+use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
 use crate::system::display::session_route::{Route, capture_route};
 use crate::system::overlay::cursor_overlay;
 
@@ -28,13 +34,20 @@ pub(crate) fn consent_deadline(command: Deadline) -> Result<Deadline, AdapterErr
 }
 
 /// Captures `target` by the session's route. A window is only ever captured on
-/// X11; every Wayland window request is refused before any X11 call.
+/// X11; every Wayland window request is refused before any X11 call. A Wayland
+/// full-screen capture of a session with one display tries shared memory first.
 pub(crate) fn capture_with(
     cx: &Capturer,
     route: &Route,
     target: ScreenshotTarget,
     deadline: Deadline,
 ) -> Result<ImageBuffer, AdapterError> {
+    if matches!(route, Route::PortalScreenshot)
+        && !matches!(target, ScreenshotTarget::ExactWindow(_))
+        && let Some(image) = prefer_copy(copy_screen(cx.caps(), &target, deadline))?
+    {
+        return Ok(image);
+    }
     match (route, target) {
         (Route::PortalScreenshot, target) => capture_wayland(&target, consent_deadline(deadline)?),
         (Route::X11(_), ScreenshotTarget::ExactWindow(window)) => {
@@ -51,6 +64,38 @@ pub(crate) fn capture_with(
         ) => Err(window_unsupported()),
     }
     .map_err(AdapterError::unsent)
+}
+
+/// The shared-memory capture of the display `target` names, or `None` where no
+/// Wayland socket is reachable. The display's id is its `wl_output` name.
+fn copy_screen(
+    caps: &SessionCapabilities,
+    target: &ScreenshotTarget,
+    deadline: Deadline,
+) -> Result<Option<Result<ImageBuffer, CopyFailure>>, AdapterError> {
+    let DesktopTransport::Wayland(socket) = caps.desktop() else {
+        return Ok(None);
+    };
+    let Ok(all) = list_wayland_displays(deadline) else {
+        return Ok(None);
+    };
+    let (_, display) = select(&all, target)?;
+    let name = display.id.split('+').next().unwrap_or_default();
+    Ok(Some(capture_output(socket, Some(name), deadline)))
+}
+
+/// The shared-memory capture of the display, when one was made. An
+/// unsupported, failed or stopped copy falls through to the portal, which can
+/// still capture the desktop (P8-10); a spent deadline leaves none for it
+/// (P8-11, P8-12).
+fn prefer_copy(
+    copied: Result<Option<Result<ImageBuffer, CopyFailure>>, AdapterError>,
+) -> Result<Option<ImageBuffer>, AdapterError> {
+    match copied? {
+        Some(Ok(image)) => Ok(Some(image)),
+        Some(Err(CopyFailure::Failed(error))) if error.code == ErrorCode::Timeout => Err(error),
+        Some(Err(_)) | None => Ok(None),
+    }
 }
 
 /// Captures the window for the debug frame, refusing a window whose drawables
