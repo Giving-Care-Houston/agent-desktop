@@ -3,6 +3,9 @@
 //! or another request. An agent that answered one would grant itself what the
 //! person was asked. A backend is known by the name it owns on the session
 //! bus, so the check reads bus ownership and pids, never an app or window name.
+//! Where the owner of a target cannot be read, the check refuses while any
+//! backend name is owned, because the target cannot be proven not to be a
+//! consent dialog.
 
 use agent_desktop_core::{AdapterError, Deadline, DeliverySemantics, ErrorCode, Point};
 use serde_json::json;
@@ -17,10 +20,7 @@ use crate::system::{NAME_HAS_NO_OWNER, owner_process_id, within};
 const PORTAL_BACKEND_PREFIX: &str = "org.freedesktop.impl.portal.";
 const BUS_DAEMON: &str = "org.freedesktop.DBus";
 
-async fn backend_name_of(
-    connection: &zbus::Connection,
-    pid: u32,
-) -> Result<Option<String>, zbus::Error> {
+async fn backend_names(connection: &zbus::Connection) -> Result<Vec<String>, zbus::Error> {
     let names: Vec<String> = connection
         .call_method(
             Some(BUS_DAEMON),
@@ -32,10 +32,17 @@ async fn backend_name_of(
         .await?
         .body()
         .deserialize()?;
-    for name in names
+    Ok(names
         .into_iter()
         .filter(|name| name.starts_with(PORTAL_BACKEND_PREFIX))
-    {
+        .collect())
+}
+
+async fn backend_name_of(
+    connection: &zbus::Connection,
+    pid: u32,
+) -> Result<Option<String>, zbus::Error> {
+    for name in backend_names(connection).await? {
         match owner_process_id(connection, &name).await {
             Ok(owner) if owner == pid => return Ok(Some(name)),
             Ok(_) => {}
@@ -44,6 +51,12 @@ async fn backend_name_of(
         }
     }
     Ok(None)
+}
+
+/// The first portal backend name the bus lists. `ListNames` returns only
+/// names that have an owner, so any name it returns is owned.
+async fn any_backend_name(connection: &zbus::Connection) -> Result<Option<String>, zbus::Error> {
+    Ok(backend_names(connection).await?.into_iter().next())
 }
 
 fn unread(error: impl std::fmt::Display) -> AdapterError {
@@ -74,6 +87,22 @@ fn refusal(pid: u32, backend: &str) -> AdapterError {
     .with_disposition(DeliverySemantics::not_delivered())
 }
 
+fn unproven_refusal(backend: &str) -> AdapterError {
+    AdapterError::new(
+        ErrorCode::PolicyDenied,
+        "The target window cannot be proven not to be a consent dialog, and a desktop portal backend is running. The person at the desktop answers consent dialogs, so no input was sent",
+    )
+    .with_suggestion(
+        "Ask the user to answer any open portal dialog, then retry. No flag lets agent-desktop answer it. Reading the dialog stays allowed",
+    )
+    .with_details(json!({
+        "kind": "consent_surface",
+        "bus_name": backend,
+        "physical_delivery_started": false,
+    }))
+    .with_disposition(DeliverySemantics::not_delivered())
+}
+
 /// Refuses input to a window of `pid` when that process owns a portal
 /// backend name on the session bus. A bus that cannot be read refuses too:
 /// it cannot prove the window is not a consent dialog.
@@ -84,6 +113,19 @@ pub(crate) fn refuse_consent_surface(pid: u32, deadline: Deadline) -> Result<(),
     })?;
     match backend {
         Some(name) => Err(refusal(pid, &name)),
+        None => Ok(()),
+    }
+}
+
+/// Refuses input while any portal backend name is owned on the session bus.
+/// It returns `Ok` only when the bus confirms that none is owned.
+fn refuse_if_portal_active(deadline: Deadline) -> Result<(), AdapterError> {
+    let connection = SessionBus::get(deadline).map_err(unread)?;
+    let backend = within(deadline, async {
+        any_backend_name(&connection).await.map_err(unread)
+    })?;
+    match backend {
+        Some(name) => Err(unproven_refusal(&name)),
         None => Ok(()),
     }
 }
@@ -107,9 +149,9 @@ fn frame_holds(client: &X11Client, point: &Point) -> bool {
     (left..right).contains(&point.x) && (top..bottom).contains(&point.y)
 }
 
-/// The process of the topmost shown client whose frame holds `point`, top
-/// first in `stack`, or in the list's own order when no stacking was read.
-fn owner_at(list: &ClientList, stack: &[u32], point: &Point) -> Option<u32> {
+/// The topmost shown client whose frame holds `point`, top first in `stack`,
+/// or in the list's own order when no stacking was read.
+fn topmost_at<'a>(list: &'a ClientList, stack: &[u32], point: &Point) -> Option<&'a X11Client> {
     let listed: Vec<u32> = list.clients.iter().map(|client| client.id).collect();
     let order = if stack.is_empty() { &listed } else { stack };
     order
@@ -117,40 +159,86 @@ fn owner_at(list: &ClientList, stack: &[u32], point: &Point) -> Option<u32> {
         .rev()
         .filter_map(|id| list.clients.iter().find(|client| client.id == *id))
         .find(|client| !client.hidden && frame_holds(client, point))
-        .and_then(|client| client.pid)
 }
 
-/// Refuses keys for the focused window when its owner, read on X11 from
-/// `_NET_ACTIVE_WINDOW` and `_NET_WM_PID`, is a portal backend. Where the
-/// owner cannot be read, as on Wayland, the keys go on as before.
+/// Who owns the focused window, as far as the desktop can say.
+enum Focus {
+    Owner(u32),
+    NoWindow,
+    Unproven,
+}
+
+fn focus_of(caps: &SessionCapabilities, deadline: Deadline) -> Focus {
+    let Some(list) = client_list(caps, deadline) else {
+        return Focus::Unproven;
+    };
+    let Some(active) = list.active else {
+        return Focus::NoWindow;
+    };
+    match list
+        .clients
+        .iter()
+        .find(|client| client.id == active)
+        .and_then(|client| client.pid)
+    {
+        Some(pid) => Focus::Owner(pid),
+        None => Focus::Unproven,
+    }
+}
+
+/// Who a point lands on: a client with a known owner, a client whose owner
+/// is unknown, or no client at all.
+enum Placement {
+    Owner(u32),
+    Unowned,
+    Empty,
+}
+
+fn placement_at(list: &ClientList, stack: &[u32], point: &Point) -> Placement {
+    match topmost_at(list, stack, point) {
+        Some(client) => client.pid.map_or(Placement::Unowned, Placement::Owner),
+        None => Placement::Empty,
+    }
+}
+
+/// Refuses keys for the focused window. Its owner is read on X11 from
+/// `_NET_ACTIVE_WINDOW` and `_NET_WM_PID`. When the owner cannot be proven
+/// (Wayland, an unreadable client list, or a window with no pid), keys are
+/// refused while a portal backend name is owned. A readable list with no
+/// active window has no focused owner, so keys go nowhere and are not refused.
 pub(crate) fn refuse_focused_consent_surface(
     caps: &SessionCapabilities,
     deadline: Deadline,
 ) -> Result<(), AdapterError> {
-    let owner = client_list(caps, deadline).and_then(|list| {
-        let active = list.active?;
-        list.clients.iter().find(|client| client.id == active)?.pid
-    });
-    owner.map_or(Ok(()), |pid| refuse_consent_surface(pid, deadline))
+    match focus_of(caps, deadline) {
+        Focus::Owner(pid) => refuse_consent_surface(pid, deadline),
+        Focus::NoWindow => Ok(()),
+        Focus::Unproven => refuse_if_portal_active(deadline),
+    }
 }
 
-/// Refuses pointer input at any of `points` when the window under it, read
-/// on X11 from the client list and the stacking order, belongs to a portal
-/// backend. Where the windows cannot be read, as on Wayland, input goes on
-/// as before.
+/// Refuses pointer input at any of `points`. On X11 each point is checked
+/// against the window under it, read from the client list and the stacking
+/// order: a window of a portal backend refuses, a window with no known pid
+/// refuses while a backend name is owned, and a point on no window passes.
+/// When the client list cannot be read (Wayland, or an unreadable X11 list)
+/// input is refused while a backend name is owned.
 pub(crate) fn refuse_consent_surface_at(
     caps: &SessionCapabilities,
     points: &[&Point],
     deadline: Deadline,
 ) -> Result<(), AdapterError> {
     let Some(list) = client_list(caps, deadline) else {
-        return Ok(());
+        return refuse_if_portal_active(deadline);
     };
     let stack = read_client_stack(caps).unwrap_or_default();
     points
         .iter()
-        .filter_map(|point| owner_at(&list, &stack, point))
-        .try_for_each(|pid| refuse_consent_surface(pid, deadline))
+        .try_for_each(|point| match placement_at(&list, &stack, point) {
+            Placement::Owner(pid) => refuse_consent_surface(pid, deadline),
+            Placement::Unowned => refuse_if_portal_active(deadline),
+            Placement::Empty => Ok(()),
+        })
 }
 
 #[cfg(test)]
@@ -160,3 +248,7 @@ mod tests;
 #[cfg(test)]
 #[path = "consent_surface_x11_tests.rs"]
 mod x11_tests;
+
+#[cfg(test)]
+#[path = "consent_surface_wiring_tests.rs"]
+mod wiring_tests;

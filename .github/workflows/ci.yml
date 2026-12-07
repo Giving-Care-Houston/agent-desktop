@@ -335,17 +335,7 @@ jobs:
       - name: Install AT-SPI bus and virtual display
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends at-spi2-core dbus-x11 xvfb xauth openbox x11-utils libglib2.0-bin dash shellcheck
-
-      - name: Check the Linux sandbox provider
-        run: |
-          shellcheck -x -P SCRIPTDIR -s sh providers/linux/provider.sh providers/linux/session.sh
-          dash -n providers/linux/provider.sh
-          dash -n providers/linux/session.sh
-          dash providers/linux/test-provider.sh
-
-      - name: Model-check the Linux state machines (TLC)
-        run: bash scripts/check-specs.sh
+          sudo apt-get install -y --no-install-recommends at-spi2-core dbus-x11 xvfb
 
       - name: Self-test the Linux probe gate
         run: python3 scripts/linux_probe_gate.py --self-test

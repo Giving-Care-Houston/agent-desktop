@@ -161,7 +161,8 @@ fn a_hold_never_maps_an_agent_a_user_hid_and_a_draw_during_it_stays_unmapped() {
 }
 
 fn serve_on(display: &str, session: &str) -> std::path::PathBuf {
-    let directory = std::env::temp_dir().join(format!("ad-hold-{}-{session}", std::process::id()));
+    let directory =
+        crate::system::test_support::scratch_dir::ScratchDir::new("ad-hold").into_path();
     std::fs::create_dir_all(&directory).expect("a directory");
     let endpoint = Endpoint {
         socket: directory.join("r.sock"),

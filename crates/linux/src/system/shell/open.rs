@@ -5,6 +5,7 @@ use crate::input::deliver::ensure_headed_click_policy;
 use crate::input::physical::target_pointer::click_shell;
 use crate::system::SharedBus;
 use crate::system::bus::window_id;
+use crate::system::process::consent_surface::refuse_consent_surface;
 use crate::system::process::process_facts;
 use crate::system::shell::kinds::{Anchor, Located};
 use crate::tree::AtspiElement;
@@ -302,6 +303,7 @@ pub(crate) fn deliver(
     lease: &InteractionLease,
 ) -> Option<Result<ActionResult, AdapterError>> {
     deliver_with(&request.action, |button| {
+        refuse_consent_surface(element.pid(), lease.deadline())?;
         click_shell(bus, element, button, request.policy, lease)
     })
 }
