@@ -13,10 +13,6 @@ agent-desktop gives an AI agent computer use without screenshots or pixel matchi
 
 Snapshots, clipboard reads, screenshots, command output, and debug artifacts can contain private desktop content. Keep them out of public logs and uploads.
 
-agent-desktop is free and open source under Apache-2.0, published on npm as `agent-desktop`. No account, license key, or usage metering, and no model inside: you pay only for the model your agent runs.
-
-It is a different product from [agentdesktop.dev](https://agentdesktop.dev), an unrelated desktop fleet-governance tool.
-
 ## Install
 
 ```bash
@@ -183,7 +179,6 @@ On Windows, use `agent-desktop-windows` instead of `agent-desktop-macos`; on Lin
 ## Documentation
 
 - [Introduction](https://agent-browser.dev/desktop): what it is and how it works
-- [Choosing an approach](https://agent-browser.dev/desktop/guides/choosing-an-approach): how it compares with screenshot computer use, PyAutoGUI and nut.js, platform automation libraries, and sandboxed desktops
 - [Snapshots and refs](https://agent-browser.dev/desktop/snapshots-and-refs)
 - [Errors and recovery](https://agent-browser.dev/desktop/errors-and-recovery)
 - [Skills](https://agent-browser.dev/desktop/skills)
