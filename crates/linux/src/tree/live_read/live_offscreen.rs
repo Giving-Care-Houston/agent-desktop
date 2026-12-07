@@ -361,15 +361,13 @@ pub(crate) fn select_frame_origin(
     popup: impl FnOnce((i32, i32)) -> Option<(i32, i32)>,
     managed: impl FnOnce() -> Option<WindowX11State>,
 ) -> (Option<(i32, i32)>, Option<WindowX11State>) {
-    if popup_frame {
-        let origin = frame.and_then(|frame| {
-            popup((frame.width, frame.height))
-                .and_then(|origin| crate::tree::placement::calibrate::popup_origin(origin, frame))
-        });
-        (origin, None)
-    } else {
-        (None, managed())
+    if !popup_frame {
+        return (None, managed());
     }
+    let origin = frame.and_then(|f| {
+        crate::tree::placement::calibrate::popup_origin(popup((f.width, f.height))?, f)
+    });
+    (origin, None)
 }
 
 fn apply_popup(placed: &mut Placement, popup: Option<crate::system::x11::PopupWindow>) {

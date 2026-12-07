@@ -1,7 +1,7 @@
 use super::super::bounded_command::run;
 use super::super::bounded_command::tests::{
-    IGNORES_TERM, OBEYS_TERM, PID_FILE_ENV, command, group_has_running_member, pid_file,
-    wait_for_pid,
+    IGNORES_TERM, OBEYS_TERM, PID_FILE_ENV, command, group_ends, group_has_running_member,
+    pid_file, wait_for_pid,
 };
 use super::{ActiveGroup, BlockedSignals};
 use std::os::unix::process::CommandExt;
@@ -274,5 +274,5 @@ fn three_stubborn_groups_are_stopped_within_one_shared_bound() {
         "the groups did not die together; a bound per group would space them by the grace: {:?}",
         last - first
     );
-    assert!(groups.iter().all(|group| !group_has_running_member(*group)));
+    assert!(groups.iter().all(|group| group_ends(*group)));
 }

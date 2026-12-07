@@ -224,7 +224,12 @@ fn attempt<S: WaylandSink + Send + 'static>(
         }
     };
     let mut ledger = EdgeLedger::new(journal);
-    let lead = if resumed || !call.need.keyboard || !route.bootstrap || !types_keys(call.plan) {
+    let has_keys = call
+        .plan
+        .iter()
+        .flat_map(|batch| &batch.edges)
+        .any(|edge| matches!(edge, Edge::Key { .. }));
+    let lead = if resumed || !call.need.keyboard || !route.bootstrap || !has_keys {
         Vec::new()
     } else {
         lead_batches()
