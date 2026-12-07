@@ -12,6 +12,7 @@ use serde_json::json;
 
 use crate::system::bus::session_bus::SessionBus;
 use crate::system::display::session_capabilities::SessionCapabilities;
+use crate::system::x11::control::{keyboard_recipient_proven, pointer_ungrabbed};
 use crate::system::x11::stacking::read_client_stack;
 use crate::system::x11::stacking::types::StackingSource;
 use crate::system::x11::{ClientList, DisplayReader, X11Client, X11Read};
@@ -169,7 +170,6 @@ fn topmost_at<'a>(list: &'a ClientList, stack: &[u32], point: &Point) -> Option<
 /// Who owns the focused window, as far as the desktop can say.
 enum Focus {
     Owner(u32),
-    NoWindow,
     Unproven,
 }
 
@@ -178,7 +178,7 @@ fn focus_of(caps: &SessionCapabilities, deadline: Deadline) -> Focus {
         return Focus::Unproven;
     };
     let Some(active) = list.active else {
-        return Focus::NoWindow;
+        return Focus::Unproven;
     };
     match list
         .clients
@@ -186,8 +186,8 @@ fn focus_of(caps: &SessionCapabilities, deadline: Deadline) -> Focus {
         .find(|client| client.id == active)
         .and_then(|client| client.pid)
     {
-        Some(pid) => Focus::Owner(pid),
-        None => Focus::Unproven,
+        Some(pid) if keyboard_recipient_proven(caps, active, deadline) => Focus::Owner(pid),
+        _ => Focus::Unproven,
     }
 }
 
@@ -208,16 +208,15 @@ fn placement_at(list: &ClientList, stack: &[u32], point: &Point) -> Placement {
 
 /// Refuses keys for the focused window. Its owner is read on X11 from
 /// `_NET_ACTIVE_WINDOW` and `_NET_WM_PID`. When the owner cannot be proven
-/// (Wayland, an unreadable client list, or a window with no pid), keys are
-/// refused while a portal backend name is owned. A readable list with no
-/// active window has no focused owner, so keys go nowhere and are not refused.
+/// (Wayland, an unreadable client list, a window with no pid, no active
+/// window, another client's keyboard grab, or input focus outside the
+/// window), keys are refused while a portal backend name is owned.
 pub(crate) fn refuse_focused_consent_surface(
     caps: &SessionCapabilities,
     deadline: Deadline,
 ) -> Result<(), AdapterError> {
     match focus_of(caps, deadline) {
         Focus::Owner(pid) => refuse_consent_surface(pid, deadline),
-        Focus::NoWindow => Ok(()),
         Focus::Unproven => refuse_if_portal_active(deadline),
     }
 }
@@ -226,8 +225,9 @@ pub(crate) fn refuse_focused_consent_surface(
 /// against the window under it, read from the client list and the stacking
 /// order: a window of a portal backend refuses, a window with no known pid
 /// refuses while a backend name is owned, and a point on no window passes.
-/// When the client list cannot be read (Wayland, or an unreadable X11 list)
-/// input is refused while a backend name is owned.
+/// When the client list cannot be read (Wayland, or an unreadable X11 list),
+/// or another client holds the pointer, input is refused while a backend name
+/// is owned.
 pub(crate) fn refuse_consent_surface_at(
     caps: &SessionCapabilities,
     points: &[&Point],
@@ -236,6 +236,9 @@ pub(crate) fn refuse_consent_surface_at(
     let Some(list) = client_list(caps, deadline) else {
         return refuse_if_portal_active(deadline);
     };
+    if !pointer_ungrabbed(caps, deadline) {
+        return refuse_if_portal_active(deadline);
+    }
     let stack = read_client_stack(caps).unwrap_or_default();
     points
         .iter()
