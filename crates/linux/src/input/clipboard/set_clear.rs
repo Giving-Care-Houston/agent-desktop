@@ -279,6 +279,7 @@ fn routed(caps: &SessionCapabilities, tools: &ClipboardTools) -> Result<Target, 
         Route::Unavailable(Refusal::ServiceAbsent) => Err(super::wayland::tools_missing()),
         Route::Unavailable(Refusal::WaylandSession)
         | Route::MutterRemoteDesktop
+        | Route::VirtualDevices
         | Route::PortalScreenshot
         | Route::Unknown => Err(AdapterError::internal(
             "The clipboard was routed to a service it does not use",

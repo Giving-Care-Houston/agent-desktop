@@ -328,16 +328,6 @@ impl WaylandSink for RemoteDesktop {
     }
 }
 
-/// The scope a held record of this service names, with no endpoint read.
-pub(crate) fn transport_scope() -> HeldScope {
-    HeldScope {
-        transport: TRANSPORT.to_owned(),
-        endpoint: String::new(),
-        peer: String::new(),
-        seat: SEAT.to_owned(),
-    }
-}
-
 #[path = "remote_desktop_stream.rs"]
 mod screen_cast;
 

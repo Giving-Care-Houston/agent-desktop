@@ -1,7 +1,7 @@
 //! Chooses the compositor source that lists a session's displays.
 //!
 //! Property: the sources a session reaches are a pure function of its kind.
-//! Wayland tries Mutter and then `wl_output`: a source that answers `Some`
+//! Wayland tries Mutter and then the output layout: a source that answers `Some`
 //! wins, no later source runs, and an error stops the walk. X11 reads RandR
 //! and takes only Mutter's scales beside it, and an unavailable session
 //! reaches no source at all. No module outside `backend` names a source.

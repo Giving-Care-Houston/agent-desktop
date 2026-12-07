@@ -3,16 +3,17 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Callable
 
-TIER_NAMES = ("x11-openbox", "x11-mutter", "wayland")
+TIER_NAMES = ("x11-openbox", "x11-mutter", "wayland", "wayland-wlr")
 MODE_NAMES = ("headless", "headed")
-ORACLE_NAMES = ("atspi", "gsettings", "x11", "proc", "pixels", "clipboard", "dbus", "applog")
+ORACLE_NAMES = ("atspi", "gsettings", "x11", "proc", "pixels", "clipboard", "dbus", "applog", "wlroots")
 DISPOSITIONS = ("pass", "asserted-refusal", "owner-decision", "outstanding")
 
 X11 = ("x11-openbox", "x11-mutter")
 OPENBOX_ONLY = ("x11-openbox",)
 MUTTER_ONLY = ("x11-mutter",)
 WAYLAND_ONLY = ("wayland",)
-ALL_TIERS = TIER_NAMES
+WLROOTS_ONLY = ("wayland-wlr",)
+ALL_TIERS = tuple(tier for tier in TIER_NAMES if tier not in WLROOTS_ONLY)
 HEADLESS = ("headless",)
 HEADED = ("headed",)
 BOTH_MODES = MODE_NAMES
@@ -206,6 +207,15 @@ REGISTRY += (
     Leg('pointer.scaled_qt_click_lands', 'A headed click on a Qt window drawn at QT_SCALE_FACTOR=1.5 lands once on the button its ref names', 'Qt window at QT_SCALE_FACTOR=1.5', ('x11-openbox',), ('headed',), ('applog',), 'pass', ''),
     Leg('sandbox.x11_isolated_click', 'A headed click inside a Linux x11 sandbox lands in the guest app and leaves the host pointer, focus and windows untouched, and stop leaves no member process', 'Zoo GTK3 in a sandbox', ('x11-openbox',), ('headed',), ('x11', 'proc', 'applog'), 'pass', ''),
     Leg('sandbox.stalled_display_never_running', 'A guest display server that stops answering after the sandbox ran reads working then broken and never running again, and no guest app runs', 'sandbox Xvfb', ('x11-openbox',), ('headless',), ('proc',), 'asserted-refusal', 'status never reads running while the display server is stopped; exec is refused'),
+)
+
+REGISTRY += (
+    Leg('wayland_wlr.press_reaches_the_focused_window', 'press and a modifier chord reach the focused GTK3 entry of a wlroots session through the virtual keyboard', 'Zoo GTK3', WLROOTS_ONLY, HEADED, ('atspi',), 'pass', ''),
+    Leg('wayland_wlr.press_into_an_unfocused_window_is_refused', 'press into a window another window has taken the focus from is refused with the Wayland session cause and types nothing', 'Zoo GTK3 and Zoo GTK4', WLROOTS_ONLY, HEADED, ('atspi',), 'asserted-refusal', 'ACTION_NOT_SUPPORTED, cause=wayland_session, not_delivered, entry unchanged'),
+    Leg('wayland_wlr.mouse_click_xy_lands_once', 'mouse-click at a screen point lands once on the button under it through the virtual pointer', 'Zoo GTK3', WLROOTS_ONLY, HEADED, ('applog', 'wlroots'), 'pass', ''),
+    Leg('wayland_wlr.ref_click_is_refused_for_a_native_surface', 'a headed ref click on a native Wayland GTK3 surface is refused with the display mapping reason and a sandbox suggestion, and the application log stays empty', 'Zoo GTK3', WLROOTS_ONLY, HEADED, ('applog',), 'asserted-refusal', 'ACTION_NOT_SUPPORTED, reason=display_mapping, suggestion names the sandbox, not_delivered'),
+    Leg('wayland_wlr.ref_drag_is_refused_for_a_native_surface', 'a headed drag between refs of a native Wayland GTK3 surface is refused with the display mapping reason and a drag between screen points still works', 'Zoo GTK3', WLROOTS_ONLY, HEADED, ('applog', 'wlroots'), 'asserted-refusal', 'ACTION_NOT_SUPPORTED, reason=display_mapping, not_delivered, application log empty; the screen-point drag is delivered'),
+    Leg('wayland_wlr.list_displays_match_outputs', 'list-displays on a wlroots session reports every output with the logical rectangle and scale the compositor holds, across a negative origin and a fractional scale', 'a headless wlroots compositor', WLROOTS_ONLY, HEADLESS, ('wlroots',), 'pass', ''),
 )
 
 RESTORED_MUTTER_EVENTS = (

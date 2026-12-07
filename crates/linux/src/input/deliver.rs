@@ -14,7 +14,8 @@ use super::keyboard::keysym_step::KeysymStep;
 use super::mouse::drag_plan::plan_drag;
 use super::mouse::pointer_report::with_event_count;
 use super::plan::Plan;
-use super::wayland::edge_send;
+use super::wayland::sink::SinkKind;
+use super::wayland::{edge_send, pointer_virtual};
 use super::x11::receiver_read::window_focus_refusal;
 use super::x11::{mouse_send, session};
 use crate::system::display::session_capabilities::SessionCapabilities;
@@ -62,6 +63,7 @@ pub(crate) struct Request {
 pub(crate) enum Decision {
     X11 { display: String },
     MutterRemoteDesktop,
+    VirtualDevices,
     Refused(AdapterError),
 }
 
@@ -117,10 +119,11 @@ pub(crate) fn decide_route(route: Result<Route, AdapterError>, request: &Request
     match (route, &request.gesture, &request.scope) {
         (_, Gesture::Standalone(what), _) => Decision::Refused(reject_standalone(what)),
         (Route::X11(display), _, _) => Decision::X11 { display },
-        (Route::MutterRemoteDesktop, _, Scope::Window(window)) => {
+        (Route::MutterRemoteDesktop | Route::VirtualDevices, _, Scope::Window(window)) => {
             Decision::Refused(window_not_active(window))
         }
         (Route::MutterRemoteDesktop, _, _) => Decision::MutterRemoteDesktop,
+        (Route::VirtualDevices, _, _) => Decision::VirtualDevices,
         (Route::Unavailable(Refusal::WaylandSession), Gesture::Pointer(what), _) => {
             Decision::Refused(edge_send::pointer_refusal(what))
         }
@@ -174,7 +177,9 @@ pub(crate) fn send_plans(
     };
     let delivery = match decided(caps, &request, lease.deadline())? {
         Decision::X11 { display } => session::run(&display, plans, gate, lease),
-        Decision::MutterRemoteDesktop => Err(edge_send::pointer_refusal("pointer_and_chord_input")),
+        Decision::MutterRemoteDesktop | Decision::VirtualDevices => {
+            Err(edge_send::pointer_refusal("pointer_and_chord_input"))
+        }
         Decision::Refused(error) => Err(error),
     };
     crate::system::window::surface_share::forget_shared();
@@ -194,6 +199,9 @@ pub(crate) fn send_keysyms(
     match decided(caps, &request, deadline)? {
         Decision::X11 { .. } => Err(AdapterError::not_supported("x11_keysym_input")),
         Decision::MutterRemoteDesktop => edge_send::send_chunks(chunks, gate, deadline),
+        Decision::VirtualDevices => {
+            edge_send::send_chunks_via(SinkKind::VirtualDevices, chunks, gate, deadline)
+        }
         Decision::Refused(error) => Err(error),
     }
 }
@@ -212,6 +220,11 @@ pub(crate) fn mouse_event(
         gesture,
         scope: Scope::Seat,
     };
+    if matches!(request.gesture, Gesture::Pointer(_))
+        && pointer_virtual::selected(caps, lease.deadline())
+    {
+        return pointer_virtual::mouse_event(caps, event, lease);
+    }
     match decided(caps, &request, lease.deadline())? {
         Decision::X11 { display } => {
             refuse_consent_surface_at(caps, &[&event.point], lease.deadline())?;
@@ -222,7 +235,9 @@ pub(crate) fn mouse_event(
                 &delivery,
             ))
         }
-        Decision::MutterRemoteDesktop => Err(edge_send::pointer_refusal("mouse_event")),
+        Decision::MutterRemoteDesktop | Decision::VirtualDevices => {
+            Err(edge_send::pointer_refusal("mouse_event"))
+        }
         Decision::Refused(error) => Err(error),
     }
 }
@@ -237,6 +252,9 @@ pub(crate) fn drag(
         gesture: Gesture::Pointer("drag"),
         scope: Scope::Seat,
     };
+    if pointer_virtual::selected(caps, deadline) {
+        return pointer_virtual::drag(caps, params, lease);
+    }
     match decided(caps, &request, deadline)? {
         Decision::X11 { display } => {
             refuse_consent_surface_at(caps, &[&params.from, &params.to], deadline)?;
@@ -247,7 +265,9 @@ pub(crate) fn drag(
                 &delivery,
             ))
         }
-        Decision::MutterRemoteDesktop => Err(edge_send::pointer_refusal("drag")),
+        Decision::MutterRemoteDesktop | Decision::VirtualDevices => {
+            Err(edge_send::pointer_refusal("drag"))
+        }
         Decision::Refused(error) => Err(error),
     }
 }

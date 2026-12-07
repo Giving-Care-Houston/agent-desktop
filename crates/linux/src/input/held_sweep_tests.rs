@@ -2,8 +2,9 @@ use std::process::Command;
 use std::sync::{Arc, mpsc::channel};
 use std::time::Duration;
 
-use super::start_sweep;
+use super::{start_sweep, sweep_with};
 use crate::input::x11::worker_slot::WorkerSlot;
+use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
 use crate::system::interaction::interaction_lease;
 use agent_desktop_core::Deadline;
 
@@ -212,4 +213,54 @@ pub(crate) fn run_alone(test: &str, check: impl FnOnce()) {
         "{stdout}{}",
         String::from_utf8_lossy(&output.stderr)
     );
+}
+
+fn listening_wayland(
+    dir: &std::path::Path,
+) -> (std::os::unix::net::UnixListener, SessionCapabilities) {
+    let path = dir.join("wayland-test");
+    let listener = std::os::unix::net::UnixListener::bind(&path).expect("a listening socket");
+    listener.set_nonblocking(true).expect("non-blocking");
+    let caps = SessionCapabilities::for_test(DesktopTransport::Wayland(path), None);
+    (listener, caps)
+}
+
+fn connections(listener: &std::os::unix::net::UnixListener) -> usize {
+    std::iter::from_fn(|| listener.accept().ok()).count()
+}
+
+fn private_dir(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("ad-sweep-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("a scratch directory");
+    dir
+}
+
+#[test]
+fn a_wayland_sweep_with_no_dead_record_opens_no_connection() {
+    let dir = private_dir("empty");
+    let (listener, caps) = listening_wayland(&dir);
+    let root = dir.join("records");
+    std::fs::create_dir_all(&root).unwrap();
+    sweep_with(&caps, root, deadline(5_000));
+    assert_eq!(connections(&listener), 0);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_wayland_sweep_with_a_dead_record_goes_on_to_read_the_session() {
+    let dir = private_dir("dead");
+    let (listener, caps) = listening_wayland(&dir);
+    let root = dir.join("records");
+    std::fs::create_dir_all(&root).unwrap();
+    let record = serde_json::json!({
+        "scope": { "transport": "wayland-virtual", "endpoint": "e", "peer": "p", "seat": "s" },
+        "pid": 999_999_999_u32,
+        "instance": "gone",
+        "keys": [], "buttons": [], "remaps": [],
+        "keysyms": [97], "evdev_buttons": [],
+    });
+    std::fs::write(root.join("999999999.json"), record.to_string()).unwrap();
+    sweep_with(&caps, root, deadline(5_000));
+    assert!(connections(&listener) > 0);
+    let _ = std::fs::remove_dir_all(&dir);
 }

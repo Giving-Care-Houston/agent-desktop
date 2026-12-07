@@ -16,28 +16,11 @@ const STOP_BUDGET_MS: u64 = 1_000;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Edge {
-    Key {
-        keysym: u32,
-        down: bool,
-    },
-    Button {
-        code: u32,
-        down: bool,
-    },
-    MotionAbsolute {
-        output: String,
-        x: f64,
-        y: f64,
-    },
-    MotionRelative {
-        dx: f64,
-        dy: f64,
-    },
-    #[cfg_attr(not(test), expect(dead_code))]
-    Axis {
-        dx: f64,
-        dy: f64,
-    },
+    Key { keysym: u32, down: bool },
+    Button { code: u32, down: bool },
+    MotionAbsolute { output: String, x: f64, y: f64 },
+    MotionRelative { dx: f64, dy: f64 },
+    Axis { dx: f64, dy: f64 },
     Frame,
     Sync,
 }
@@ -68,6 +51,13 @@ impl Edge {
                 Self::MotionAbsolute { .. } | Self::MotionRelative { .. } | Self::Axis { .. }
             )
     }
+}
+
+/// Which compositor input service a delivery goes through.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SinkKind {
+    RemoteDesktop,
+    VirtualDevices,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

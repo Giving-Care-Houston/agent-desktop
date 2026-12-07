@@ -115,6 +115,46 @@ impl FocusTxn<'_> {
 }
 
 impl FocusTxn<'_> {
+    /// Every frame of the session that reports itself active, as bus name and
+    /// path. `None` when the registry cannot be read.
+    pub(super) fn active_frames(&self) -> Option<Vec<(String, String)>> {
+        let shared = self.bus.get(self.deadline).ok()?;
+        within(self.deadline, async {
+            let roots = AtspiElement::new(
+                crate::system::REGISTRY_SERVICE,
+                crate::system::REGISTRY_ROOT_PATH,
+                self.frame.pid(),
+            );
+            let mut found = Vec::new();
+            for (bus_name, path) in list_children(shared.inner(), &roots).await? {
+                let app = AtspiElement::new(bus_name, path, self.frame.pid());
+                let Ok(frames) = list_children(shared.inner(), &app).await else {
+                    continue;
+                };
+                for (frame_bus, frame_path) in frames {
+                    let frame = AtspiElement::new(frame_bus, frame_path, self.frame.pid());
+                    let Ok(node) = read_node(shared.inner(), &frame).await else {
+                        continue;
+                    };
+                    let active = node
+                        .traits
+                        .states
+                        .present()
+                        .is_some_and(|states| StateBits::new(states).has(ACTIVE));
+                    if active {
+                        found.push((frame.bus_name().to_owned(), frame.path().to_owned()));
+                    }
+                }
+            }
+            Ok(found)
+        })
+        .ok()
+    }
+
+    pub(super) fn own_frame(&self) -> (&str, &str) {
+        (self.frame.bus_name(), self.frame.path())
+    }
+
     pub(super) fn arm_wake(&self) {
         if self.wake.borrow().is_some() {
             return;

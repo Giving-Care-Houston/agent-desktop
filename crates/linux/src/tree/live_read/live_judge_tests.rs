@@ -246,3 +246,34 @@ fn a_global_toolkit_keeps_its_own_extents_and_a_window_relative_one_needs_its_pl
         None
     );
 }
+
+#[test]
+fn a_ref_pointer_on_a_native_wayland_surface_is_refused_unless_the_frame_maps_to_a_display_window()
+{
+    use crate::tree::live_read::pointer_refusal::native_surface_refusal;
+    use crate::tree::placement::Placement;
+    use crate::tree::placement::transform::Transform;
+    let unproven = Placement::default();
+    let refusal = native_surface_refusal(&unproven).expect("no evidence is no position");
+    let details = refusal.details.as_ref().expect("details");
+    assert_eq!(details["reason"], "display_mapping");
+    assert_eq!(details["cause"], "no_native_evidence");
+    assert_eq!(details["physical_delivery_started"], false);
+    assert_eq!(refusal.disposition, DeliverySemantics::not_delivered());
+    assert!(
+        refusal
+            .suggestion
+            .as_deref()
+            .unwrap_or_default()
+            .contains("sandbox")
+    );
+    let measured = Placement {
+        transform: Some(Transform::Uncalibrated(Uncalibrated::RatioUnmatched)),
+        ..Placement::default()
+    };
+    let refusal = native_surface_refusal(&measured).expect("an uncalibrated frame is refused");
+    assert_eq!(
+        refusal.details.as_ref().unwrap()["cause"],
+        "ratio_unmatched"
+    );
+}

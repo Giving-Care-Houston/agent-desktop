@@ -66,20 +66,31 @@ fn a_wayland_route_reads_only_the_fact_of_its_own_service() {
 }
 
 #[test]
-fn wayland_pointer_and_overlay_stay_refused_whatever_the_facts() {
+fn the_wayland_pointer_follows_the_virtual_pointer_global_and_the_overlay_stays_refused() {
     let caps = wayland(Some(":1"));
     for fact in [
         ServiceFact::Present,
         ServiceFact::Absent,
         ServiceFact::Unread,
     ] {
-        for intent in [Intent::Pointer, Intent::CursorOverlay] {
-            assert_eq!(
-                route_for(&caps, &Facts::filled(fact), intent),
-                Route::Unavailable(Refusal::WaylandSession),
-                "{intent:?} with {fact:?}"
-            );
-        }
+        assert_eq!(
+            route_for(&caps, &Facts::filled(fact), Intent::CursorOverlay),
+            Route::Unavailable(Refusal::WaylandSession),
+            "overlay with {fact:?}"
+        );
+        let facts = Facts {
+            virtual_pointer: fact,
+            ..Facts::UNREAD
+        };
+        let expected = match fact {
+            ServiceFact::Present => Route::VirtualDevices,
+            _ => Route::Unavailable(Refusal::WaylandSession),
+        };
+        assert_eq!(
+            route_for(&caps, &facts, Intent::Pointer),
+            expected,
+            "pointer with {fact:?}"
+        );
     }
 }
 
@@ -158,4 +169,20 @@ fn a_wayland_pointer_stays_a_route_and_an_unread_keyboard_service_is_refused() {
         .expect("route"),
         Route::MutterRemoteDesktop
     );
+}
+
+#[test]
+fn a_keyboard_route_reads_the_remote_desktop_and_no_other_service() {
+    use crate::system::display::session_services::Service;
+    assert_eq!(
+        services_read_for(Intent::Keyboard),
+        &[Service::RemoteDesktop]
+    );
+    assert_eq!(
+        services_read_for(Intent::Pointer),
+        &[Service::VirtualPointer]
+    );
+    for intent in [Intent::Capture, Intent::Clipboard] {
+        assert!(services_read_for(intent).is_empty(), "{intent:?}");
+    }
 }

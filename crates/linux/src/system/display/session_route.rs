@@ -27,6 +27,7 @@ pub(crate) enum Refusal {
 pub(crate) enum Route {
     X11(String),
     MutterRemoteDesktop,
+    VirtualDevices,
     PortalScreenshot,
     WlClipboardTool,
     Unknown,
@@ -55,12 +56,18 @@ fn through(fact: ServiceFact, route: Route) -> Route {
 
 fn on_wayland(facts: &Facts, intent: Intent) -> Route {
     match intent {
-        Intent::Keyboard | Intent::ShellPointer => {
-            through(facts.remote_desktop, Route::MutterRemoteDesktop)
-        }
+        Intent::ShellPointer => through(facts.remote_desktop, Route::MutterRemoteDesktop),
+        Intent::Keyboard => match facts.remote_desktop {
+            ServiceFact::Absent => through(facts.virtual_keyboard, Route::VirtualDevices),
+            fact => through(fact, Route::MutterRemoteDesktop),
+        },
         Intent::Capture => through(facts.portal_screenshot, Route::PortalScreenshot),
         Intent::Clipboard => through(facts.wl_clipboard_tools, Route::WlClipboardTool),
-        Intent::Pointer | Intent::CursorOverlay => Route::Unavailable(Refusal::WaylandSession),
+        Intent::Pointer => match facts.virtual_pointer {
+            ServiceFact::Present => Route::VirtualDevices,
+            _ => Route::Unavailable(Refusal::WaylandSession),
+        },
+        Intent::CursorOverlay => Route::Unavailable(Refusal::WaylandSession),
     }
 }
 
@@ -116,12 +123,30 @@ pub(crate) fn input_route_with(
     }
 }
 
+pub(super) fn services_read_for(intent: Intent) -> &'static [Service] {
+    match intent {
+        Intent::Keyboard | Intent::ShellPointer => &[Service::RemoteDesktop],
+        Intent::Pointer => &[Service::VirtualPointer],
+        Intent::Capture | Intent::Clipboard | Intent::CursorOverlay => &[],
+    }
+}
+
 /// The service facts an input decision needs: only keyboard and shell pointer
 /// input on a Wayland session read them.
 pub(crate) fn input_facts(caps: &SessionCapabilities, intent: Intent, deadline: Deadline) -> Facts {
     match (caps.desktop(), intent) {
-        (DesktopTransport::Wayland(_), Intent::Keyboard | Intent::ShellPointer) => {
-            caps.facts_of(&[Service::RemoteDesktop], deadline)
+        (
+            DesktopTransport::Wayland(_),
+            Intent::Keyboard | Intent::ShellPointer | Intent::Pointer,
+        ) => {
+            let facts = caps.facts_of(services_read_for(intent), deadline);
+            if intent == Intent::Keyboard && facts.remote_desktop == ServiceFact::Absent {
+                return caps.facts_of(
+                    &[Service::RemoteDesktop, Service::VirtualKeyboard],
+                    deadline,
+                );
+            }
+            facts
         }
         _ => Facts::UNREAD,
     }

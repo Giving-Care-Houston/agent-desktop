@@ -6,7 +6,7 @@ use agent_desktop_core::{
 };
 
 use super::edge_send::{Batch, send_pointer};
-use super::sink::Edge;
+use super::sink::{Edge, SinkKind};
 use crate::input::deliver::{Delivery, Gate};
 use crate::input::physical::shell_aim::display_under;
 
@@ -72,6 +72,7 @@ pub(crate) fn send(
         .with_disposition(DeliverySemantics::not_delivered())
     })?;
     send_pointer(
+        SinkKind::RemoteDesktop,
         connector.clone(),
         &click_edges(&connector, &local, &event.button),
         gate,
@@ -82,3 +83,7 @@ pub(crate) fn send(
 #[cfg(test)]
 #[path = "pointer_send_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "pointer_send_peer_tests.rs"]
+mod peer_tests;

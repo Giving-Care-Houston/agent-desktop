@@ -204,12 +204,6 @@ impl HeldJournal {
         self.has_dead_record(&|scope| scope.same_endpoint(&self.scope))
     }
 
-    /// Whether a dead process left a record on any endpoint of this transport.
-    /// Asked before the session's service is read at all.
-    pub(crate) fn has_dead_record_on_transport(&self) -> bool {
-        self.has_dead_record(&|scope| scope.transport == self.scope.transport)
-    }
-
     fn has_dead_record(&self, on: &dyn Fn(&HeldScope) -> bool) -> bool {
         let Ok(listing) = std::fs::read_dir(&self.dir) else {
             return false;

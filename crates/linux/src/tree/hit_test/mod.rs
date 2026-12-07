@@ -10,6 +10,7 @@ use super::hit_test::hit_occlusion::{Occlusion, occlusion};
 use super::hit_test::hit_verdict::{
     Landing, Standing, Verdict, decide, needs_landing, require_self_hit,
 };
+use super::live_read::pointer_refusal::native_surface_refusal;
 use super::placement::calibrate::{calibrate, calibrate_by_screen, window_point};
 use super::placement::extents::{admits, aimable, pixel};
 use super::placement::transform::{Quarter, SurfaceEpoch};
@@ -253,6 +254,12 @@ pub(crate) fn pointer_hit_test_in(
     };
     if deadline.is_expired() {
         return Err(deadline.timeout_error());
+    }
+    if caps.wayland_desktop() {
+        let placed = crate::tree::live_read::live_offscreen::placement(bus, caps, target, deadline);
+        if let Some(refusal) = native_surface_refusal(&placed) {
+            return Err(refusal);
+        }
     }
     let connection = bus.get(deadline)?.inner().clone();
     let mut world = live_world::LiveWorld::new(&connection, bus, caps.clone(), aimed, deadline);

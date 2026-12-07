@@ -8,10 +8,12 @@ use serde_json::json;
 
 use super::deliver::Delivery;
 use super::held_journal::HeldJournal;
+use super::held_journal::edges::has_dead_wayland_record;
 use super::held_scope::{HeldScope, runtime_root};
 use super::release_state::with_emergency_release;
-use super::wayland::remote_desktop::{self, RemoteDesktop};
+use super::wayland::remote_desktop::RemoteDesktop;
 use super::wayland::sink::{SinkNeed, WaylandSink};
+use super::wayland::virtual_devices::VirtualDevices;
 use super::x11::worker_slot::{self, WorkerSlot};
 use super::x11::xtest_sink::XtestSink;
 use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
@@ -99,7 +101,7 @@ pub(crate) fn sweep(report: Deadline) {
 pub(crate) fn sweep_with(caps: &SessionCapabilities, root: PathBuf, report: Deadline) {
     match caps.desktop() {
         DesktopTransport::X11Native(display) => sweep_x11(display.clone(), root, report),
-        DesktopTransport::Wayland(_) => sweep_remote_desktop(caps, root, report),
+        DesktopTransport::Wayland(_) => sweep_wayland(caps, root, report),
         DesktopTransport::BusOnly(_) => {}
     }
 }
@@ -127,29 +129,35 @@ fn sweep_x11(display: String, root: PathBuf, report: Deadline) {
     let _ = pending.finish(deadline);
 }
 
-fn sweep_remote_desktop(caps: &SessionCapabilities, root: PathBuf, report: Deadline) {
-    let pid = std::process::id();
-    if !HeldJournal::at(root.clone(), remote_desktop::transport_scope(), pid)
-        .has_dead_record_on_transport()
-    {
+fn sweep_wayland(caps: &SessionCapabilities, root: PathBuf, report: Deadline) {
+    if !has_dead_wayland_record(&root) {
         return;
     }
     let deadline = report.capped(SWEEP_BUDGET);
-    if !matches!(
-        input_route(caps, Intent::Keyboard, deadline),
-        Ok(Route::MutterRemoteDesktop)
-    ) {
-        return;
+    match input_route(caps, Intent::Keyboard, deadline) {
+        Ok(Route::MutterRemoteDesktop) => sweep_remote_desktop(root, report, deadline),
+        Ok(Route::VirtualDevices) => {
+            sweep_sink(&mut VirtualDevices::default(), root, report, deadline);
+        }
+        _ => {}
     }
+}
+
+fn sweep_remote_desktop(root: PathBuf, report: Deadline, deadline: Deadline) {
     let Ok(mut sink) = RemoteDesktop::connect(deadline) else {
         return;
     };
     let serving = sink
         .scope()
-        .map(|scope| HeldJournal::at(root.clone(), scope, pid));
-    if !serving.is_ok_and(|journal| journal.has_dead_record_on_endpoint()) {
-        return;
+        .map(|scope| HeldJournal::at(root.clone(), scope, std::process::id()));
+    if serving.is_ok_and(|journal| journal.has_dead_record_on_endpoint()) {
+        sweep_sink(&mut sink, root, report, deadline);
+    } else {
+        let _ = sink.finish(false, report.capped(SWEEP_BUDGET));
     }
+}
+
+fn sweep_sink(sink: &mut dyn WaylandSink, root: PathBuf, report: Deadline, deadline: Deadline) {
     let Ok(_lease) = interaction_lease::acquire(deadline) else {
         return;
     };
@@ -158,7 +166,7 @@ fn sweep_remote_desktop(caps: &SessionCapabilities, root: PathBuf, report: Deadl
         pointer_output: None,
     };
     if let Ok(scope) = sink.open(&need, deadline) {
-        HeldJournal::at(root, scope, pid).release_readable_edges(&mut sink, deadline);
+        HeldJournal::at(root, scope, std::process::id()).release_readable_edges(sink, deadline);
     }
     let _ = sink.finish(false, report.capped(SWEEP_BUDGET));
 }
