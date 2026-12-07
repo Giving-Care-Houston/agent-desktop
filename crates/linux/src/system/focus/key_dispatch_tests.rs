@@ -5,7 +5,7 @@ use agent_desktop_core::{
 };
 
 use super::*;
-use crate::actions::physical_target::tests::fake::{FakeWorld, check_of, deadline, not_delivered};
+use crate::actions::dispatch::tests::fake::{FakeWorld, check_of, deadline, not_delivered};
 use crate::system::process::process_facts::ProcessFacts;
 
 const PID: u32 = 4242;

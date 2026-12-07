@@ -19,9 +19,9 @@ use agent_desktop_core::{
     InteractionLease, InteractionPolicy, KeyCombo, ProcessIdentity, StepMechanism, WindowInfo,
 };
 
-use crate::actions::action_call::resolve_verb;
-use crate::actions::chain::run_semantic_chain;
-use crate::actions::process_check::{judge_frame, judge_owner};
+use crate::actions::call::resolve_verb;
+use crate::actions::call::run_semantic_chain;
+use crate::actions::call::{judge_frame, judge_owner};
 use crate::actions::write::mutation::WriteReply;
 use crate::system::bus::window_id;
 use crate::system::display::session_capabilities::SessionCapabilities;
@@ -33,7 +33,7 @@ use crate::tree::properties::toolkit_trust::ToolkitKind;
 use crate::tree::vocabulary::role_numbers::{
     COMBO_BOX, MENU, POPUP_MENU, PUSH_BUTTON, PUSH_BUTTON_MENU, TOGGLE_BUTTON, is_web_document,
 };
-use crate::tree::vocabulary::state_bits::{HAS_POPUP, SHOWING, StateBits};
+use crate::tree::vocabulary::states::{HAS_POPUP, SHOWING, StateBits};
 use crate::tree::{AtspiElement, ObservedRead, WalkedNode};
 
 #[path = "escape_popup_txn.rs"]

@@ -16,7 +16,7 @@ use crate::system::x11::seam::Seam;
 use crate::tree::test_support::atspi_seam::{AtspiSeam, Scene, drive};
 use crate::tree::test_support::helpers::deadline;
 use crate::tree::test_support::scripted_tree::{ScriptedApp, ScriptedNode};
-use crate::tree::vocabulary::state_bits::{SHOWING, VISIBLE};
+use crate::tree::vocabulary::states::{SHOWING, VISIBLE};
 
 const PREFIX: &str = "system::capture::window::seam_tests::";
 const TITLE: &str = "Capture target";

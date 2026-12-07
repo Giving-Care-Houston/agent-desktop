@@ -16,7 +16,7 @@ use crate::tree::test_support::atspi_seam::{Scene, drive};
 use crate::tree::test_support::helpers::deadline;
 use crate::tree::test_support::scripted_tree::{ScriptedApp, ScriptedNode};
 use crate::tree::vocabulary::role_numbers::{COMBO_BOX, MENU};
-use crate::tree::vocabulary::state_bits::{SHOWING, VISIBLE};
+use crate::tree::vocabulary::states::{SHOWING, VISIBLE};
 
 const PID: u32 = 4242;
 const INSTANCE: &str = "0123456789abcdef0123456789abcdef:100";

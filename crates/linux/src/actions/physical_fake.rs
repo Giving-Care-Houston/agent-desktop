@@ -25,6 +25,7 @@ pub(crate) struct FakeWorld {
     pub(crate) pointer_reads: RefCell<VecDeque<Result<(), AdapterError>>>,
     pub(crate) pointer_delays: RefCell<VecDeque<Duration>>,
     pub(crate) sink: Option<crate::input::x11::fake_sink::FakeSink>,
+    pub(crate) pointer_focus: bool,
 }
 
 impl FakeWorld {
@@ -52,6 +53,7 @@ impl FakeWorld {
             pointer_reads: RefCell::default(),
             pointer_delays: RefCell::default(),
             sink: None,
+            pointer_focus: false,
         }
     }
 
@@ -106,6 +108,11 @@ impl PhysicalWorld for FakeWorld {
     fn focus_target(&self, _: &AtspiElement, _: Deadline) -> Result<(), AdapterError> {
         self.note("focus_target");
         Ok(())
+    }
+
+    fn pointer_can_focus(&self, _: &AtspiElement, _: Deadline) -> Result<bool, AdapterError> {
+        self.note("pointer_can_focus");
+        Ok(self.pointer_focus)
     }
 
     fn target_focused(&self, _: &AtspiElement, _: Deadline) -> Result<bool, AdapterError> {

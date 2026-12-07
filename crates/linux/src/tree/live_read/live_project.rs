@@ -9,7 +9,7 @@ use crate::tree::placement::transform::Transform;
 #[cfg(test)]
 use crate::tree::placement::visibility::{derived_offscreen, settled_by_read};
 use crate::tree::placement::visibility::{placed_states, pointer_extents};
-use crate::tree::vocabulary::state_bits::StateBits;
+use crate::tree::vocabulary::states::StateBits;
 use crate::tree::{Field, ObservedRead};
 
 /// `ENABLED` or `SENSITIVE` (GTK4 sets only the second) makes a control

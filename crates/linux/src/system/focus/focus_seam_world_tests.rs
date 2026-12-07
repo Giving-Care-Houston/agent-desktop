@@ -14,7 +14,7 @@ use crate::system::window::surface_read::read_surface;
 use crate::system::x11::seam::Seam;
 use crate::tree::test_support::atspi_seam::{AtspiSeam, Scene, drive};
 use crate::tree::test_support::scripted_tree::{ScriptedApp, ScriptedNode};
-use crate::tree::vocabulary::state_bits::{ACTIVE, SHOWING, VISIBLE};
+use crate::tree::vocabulary::states::{ACTIVE, SHOWING, VISIBLE};
 
 pub(in crate::system::focus) const PREFIX: &str = "system::focus::focus_window::seam_tests::";
 pub(in crate::system::focus) const TITLE: &str = "Focus target";

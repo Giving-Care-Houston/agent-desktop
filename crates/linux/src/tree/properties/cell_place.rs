@@ -4,17 +4,18 @@
 //! the text of the other cells in its row, tell the cells apart and tie the
 //! ref to its row: a row that moved no longer matches.
 
-use agent_desktop_core::AdapterError;
-use zbus::Connection;
-use zbus::zvariant::{OwnedObjectPath, OwnedValue, Structure, Value};
-
-use super::liveness::Liveness;
+use super::absence::Liveness;
 use super::node_read::{
     ACCESSIBLE_ID, CHILD_COUNT, NAME, NULL_PATH, call, count_value, deserialize, field, get_one,
     string_value,
 };
 use crate::system::PROPERTIES_INTERFACE;
+use crate::tree::element::child_list::child_address_of;
+use crate::tree::element::child_view::ChildSlots;
 use crate::tree::{AtspiElement, Field};
+use agent_desktop_core::AdapterError;
+use zbus::Connection;
+use zbus::zvariant::{OwnedValue, Structure, Value};
 
 const TABLE_CELL_INTERFACE: &str = "org.a11y.atspi.TableCell";
 const TABLE_INTERFACE: &str = "org.a11y.atspi.Table";
@@ -137,11 +138,8 @@ async fn read_address(
     liveness: Liveness,
 ) -> Result<Option<AtspiElement>, AdapterError> {
     let reply = call(connection, element, interface, method, body).await;
-    let read = field(deserialize::<(String, OwnedObjectPath)>(reply), liveness)?;
-    Ok(read
-        .present()
-        .filter(|(bus, path)| !bus.is_empty() && path.as_str() != NULL_PATH)
-        .map(|(bus, path)| AtspiElement::new(bus, path.to_string(), element.pid())))
+    Ok(child_address_of(reply, liveness)?
+        .map(|(bus, path)| AtspiElement::new(bus, path, element.pid())))
 }
 
 async fn name_text(
@@ -281,6 +279,89 @@ pub(in crate::tree) async fn read_cell_place(
     )
 }
 
+/// What a node read learned about the grid it presents. `size` is the row and
+/// column count of a node the platform reports as a table; `slots` describes
+/// a child list that is only part of the node's children. A read that failed
+/// leaves its fact unknown, never invented.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct GridRead {
+    pub(crate) slots: Option<ChildSlots>,
+    pub(crate) size: Option<(u32, u32)>,
+    pub(crate) cell: Option<CellPlace>,
+}
+
+fn advertises(interfaces: &Field<Vec<String>>, name: &str) -> bool {
+    interfaces
+        .present()
+        .is_some_and(|list| list.iter().any(|entry| entry == name))
+}
+
+async fn read_property<T>(
+    connection: &Connection,
+    element: &AtspiElement,
+    interface: &str,
+    name: &str,
+    liveness: Liveness,
+) -> Result<Option<T>, AdapterError>
+where
+    T: TryFrom<OwnedValue>,
+{
+    let reply = call(
+        connection,
+        element,
+        PROPERTIES_INTERFACE,
+        "Get",
+        &(interface, name),
+    )
+    .await;
+    Ok(field(deserialize::<OwnedValue>(reply), liveness)?
+        .present()
+        .and_then(|value| T::try_from(value.try_clone().ok()?).ok()))
+}
+
+fn unsigned(value: i32) -> Option<u32> {
+    u32::try_from(value).ok()
+}
+
+async fn read_size(
+    connection: &Connection,
+    element: &AtspiElement,
+    liveness: Liveness,
+) -> Result<Option<(u32, u32)>, AdapterError> {
+    let rows: Option<i32> =
+        read_property(connection, element, TABLE_INTERFACE, "NRows", liveness).await?;
+    let columns: Option<i32> =
+        read_property(connection, element, TABLE_INTERFACE, "NColumns", liveness).await?;
+    Ok(rows.and_then(unsigned).zip(columns.and_then(unsigned)))
+}
+
+/// The table size of one node, read only when the node advertises the `Table`
+/// interface, and the place of one unnamed cell, read only when the node
+/// advertises `TableCell` and has no name, so any other node costs no call.
+pub(in crate::tree) async fn read_grid_facts(
+    connection: &Connection,
+    element: &AtspiElement,
+    interfaces: &Field<Vec<String>>,
+    unnamed: bool,
+    liveness: Liveness,
+) -> Result<GridRead, AdapterError> {
+    let size = if advertises(interfaces, TABLE_INTERFACE) {
+        read_size(connection, element, liveness).await?
+    } else {
+        None
+    };
+    let cell = if unnamed && is_table_cell(interfaces) {
+        read_cell_place(connection, element, liveness).await?
+    } else {
+        None
+    };
+    Ok(GridRead {
+        slots: None,
+        size,
+        cell,
+    })
+}
+
 #[cfg(test)]
 #[path = "cell_place_tests.rs"]
-mod tests;
+mod cell_place_tests;

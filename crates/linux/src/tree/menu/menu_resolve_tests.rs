@@ -167,7 +167,7 @@ fn placed_item() -> crate::tree::observe::node_evidence::NodeEvidence {
     crate::tree::observe::node_evidence::NodeEvidence {
         evidence: crate::tree::observe::node_evidence::evidence_for(&read, &element, ""),
         read,
-        liveness: crate::tree::properties::liveness::Liveness::Alive,
+        liveness: crate::tree::properties::absence::Liveness::Alive,
     }
 }
 

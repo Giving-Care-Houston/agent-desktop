@@ -74,7 +74,7 @@ fn menu_regression_inner_toggle_parent_keeps_its_frame_for_live_reads() {
 
 #[test]
 fn pointer_evidence_reads_bounds_and_state_once_without_children_or_actions() {
-    use crate::tree::vocabulary::state_bits::{ENABLED, SHOWING, VISIBLE};
+    use crate::tree::vocabulary::states::{ENABLED, SHOWING, VISIBLE};
     use std::sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},

@@ -25,6 +25,13 @@ pub(crate) trait PhysicalWorld {
         element: &AtspiElement,
         deadline: Deadline,
     ) -> Result<bool, AdapterError>;
+    fn pointer_can_focus(
+        &self,
+        _element: &AtspiElement,
+        _deadline: Deadline,
+    ) -> Result<bool, AdapterError> {
+        Ok(false)
+    }
     fn keymap(&self, deadline: Deadline) -> Result<Keymap, AdapterError>;
     fn frame_active(
         &self,
@@ -170,6 +177,14 @@ impl PhysicalWorld for LiveWorld<'_> {
         deadline: Deadline,
     ) -> Result<bool, AdapterError> {
         crate::input::physical::keyboard_focus::read(self.bus, element, deadline)
+    }
+
+    fn pointer_can_focus(
+        &self,
+        element: &AtspiElement,
+        deadline: Deadline,
+    ) -> Result<bool, AdapterError> {
+        crate::input::physical::keyboard_focus::is_editable(self.bus, element, deadline)
     }
 
     fn keymap(&self, deadline: Deadline) -> Result<Keymap, AdapterError> {

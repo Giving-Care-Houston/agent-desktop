@@ -34,7 +34,7 @@ impl Frame {
         if self.failed_state {
             Err(zbus::fdo::Error::AccessDenied("state unavailable".into()))
         } else {
-            Ok(vec![1 << crate::tree::vocabulary::state_bits::ACTIVE])
+            Ok(vec![1 << crate::tree::vocabulary::states::ACTIVE])
         }
     }
 

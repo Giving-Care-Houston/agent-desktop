@@ -15,7 +15,7 @@ use crate::system::window::surface_read::{read_surface, read_surfaces};
 use crate::system::window::surface_state::Owner;
 use crate::system::x11::X11Read;
 use crate::system::x11::seam::Seam;
-use crate::tree::vocabulary::state_bits::{ACTIVE, ICONIFIED, SHOWING, VISIBLE};
+use crate::tree::vocabulary::states::{ACTIVE, ICONIFIED, SHOWING, VISIBLE};
 
 const APP: &str = "scripted-app";
 const FIRST: &str = "Document A";

@@ -16,13 +16,26 @@ def select_contract(ctx, *, absent=False):
         target = ref(ctx, app, role="combobox", name=combo.name)
         ctx.before("gsettings", initial)
         try:
-            response = command(ctx, ["select", target, "Never" if not absent else "absent-option"],
-                               app, code="ACTION_NOT_SUPPORTED")
-            require("Select" in response.error["message"] or "semantic" in response.error["message"],
-                    response.raw)
-            changed(lambda: gsettings.get(ctx.tier, schema, key), initial, floor=0.3)
-            ctx.after("gsettings", gsettings.get(ctx.tier, schema, key))
+            wanted = "absent-option" if absent else "Never"
+            if ctx.mode == "headless":
+                response = command(ctx, ["select", target, wanted], app, code="POLICY_DENIED")
+                require(response.error["details"]["kind"] == "pointer_required", response.raw)
+                require(response.error["disposition"]["delivery"] == "not_delivered", response.raw)
+                require(gsettings.get(ctx.tier, schema, key) == initial)
+                ctx.after("gsettings", gsettings.get(ctx.tier, schema, key))
+            elif absent:
+                response = command(ctx, ["select", target, wanted], app, code="ELEMENT_NOT_FOUND")
+                require(response.error["disposition"]["delivery"] == "not_delivered", response.raw)
+                require(gsettings.get(ctx.tier, schema, key) == initial)
+                ctx.after("gsettings", gsettings.get(ctx.tier, schema, key))
+            else:
+                response = command(ctx, ["select", target, wanted], app)
+                require(response.data["disposition"]["delivery"] == "delivered_verified", response.raw)
+                changed(lambda: gsettings.get(ctx.tier, schema, key), "uint32 0", floor=0.3)
+                ctx.after("gsettings", gsettings.get(ctx.tier, schema, key))
         finally:
+            if gsettings.get(ctx.tier, schema, key) != initial:
+                gsettings.set(ctx.tier, schema, key, initial)
             require(gsettings.get(ctx.tier, schema, key) == initial)
             ctx.restored("gsettings", gsettings.get(ctx.tier, schema, key))
 

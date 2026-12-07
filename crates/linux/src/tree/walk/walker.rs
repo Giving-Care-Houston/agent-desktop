@@ -1,10 +1,10 @@
 use agent_desktop_core::{AdapterError, Deadline, ErrorCode};
 
-use super::admit::admit_children;
+use super::admit_children;
 use super::walker_expand::LevelReader;
 use crate::system::SharedBus;
 use crate::tree::element::child_view::ChildSlots;
-use crate::tree::properties::read_purpose::ReadPurpose;
+use crate::tree::properties::field::ReadPurpose;
 use crate::tree::{
     AtspiElement, Expansion, NodeClass, ObservedRead, Walk, WalkCounts, WalkLimits, WalkedNode,
 };

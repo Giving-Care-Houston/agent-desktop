@@ -4,7 +4,7 @@ use super::seam_manager::Step;
 use super::seam_world::*;
 use super::*;
 use crate::tree::test_support::scripted_tree::ScriptedNode;
-use crate::tree::vocabulary::state_bits::{ACTIVE, ICONIFIED, MODAL, SHOWING, VISIBLE};
+use crate::tree::vocabulary::states::{ACTIVE, ICONIFIED, MODAL, SHOWING, VISIBLE};
 
 #[test]
 fn a_window_already_active_by_both_measures_sends_nothing() {

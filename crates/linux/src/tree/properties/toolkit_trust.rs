@@ -8,7 +8,7 @@ use zbus::zvariant::OwnedValue;
 use super::node_read::call;
 use crate::system::{PROPERTIES_INTERFACE, REGISTRY_ROOT_PATH};
 use crate::tree::AtspiElement;
-use crate::tree::capabilities::text_units::LengthUnit;
+use crate::tree::capabilities::text_selection::LengthUnit;
 
 const APPLICATION_INTERFACE: &str = "org.a11y.atspi.Application";
 
@@ -45,7 +45,7 @@ pub(crate) async fn read_toolkit(
     connection: &Connection,
     root: &AtspiElement,
 ) -> Result<ToolkitId, AdapterError> {
-    match super::interface_support::supports(connection, root, APPLICATION_INTERFACE).await {
+    match super::interface_reads::supports(connection, root, APPLICATION_INTERFACE).await {
         Ok(true) => {}
         Err(error) if crate::system::is_connection_failure(&error) => {
             return Err(crate::system::classify(&error));

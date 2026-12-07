@@ -1,14 +1,13 @@
-use zbus::Connection;
-use zbus::zvariant::OwnedObjectPath;
-
 use super::roles::role_of;
 use crate::system::ACCESSIBLE_INTERFACE;
 use crate::tree::element::child_list::child_at_index;
-use crate::tree::properties::liveness::Liveness;
+use crate::tree::properties::absence::Liveness;
 use crate::tree::properties::node_read::{NAME, call, get_one, string_value};
-use crate::tree::{AtspiElement, Field, LabelOutcome, RawNode};
+use crate::tree::{AtspiElement, Field, RawNode};
 use agent_desktop_core::tree::roles::is_interactive_role;
 use agent_desktop_core::{AdapterError, ErrorCode};
+use zbus::Connection;
+use zbus::zvariant::OwnedObjectPath;
 
 const LABELLED_BY: u32 = 2;
 
@@ -48,7 +47,7 @@ const TEXT_INTERFACE: &str = "org.a11y.atspi.Text";
 /// visible label of a menu item in the `Text` of its label node and leaves
 /// the `Name` empty.
 async fn text_of(connection: &Connection, target: &AtspiElement) -> Result<String, zbus::Error> {
-    if !crate::tree::properties::interface_support::supports(connection, target, TEXT_INTERFACE)
+    if !crate::tree::properties::interface_reads::supports(connection, target, TEXT_INTERFACE)
         .await?
     {
         return Ok(String::new());
@@ -145,13 +144,16 @@ fn from_text(text: Result<String, zbus::Error>) -> Result<LabelOutcome, AdapterE
     }
 }
 
-#[cfg(test)]
-#[path = "label_read_tests.rs"]
-mod tests;
-
-#[cfg(test)]
-#[path = "label_transport_tests.rs"]
-mod transport_tests;
+/// What reading a node's `LabelledBy` relation produced.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) enum LabelOutcome {
+    /// The node has no label relation, or its target has no text.
+    Unlabelled,
+    /// The label resolved and its text is readable.
+    Text(String),
+    /// The relation or the target's name could not be read.
+    Failed,
+}
 
 const CONTENT_DEPTH: usize = 3;
 
@@ -197,3 +199,11 @@ pub(crate) async fn read_content_text(
     }
     Ok(None)
 }
+
+#[cfg(test)]
+#[path = "label_read_tests.rs"]
+mod label_read_tests;
+
+#[cfg(test)]
+#[path = "label_transport_tests.rs"]
+mod label_transport_tests;

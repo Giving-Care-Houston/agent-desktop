@@ -1,7 +1,7 @@
 use agent_desktop_core::{ErrorCode, InteractionPolicy, Point};
 
 use super::{ClickSpec, click_steps};
-use crate::actions::physical_target::tests::fake::{
+use crate::actions::dispatch::tests::fake::{
     FakeWorld, check_of, deadline, element, not_delivered,
 };
 

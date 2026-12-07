@@ -4,6 +4,7 @@
 //! accessibility bus, so an application that never reaches the bus is seen
 //! too.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use agent_desktop_core::{
@@ -155,11 +156,19 @@ pub(crate) fn keep_below(window: &FrontWindow, above: &FrontWindow) -> Result<()
     .map_err(|_| control_failed("restack"))
 }
 
+static GIVE_BACKS: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn give_back_count() -> u64 {
+    GIVE_BACKS.load(Ordering::SeqCst)
+}
+
 pub(crate) fn give_back(window: &FrontWindow) -> Result<(), AdapterError> {
     let (id, owner) = client_of(window)?;
     let deadline = Deadline::detached_after(WRITE_BUDGET.as_millis() as u64)?;
     activate_window(&SessionCapabilities::current(), id, &owner, deadline, true)
-        .map_err(|_| control_failed("activation"))
+        .map_err(|_| control_failed("activation"))?;
+    GIVE_BACKS.fetch_add(1, Ordering::SeqCst);
+    Ok(())
 }
 
 #[cfg(test)]

@@ -2,7 +2,7 @@ use agent_desktop_core::{AdapterError, Deadline, DeliverySemantics, ErrorCode};
 use serde_json::json;
 
 use crate::tree::live_read::BusReader;
-use crate::tree::vocabulary::state_bits::{MODAL, SHOWING, StateBits};
+use crate::tree::vocabulary::states::{MODAL, SHOWING, StateBits};
 use crate::tree::{AtspiElement, ObservedRead, Walk};
 
 fn unknown() -> AdapterError {

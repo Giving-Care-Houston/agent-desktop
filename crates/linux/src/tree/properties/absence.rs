@@ -1,15 +1,10 @@
-use std::io::ErrorKind;
-
-use super::failure::Failure;
-use super::liveness::Liveness;
-use super::read_failure::ReadFailure;
-
-use agent_desktop_core::{AdapterError, ErrorCode};
-
-use super::node_read::{NAME, call, deserialize};
 use crate::system::{
     ACCESSIBLE_INTERFACE, NAME_HAS_NO_OWNER, PROPERTIES_INTERFACE, SERVICE_UNKNOWN, within,
 };
+use agent_desktop_core::{AdapterError, ErrorCode};
+use std::io::ErrorKind;
+
+use super::node_read::{NAME, call, deserialize};
 
 pub(crate) const UNKNOWN_OBJECT: &str = "org.freedesktop.DBus.Error.UnknownObject";
 pub(crate) const UNKNOWN_METHOD: &str = "org.freedesktop.DBus.Error.UnknownMethod";
@@ -153,6 +148,51 @@ pub(crate) fn error_shows_gone(error: &zbus::Error) -> bool {
     matches!(failure(error), Failure::Suspect)
 }
 
+/// What one failed call says on its own. The names of the suspect family are
+/// answered both by destroyed objects and by live ones for interfaces they do
+/// not implement (L17-2), so on their own they prove nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Failure {
+    AppGone,
+    Suspect,
+    TimedOut,
+    Other,
+}
+
+/// What a failed read of one field means for the read of its node.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ReadFailure {
+    AppGone,
+    ObjectGone,
+    Failed,
+}
+
+/// What a node's own `Accessible.GetRole` says about it. The call is
+/// implemented by every live node of every toolkit (L17-11), so its failure in
+/// the suspect family is the corroboration a destroyed object needs. A
+/// destroyed GTK3 or Chromium object keeps answering it for about 16 s
+/// (L17-6, L17-8): an answering node is alive to its own reads only, and
+/// presence is decided by the parent's child list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Liveness {
+    Alive,
+    TimedOut,
+    ObjectGone,
+    AppGone,
+}
+
+impl Liveness {
+    /// The liveness a `GetRole` outcome shows: `None` when the call answered.
+    pub(crate) fn of(role_error: Option<&zbus::Error>) -> Self {
+        match role_error.map(failure) {
+            None | Some(Failure::Other) => Self::Alive,
+            Some(Failure::AppGone) => Self::AppGone,
+            Some(Failure::Suspect) => Self::ObjectGone,
+            Some(Failure::TimedOut) => Self::TimedOut,
+        }
+    }
+}
+
 /// Whether a node that still answers `GetRole` reads as a destroyed GTK3
 /// object the bridge keeps for about 16 s (P5-4): an empty name and a state
 /// set with no state at all (P5-19). A live hidden, insensitive and
@@ -186,4 +226,4 @@ pub(crate) async fn reads_as_destroyed(
 
 #[cfg(test)]
 #[path = "absence_tests.rs"]
-mod tests;
+mod absence_tests;

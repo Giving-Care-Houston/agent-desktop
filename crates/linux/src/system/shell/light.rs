@@ -6,7 +6,7 @@ use zbus::zvariant::OwnedValue;
 
 use crate::system::{ACCESSIBLE_INTERFACE, PROPERTIES_INTERFACE, SharedBus, within};
 use crate::tree::properties::absence::UNKNOWN_OBJECT;
-use crate::tree::vocabulary::state_bits::{SHOWING, StateBits, VISIBLE};
+use crate::tree::vocabulary::states::{SHOWING, StateBits, VISIBLE};
 use crate::tree::{AtspiElement, COMPONENT_INTERFACE, Extents, list_children};
 
 const SCREEN_COORDINATES: u32 = 0;
@@ -100,13 +100,9 @@ async fn states_of(connection: &Connection, element: &AtspiElement) -> Option<Ve
 }
 
 pub(crate) async fn extents_of(connection: &Connection, element: &AtspiElement) -> Option<Extents> {
-    if !crate::tree::properties::interface_support::supports(
-        connection,
-        element,
-        COMPONENT_INTERFACE,
-    )
-    .await
-    .ok()?
+    if !crate::tree::properties::interface_reads::supports(connection, element, COMPONENT_INTERFACE)
+        .await
+        .ok()?
     {
         return None;
     }

@@ -1,7 +1,7 @@
 use crate::tree::vocabulary::role_numbers::{
     ALERT, COLOR_CHOOSER, DIALOG, FILE_CHOOSER, FONT_CHOOSER, MENU, MENU_BAR, POPUP_MENU,
 };
-use crate::tree::vocabulary::state_bits::{SHOWING, StateBits};
+use crate::tree::vocabulary::states::{SHOWING, StateBits};
 use crate::tree::{COMPONENT_INTERFACE, Field, RawNode};
 
 /// Application-root children implementing Component are top levels: their roles

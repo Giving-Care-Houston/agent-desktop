@@ -8,7 +8,7 @@ use crate::tree::element::child_view::{is_child_at_own_index, presented_children
 use crate::tree::placement::extents::has_no_geometry;
 use crate::tree::properties::node_read::call;
 use crate::tree::surfaces::window_extents::{WINDOW_COORDINATES, read_component_extents_async};
-use crate::tree::vocabulary::state_bits::{SHOWING, StateBits};
+use crate::tree::vocabulary::states::{SHOWING, StateBits};
 use crate::tree::{AtspiElement, COMPONENT_INTERFACE, Extents};
 
 const NULL_PATH: &str = "/org/a11y/atspi/null";
@@ -75,7 +75,7 @@ impl NodeSource for BusNodes<'_> {
             (point, WINDOW_COORDINATES)
         };
         within(self.deadline, async {
-            if !crate::tree::properties::interface_support::supports(
+            if !crate::tree::properties::interface_reads::supports(
                 self.connection,
                 from,
                 COMPONENT_INTERFACE,
@@ -180,7 +180,7 @@ impl NodeSource for BusNodes<'_> {
             } else {
                 WINDOW_COORDINATES
             };
-            let without_component = match crate::tree::properties::interface_support::supports(
+            let without_component = match crate::tree::properties::interface_reads::supports(
                 self.connection,
                 node,
                 COMPONENT_INTERFACE,

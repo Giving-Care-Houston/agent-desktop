@@ -1,22 +1,24 @@
 use std::sync::Arc;
 
 use agent_desktop_core::{
-    Action, ActionRequest, ActionResult, ActionStep, AdapterError, DeliverySemantics, ErrorCode,
-    InteractionLease, InteractionPolicy, NativeHandle, StepMechanism,
+    Action, ActionRequest, ActionResult, ActionStep, AdapterError, Deadline, DeliverySemantics,
+    ErrorCode, InteractionLease, InteractionPolicy, NativeHandle, StepMechanism,
 };
 use serde_json::json;
 
-use super::click::{click, right_click};
-use super::context::Target;
-use super::disclosure::set_expanded;
+use super::call::{Target, verify_process};
+use super::click::activate;
 use super::focus::focus;
-use super::physical_target::deliver;
-use super::process_check::verify_process;
 use super::scroll::scroll_wrap::scroll_to;
 use super::select::select;
-use super::select::select_pointer::{LivePointer, Pointer};
-use super::toggle_state::toggle;
+use super::select::select_route::{LivePointer, Pointer};
+use super::toggle_pointer::toggle_by_pointer;
+use super::toggle_state::{set_expanded, toggle};
 use super::write::value_write::{clear, set_value, type_text};
+use crate::input::deliver::ensure_budget;
+use crate::input::physical::target_pointer::ClickSpec;
+use crate::input::physical::target_world::{LiveWorld, PhysicalWorld};
+use crate::input::physical::{target_keyboard, target_pointer};
 use crate::system::SharedBus;
 use crate::system::display::session_capabilities::SessionCapabilities;
 use crate::tree::{AtspiElement, atspi_element};
@@ -69,6 +71,21 @@ fn name_stopped_target(
         error.details = Some(details);
     }
     error
+}
+
+pub(crate) fn grab_focus_if_allowed(
+    policy: InteractionPolicy,
+    grab: impl FnOnce() -> Result<ActionResult, AdapterError>,
+) -> Result<ActionResult, AdapterError> {
+    if !policy.allow_focus_steal {
+        return Err(agent_desktop_core::foreground_denied(
+            "Moving the focus to this element takes the focus from the user's window, which the interaction policy does not allow",
+            "focus",
+            "Component.GrabFocus",
+            policy,
+        ));
+    }
+    grab()
 }
 
 fn falls_back_to_semantic(error: &AdapterError) -> bool {
@@ -144,6 +161,22 @@ pub(crate) fn execute_action(
     lease: &InteractionLease,
 ) -> Result<ActionResult, AdapterError> {
     let deadline = lease.deadline();
+    super::foreground::observed(
+        request.policy,
+        || crate::system::focus::focus_front::read_front(deadline),
+        crate::system::focus::focus_front::give_back_count,
+        || run_action(bus, caps, handle, request, lease),
+    )
+}
+
+fn run_action(
+    bus: &SharedBus,
+    caps: &Arc<SessionCapabilities>,
+    handle: &NativeHandle,
+    request: ActionRequest,
+    lease: &InteractionLease,
+) -> Result<ActionResult, AdapterError> {
+    let deadline = lease.deadline();
     let element = target_element(handle, &request.action)?;
     deadline.ensure_remaining()?;
     let Some(element) = element else {
@@ -160,17 +193,17 @@ pub(crate) fn execute_action(
     let semantic = match &request.action {
         Action::Click if request.policy.is_headed() => physical_first(
             || deliver(bus, &request.action, Some(element), &request, lease),
-            || click(&target),
+            || activate(&target, &Action::Click),
         ),
-        Action::Click => click(&target),
+        Action::Click => activate(&target, &Action::Click),
         Action::RightClick => right_click_dispatch(
             request.policy,
             || deliver(bus, &request.action, Some(element), &request, lease),
-            || right_click(&target),
+            || activate(&target, &Action::RightClick),
         ),
-        Action::Toggle => toggle(&target, None),
-        Action::Check => toggle(&target, Some(true)),
-        Action::Uncheck => toggle(&target, Some(false)),
+        Action::Toggle => toggled(&target, None, &request, bus, lease),
+        Action::Check => toggled(&target, Some(true), &request, bus, lease),
+        Action::Uncheck => toggled(&target, Some(false), &request, bus, lease),
         Action::Expand => set_expanded(&target, true),
         Action::Collapse => set_expanded(&target, false),
         Action::Select(display_value) => {
@@ -186,7 +219,14 @@ pub(crate) fn execute_action(
                 request.policy.allow_focus_steal,
             )
         }
-        Action::SetFocus => focus(&target),
+        Action::SetFocus => {
+            let pointer = LivePointer {
+                bus,
+                lease,
+                policy: request.policy,
+            };
+            grab_focus_if_allowed(request.policy, || focus(&target, Some(&pointer)))
+        }
         Action::SetValue(text) => set_value(&target, text, request.policy),
         Action::Clear => clear(&target, request.policy),
         Action::TypeText(text) if request.policy.is_headed() => physical_first(
@@ -216,6 +256,136 @@ pub(crate) fn execute_action(
     }
 }
 
+fn toggled(
+    target: &Target<'_>,
+    desired: Option<bool>,
+    request: &ActionRequest,
+    bus: &SharedBus,
+    lease: &InteractionLease,
+) -> Result<ActionResult, AdapterError> {
+    match toggle(target, desired) {
+        Err(error) if request.policy.is_headed() && has_no_verb(&error) => {
+            let pointer = LivePointer {
+                bus,
+                lease,
+                policy: request.policy,
+            };
+            toggle_by_pointer(target, desired, &pointer)
+        }
+        other => other,
+    }
+}
+
+pub(crate) fn deliver(
+    bus: &SharedBus,
+    action: &Action,
+    element: Option<&AtspiElement>,
+    request: &ActionRequest,
+    lease: &InteractionLease,
+) -> Result<ActionResult, AdapterError> {
+    deliver_in(
+        &LiveWorld::new(bus, lease),
+        action,
+        element,
+        request,
+        lease.deadline(),
+    )
+}
+
+pub(crate) fn deliver_in(
+    world: &impl PhysicalWorld,
+    action: &Action,
+    element: Option<&AtspiElement>,
+    request: &ActionRequest,
+    deadline: Deadline,
+) -> Result<ActionResult, AdapterError> {
+    ensure_budget(deadline)?;
+    let verified = request.verified_point().cloned();
+    let steps = match (action, element) {
+        (Action::PressKey(combo), None) => {
+            target_keyboard::press_key_global_steps(world, combo, deadline)?
+        }
+        (Action::KeyDown(_) | Action::KeyUp(_) | Action::Hover | Action::Drag(_), _) => {
+            return Err(adapter_level_rejection(action.name()));
+        }
+        (_, None) => return Err(missing_element(action.name())),
+        (Action::TypeText(_) | Action::PressKey(_), Some(target)) => {
+            target_keyboard::target_steps(world, target, action, request.policy, deadline)?
+        }
+        (Action::Click, Some(target)) => target_pointer::click_steps(
+            world,
+            target,
+            ClickSpec::left(1, verified),
+            request.policy,
+            deadline,
+        )?,
+        (Action::DoubleClick, Some(target)) => target_pointer::click_steps(
+            world,
+            target,
+            ClickSpec::left(2, verified),
+            request.policy,
+            deadline,
+        )?,
+        (Action::TripleClick, Some(target)) => target_pointer::click_steps(
+            world,
+            target,
+            ClickSpec::left(3, verified),
+            request.policy,
+            deadline,
+        )?,
+        (Action::RightClick, Some(target)) => target_pointer::click_steps(
+            world,
+            target,
+            ClickSpec::right(verified),
+            request.policy,
+            deadline,
+        )?,
+        (Action::Scroll(direction, amount), Some(target)) => target_pointer::scroll_steps(
+            world,
+            target,
+            target_pointer::wheel_deltas(direction, *amount),
+            request.policy,
+            deadline,
+        )?,
+        (other, Some(_)) => return Err(unsupported_action(other.name())),
+    };
+    Ok(ActionResult::from_execution(action, steps))
+}
+
+fn adapter_level_rejection(label: &str) -> AdapterError {
+    AdapterError::new(
+        ErrorCode::ActionNotSupported,
+        format!("{label} requires adapter-level handling, not element action"),
+    )
+    .with_suggestion(
+        "Use the top-level command (e.g. 'hover', 'drag', 'press') instead of targeting an element.",
+    )
+    .with_details(json!({ "physical_delivery_started": false }))
+    .with_disposition(DeliverySemantics::not_delivered())
+}
+
+fn unsupported_action(label: &str) -> AdapterError {
+    AdapterError::new(
+        ErrorCode::ActionNotSupported,
+        format!("{label} has no physical delivery on Linux"),
+    )
+    .with_details(json!({ "physical_delivery_started": false }))
+    .with_disposition(DeliverySemantics::not_delivered())
+}
+
+fn missing_element(label: &str) -> AdapterError {
+    AdapterError::new(
+        ErrorCode::InvalidArgs,
+        format!("{label} needs a target element for physical delivery"),
+    )
+    .with_details(json!({ "physical_delivery_started": false }))
+    .with_disposition(DeliverySemantics::not_delivered())
+}
+
+#[cfg(test)]
+#[path = "physical_target_tests.rs"]
+pub(crate) mod tests;
+
 #[cfg(test)]
 #[path = "dispatch_tests.rs"]
-mod tests;
+mod dispatch_tests;

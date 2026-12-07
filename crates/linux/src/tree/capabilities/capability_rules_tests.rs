@@ -1,17 +1,17 @@
 use agent_desktop_core::LocatorField;
 
-use super::{Facts, rule_tokens, scroll_tokens, scroll_tokens_with};
+use super::{Facts, rule_tokens, scroll_tokens_with};
 use crate::system::display::session_capabilities::{
     DesktopTransport, DisplayCause, SessionCapabilities,
 };
 use crate::tree::capabilities::action_names::capabilities;
 use crate::tree::test_support::helpers::{read_of, words};
 use crate::tree::vocabulary::role_numbers::{
-    CHECK_BOX, CHECK_MENU_ITEM, COMBO_BOX, DIAL, ENTRY, LEVEL_BAR, LIST, MENU_ITEM, PANEL,
-    PASSWORD_TEXT, PROGRESS_BAR, PUSH_BUTTON, RADIO_MENU_ITEM, SCROLL_BAR, SCROLL_PANE, SLIDER,
-    SPIN_BUTTON, TEXT, TOGGLE_BUTTON,
+    CHECK_BOX, CHECK_MENU_ITEM, COMBO_BOX, DIAL, DOCUMENT_FRAME, DOCUMENT_WEB, ENTRY, LEVEL_BAR,
+    LIST, MENU_ITEM, PANEL, PASSWORD_TEXT, PROGRESS_BAR, PUSH_BUTTON, RADIO_MENU_ITEM, SCROLL_BAR,
+    SCROLL_PANE, SLIDER, SPIN_BUTTON, TEXT, TOGGLE_BUTTON, VIEWPORT,
 };
-use crate::tree::vocabulary::state_bits::{
+use crate::tree::vocabulary::states::{
     EDITABLE, EXPANDABLE, EXPANDED, FOCUSABLE, HAS_POPUP, READ_ONLY, SENSITIVE,
 };
 use crate::tree::{Field, RawNode};
@@ -297,15 +297,28 @@ fn scroll_policy_keeps_x11_wayland_and_bounds_gates() {
     assert_eq!(scroll_tokens_with(&pane, &x11), ["Scroll"]);
     assert!(scroll_tokens_with(&pane, &wayland).is_empty());
     assert!(scroll_tokens_with(&pane, &bus_only).is_empty());
-    assert!(
-        scroll_tokens_with(&node(PUSH_BUTTON, &[SENSITIVE], &[COMPONENT], &[], 0), &x11).is_empty()
+    for role in [VIEWPORT, LIST, DOCUMENT_FRAME, DOCUMENT_WEB] {
+        let target = node(role, &[SENSITIVE], &[COMPONENT], &[], 0);
+        assert_eq!(scroll_tokens_with(&target, &x11), ["Scroll"], "role {role}");
+    }
+    for role in [PUSH_BUTTON, PANEL] {
+        let target = node(role, &[SENSITIVE], &[COMPONENT], &[], 0);
+        assert!(scroll_tokens_with(&target, &x11).is_empty(), "role {role}");
+    }
+    assert!(scroll_tokens_with(&node(SCROLL_PANE, &[SENSITIVE], &[], &[], 0), &x11).is_empty());
+    let action_only = node(
+        SCROLL_PANE,
+        &[SENSITIVE],
+        &["org.a11y.atspi.Action"],
+        &[],
+        0,
     );
-    assert!(scroll_tokens(&node(SCROLL_PANE, &[SENSITIVE], &[], &[], 0)).is_empty());
+    assert!(scroll_tokens_with(&action_only, &x11).is_empty());
     for raw in [
         node(SCROLL_BAR, &[SENSITIVE], &[VALUE], &[], 0),
         node(SCROLL_PANE, &[SENSITIVE], &[SELECTION], &["click"], 5),
     ] {
-        assert!(scroll_tokens(&raw).is_empty());
+        assert!(scroll_tokens_with(&raw, &x11).is_empty());
         let LocatorField::Known(tokens) = capabilities(&raw) else {
             panic!("expected known capabilities");
         };
@@ -337,7 +350,7 @@ fn an_editable_table_cell_with_the_value_interface_takes_set_value() {
 #[test]
 fn a_selectable_table_cell_of_a_selection_parent_takes_select_and_click_and_no_other_role_does() {
     use crate::tree::vocabulary::role_numbers::TABLE_CELL;
-    use crate::tree::vocabulary::state_bits::SELECTABLE;
+    use crate::tree::vocabulary::states::SELECTABLE;
     let states = [SENSITIVE, SELECTABLE];
     let mut raw = node(TABLE_CELL, &states, &[], &[], 0);
     let without = rule_tokens(&Facts::of(&raw).expect("every read present"));

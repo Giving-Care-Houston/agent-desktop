@@ -11,9 +11,9 @@ use serde_json::json;
 use zbus::proxy::MethodFlags;
 use zbus::zvariant::{OwnedValue, Signature};
 
-use super::context::Target;
-use super::process_check::judge_owner;
-use crate::actions::chain::run_semantic_chain;
+use super::call::Target;
+use super::call::judge_owner;
+use crate::actions::call::run_semantic_chain;
 use crate::system::bus::session_bus::SessionBus;
 use crate::system::window::surface_read::read_surface;
 use crate::system::x11::popups;
@@ -185,9 +185,7 @@ pub(super) fn try_click(
     .map(Some)
 }
 
-pub(crate) mod native_menu_action;
 pub(crate) mod native_menu_model;
-pub(crate) mod native_menu_search;
 
 #[cfg(test)]
 #[path = "native_menu_tests.rs"]

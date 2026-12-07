@@ -15,7 +15,7 @@ use super::signal::Listening;
 use crate::system::shell::light::LiveNodes;
 use crate::system::shell::open::Opened;
 use crate::system::shell::search::walk;
-use crate::tree::vocabulary::state_bits::{SHOWING, VISIBLE};
+use crate::tree::vocabulary::states::{SHOWING, VISIBLE};
 
 use super::stage::{
     BUS_NAME, DAEMON, DaemonFailure, Emission, Faults, Log, Node, SHELL, Stage, element,

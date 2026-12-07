@@ -15,9 +15,10 @@ use zbus::Connection;
 use super::child_list::{CHILD_LIST_LIMIT, child_at_index, exceeds, read_listing};
 use super::table_view::{TABLE_INTERFACE, read_table_view};
 use crate::system::ACCESSIBLE_INTERFACE;
-use crate::tree::properties::liveness::Liveness;
+use crate::tree::properties::absence::Liveness;
+use crate::tree::properties::interface_reads::get_interfaces;
 use crate::tree::properties::node_read::{
-    CHILD_COUNT, COMPONENT_INTERFACE, call, count_value, deserialize, field, get_one,
+    CHILD_COUNT, COMPONENT_INTERFACE, call, count_value, field, get_one,
 };
 use crate::tree::{AtspiElement, ChildAddress, Field, NodeProperties};
 
@@ -215,15 +216,7 @@ pub(in crate::tree) async fn read_interfaces(
     element: &AtspiElement,
     liveness: Liveness,
 ) -> Result<Field<Vec<String>>, AdapterError> {
-    let reply = call(
-        connection,
-        element,
-        ACCESSIBLE_INTERFACE,
-        "GetInterfaces",
-        &(),
-    )
-    .await;
-    field(deserialize::<Vec<String>>(reply), liveness)
+    field(get_interfaces(connection, element).await, liveness)
 }
 
 async fn interface_names(

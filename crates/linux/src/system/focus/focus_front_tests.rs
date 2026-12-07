@@ -45,3 +45,16 @@ fn a_window_id_that_is_not_an_x11_window_is_refused() {
     };
     assert!(client_of(&window).is_err());
 }
+
+#[test]
+fn an_active_window_that_is_no_client_is_a_readable_front_with_no_focused_window() {
+    let view = view_of(Some(77), &[client(1, 10, false)], &[1]);
+    assert!(view.focused.is_none());
+    assert_eq!(view.top.unwrap().id, "1");
+}
+
+#[test]
+fn no_active_window_is_a_readable_front_with_no_focused_window() {
+    let view = view_of(None, &[], &[]);
+    assert!(view.focused.is_none() && view.top.is_none() && view.windows.is_empty());
+}

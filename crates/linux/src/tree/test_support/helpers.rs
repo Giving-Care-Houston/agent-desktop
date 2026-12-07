@@ -5,7 +5,7 @@ use agent_desktop_core::{
     LocatorRefEvidence, NodeDescriptor, ProcessId, Rect, RefEntry,
 };
 
-use crate::tree::properties::grid_read::GridRead;
+use crate::tree::properties::cell_place::GridRead;
 use crate::tree::{
     AtspiElement, Extents, Field, NodeProperties, NodeTraits, ObservedRead, RawNode,
 };
@@ -223,7 +223,7 @@ pub(crate) fn view_of(read: ObservedRead) -> crate::tree::capabilities::action_r
         crate::tree::observe::node_evidence::NodeEvidence {
             read,
             evidence,
-            liveness: crate::tree::properties::liveness::Liveness::Alive,
+            liveness: crate::tree::properties::absence::Liveness::Alive,
         },
     )
 }

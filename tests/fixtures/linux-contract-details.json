@@ -253,8 +253,8 @@
       "cause": "write_ignored"
     },
     "disposition": {
-      "delivery": "not_delivered",
-      "retry": "safe"
+      "delivery": "delivered_unverified",
+      "retry": "unsafe"
     },
     "message": "The field still holds its old text, so the write was not applied",
     "suggestion": "Use physical typing for this field"

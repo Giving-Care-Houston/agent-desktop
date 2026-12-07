@@ -20,9 +20,9 @@ use agent_desktop_core::{
 use futures_util::future::join;
 use zbus::Connection;
 
-use crate::actions::click::{can_click_view, click};
-use crate::actions::context::Target;
-use crate::actions::foreground::foreground_effect;
+use crate::actions::call::Target;
+use crate::actions::click::{activate, can_click_view};
+use crate::actions::focus::foreground_effect;
 use crate::system::bus::window_id;
 use crate::system::window::window_ops::{require_complete_frames, windows_of_process};
 use crate::system::{REGISTRY_ROOT_PATH, SharedBus, owner_process_id, within};
@@ -128,7 +128,7 @@ fn press(
         element: atspi_element(&handle)?,
         deadline,
     };
-    click(&target)
+    activate(&target, &Action::Click)
 }
 
 /// Refuses unsent when the press would show the user a menu or a dialog and

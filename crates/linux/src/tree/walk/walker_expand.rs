@@ -8,10 +8,10 @@ use zbus::Connection;
 use crate::system::{process_id, within};
 use crate::tree::capabilities::value_read::read_value;
 use crate::tree::element::ancestry;
-use crate::tree::element::bounded::collect_bounded;
-use crate::tree::properties::liveness::Liveness;
+use crate::tree::element::child_list::collect_bounded;
+use crate::tree::properties::absence::Liveness;
+use crate::tree::properties::field::ReadPurpose;
 use crate::tree::properties::node_read::read_node_limited;
-use crate::tree::properties::read_purpose::ReadPurpose;
 use crate::tree::vocabulary::label_read::read_label_if_needed;
 use crate::tree::{AtspiElement, Expansion, ObservedRead, RawNode, WalkLimits};
 

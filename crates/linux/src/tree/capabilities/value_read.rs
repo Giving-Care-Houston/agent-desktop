@@ -8,7 +8,7 @@ use crate::tree::vocabulary::role_numbers::{
     COMBO_BOX, DIAL, ENTRY, LEVEL_BAR, PROGRESS_BAR, SCROLL_BAR, SLIDER, SPIN_BUTTON, TABLE_CELL,
     TERMINAL, TEXT,
 };
-use crate::tree::vocabulary::state_bits::{EDITABLE, StateBits};
+use crate::tree::vocabulary::states::{EDITABLE, StateBits};
 use crate::tree::{AtspiElement, Field, RawNode};
 
 const VALUE_INTERFACE: &str = "org.a11y.atspi.Value";

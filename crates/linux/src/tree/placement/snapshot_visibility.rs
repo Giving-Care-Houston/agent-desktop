@@ -4,7 +4,7 @@ use agent_desktop_core::LocatorEvidence;
 
 use super::Placement;
 use super::visibility::placed_states;
-use crate::tree::vocabulary::state_bits::{ICONIFIED, StateBits};
+use crate::tree::vocabulary::states::{ICONIFIED, StateBits};
 use crate::tree::{AtspiElement, Extents, ObservedRead, WalkedNode};
 
 /// Geometry has already passed the toolkit trust rule in node_position.

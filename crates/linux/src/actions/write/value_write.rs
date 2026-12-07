@@ -1,23 +1,22 @@
 use agent_desktop_core::{
-    Action, ActionResult, AdapterError, DeliverySemantics, ErrorCode, InteractionPolicy,
+    Action, ActionResult, AdapterError, ChainRung, DeliveryObservation, DeliveryOutcome,
+    DeliverySemantics, ErrorCode, InteractionPolicy, StepMechanism,
 };
 use zbus::zvariant::{OwnedValue, Value};
 
-use super::mutation::{WriteKind, WriteReply};
-use super::numeric_write::{self, NumericPort, VALUE_INTERFACE};
-use super::secure_write::is_secure;
-use super::text_write::{self, EDITABLE_TEXT, TextPort, read_only_field, writable};
+use super::mutation::{
+    Judgement, WriteKind, WriteReply, effect_not_observed, is_secure, judge_effect,
+};
+use super::text_write::{self, EDITABLE_TEXT, LiveText, read_only_field, writable};
 use super::write_call::{Call, invoke};
-use crate::actions::chain::run_semantic_chain;
-use crate::actions::context::Target;
+use crate::actions::call::Target;
+use crate::actions::call::run_semantic_chain;
 use crate::system::{PROPERTIES_INTERFACE, within};
 use crate::tree::capabilities::action_read::NodeView;
-use crate::tree::capabilities::text_selection::{CaretAndSelection, read_caret_and_selection};
-use crate::tree::capabilities::text_units::LengthUnit;
 use crate::tree::live_read::live_offscreen::toolkit_of;
-use crate::tree::properties::toolkit_trust::{insert_length_unit, is_gecko};
+use crate::tree::properties::toolkit_trust::is_gecko;
 use crate::tree::vocabulary::role_numbers::{DIAL, SCROLL_BAR, SLIDER, SPIN_BUTTON, TABLE_CELL};
-use crate::tree::vocabulary::state_bits::{EDITABLE, READ_ONLY};
+use crate::tree::vocabulary::states::{EDITABLE, READ_ONLY};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Route {
@@ -62,76 +61,18 @@ pub(crate) fn set_value_route(
     let route = route(role, interfaces);
     if route == Route::Cell
         && advertises(interfaces, EDITABLE_TEXT) == Some(true)
-        && numeric_write::plan(text, false, None).is_err()
+        && plan(text, false, None).is_err()
     {
         return Route::Text;
     }
     route
 }
 
-struct LiveText<'a> {
+pub(crate) struct LiveNumeric<'a> {
     target: &'a Target<'a>,
 }
 
-impl LiveText<'_> {
-    fn send<B: zbus::export::serde::Serialize + zbus::zvariant::DynamicType>(
-        &self,
-        method: &'static str,
-        body: &B,
-        kind: WriteKind,
-    ) -> Result<WriteReply, AdapterError> {
-        self.target.deadline.ensure_remaining()?;
-        invoke(
-            self.target,
-            Call {
-                interface: EDITABLE_TEXT,
-                method,
-                body,
-                kind,
-            },
-        )
-    }
-}
-
-impl TextPort for LiveText<'_> {
-    fn set_contents(&self, text: &str) -> Result<WriteReply, AdapterError> {
-        self.send("SetTextContents", &(text,), WriteKind::SetTextContents)
-    }
-
-    fn delete(&self, start: i32, end: i32) -> Result<WriteReply, AdapterError> {
-        self.send("DeleteText", &(start, end), WriteKind::DeleteText)
-    }
-
-    fn insert(&self, position: i32, text: &str, length: i32) -> Result<WriteReply, AdapterError> {
-        self.send(
-            "InsertText",
-            &(position, text, length),
-            WriteKind::InsertText,
-        )
-    }
-
-    fn read(&self) -> Option<String> {
-        let target = self.target;
-        let view = target.view().ok()?;
-        view.value().map(str::to_owned)
-    }
-
-    fn length_unit(&self) -> LengthUnit {
-        let target = self.target;
-        insert_length_unit(&toolkit_of(target.bus, target.element, target.deadline))
-    }
-
-    fn caret(&self) -> Result<Option<CaretAndSelection>, AdapterError> {
-        let target = self.target;
-        read_caret_and_selection(target.bus, target.element, target.deadline)
-    }
-}
-
-struct LiveNumeric<'a> {
-    target: &'a Target<'a>,
-}
-
-impl NumericPort for LiveNumeric<'_> {
+impl LiveNumeric<'_> {
     fn set(&self, value: f64) -> Result<WriteReply, AdapterError> {
         self.target.deadline.ensure_remaining()?;
         invoke(
@@ -239,18 +180,18 @@ pub(crate) fn set_value(
                 return Err(unsupported("set a read-only value"));
             }
             let increment = spin_button.then(|| minimum_increment(target)).flatten();
-            let plan = numeric_write::plan(text, spin_button, increment)?;
+            let plan = plan(text, spin_button, increment)?;
             let port = LiveNumeric { target };
-            let mut rungs = numeric_write::write_rungs(&port, plan);
+            let mut rungs = write_rungs(&port, plan);
             run_semantic_chain(&action, &mut rungs, target.deadline, SET_VALUE_SUGGESTION)
         }
         Route::Cell => {
             if view.state(EDITABLE) != Some(true) || view.state(READ_ONLY) == Some(true) {
                 return Err(unsupported("set a value"));
             }
-            let plan = numeric_write::plan(text, false, None).map_err(|_| cell_takes_a_number())?;
+            let plan = plan(text, false, None).map_err(|_| cell_takes_a_number())?;
             let port = LiveNumeric { target };
-            let mut rungs = numeric_write::write_rungs(&port, plan);
+            let mut rungs = write_rungs(&port, plan);
             run_semantic_chain(&action, &mut rungs, target.deadline, SET_VALUE_SUGGESTION)
         }
         Route::Text => {
@@ -301,6 +242,105 @@ pub(crate) fn type_text(
     let mut rungs = text_write::insert_rungs(&port, text, secure_view(&view));
     run_semantic_chain(&action, &mut rungs, target.deadline, TYPE_SUGGESTION)
 }
+
+pub(crate) const VALUE_INTERFACE: &str = "org.a11y.atspi.Value";
+pub(crate) const VALUE_LABEL: &str = "Value.CurrentValue";
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Plan {
+    pub(crate) value: f64,
+    pub(crate) readback_proves_commit: bool,
+}
+
+fn invalid(message: &str) -> AdapterError {
+    AdapterError::new(ErrorCode::InvalidArgs, message)
+        .with_disposition(DeliverySemantics::not_delivered())
+}
+
+fn whole(number: f64) -> bool {
+    number.fract() == 0.0
+}
+
+pub(crate) fn plan(
+    request: &str,
+    spin_button: bool,
+    increment: Option<f64>,
+) -> Result<Plan, AdapterError> {
+    let value = request
+        .trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|number| number.is_finite())
+        .ok_or_else(|| invalid("The value is not a finite number"))?;
+    let increment = increment.filter(|step| *step > 0.0);
+    Ok(Plan {
+        value,
+        readback_proves_commit: whole(value) || !spin_button || increment.is_some(),
+    })
+}
+
+fn agrees(stored: f64, requested: f64) -> bool {
+    agent_desktop_core::value_matches("slider", &requested.to_string(), Some(&stored.to_string()))
+}
+
+fn numeric_write_ignored() -> AdapterError {
+    effect_not_observed(
+        "The control still holds its old value, so the write was not applied",
+        "Operate the control with click or key presses instead",
+    )
+}
+
+fn read_only() -> AdapterError {
+    AdapterError::new(
+        ErrorCode::ActionNotSupported,
+        "The control does not accept a value write",
+    )
+    .with_suggestion("Operate the control with click or key presses instead")
+    .with_disposition(DeliverySemantics::not_delivered())
+}
+
+pub(crate) fn numeric_verdict(
+    plan: Plan,
+    reply: WriteReply,
+    before: Option<f64>,
+    after: Option<f64>,
+) -> Result<DeliveryOutcome, AdapterError> {
+    if reply == WriteReply::Absent {
+        return Err(read_only());
+    }
+    let observed = if plan.readback_proves_commit {
+        match judge_effect(&plan.value, before.as_ref(), after.as_ref(), |a, b| {
+            agrees(*a, *b)
+        }) {
+            Judgement::Unread => DeliveryObservation::Unread,
+            Judgement::Verified => DeliveryObservation::Verified,
+            Judgement::EffectNotObserved => return Err(numeric_write_ignored()),
+            Judgement::Unverified => DeliveryObservation::Unverified,
+        }
+    } else {
+        DeliveryObservation::Unread
+    };
+    Ok(DeliveryOutcome::Delivered(observed))
+}
+
+pub(crate) fn write_rungs<'a>(live: &'a LiveNumeric<'a>, plan: Plan) -> Vec<ChainRung<'a>> {
+    let write = move || {
+        let before = live.stored();
+        let reply = live.set(plan.value)?;
+        let after = (reply == WriteReply::Done).then(|| live.stored()).flatten();
+        numeric_verdict(plan, reply, before, after)
+    };
+    vec![ChainRung {
+        label: VALUE_LABEL,
+        effects: &[],
+        mechanism: StepMechanism::SemanticApi,
+        run: Box::new(write),
+    }]
+}
+
+#[cfg(test)]
+#[path = "numeric_write_tests.rs"]
+mod numeric_write_tests;
 
 #[cfg(test)]
 #[path = "value_write_tests.rs"]

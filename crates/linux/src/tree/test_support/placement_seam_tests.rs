@@ -10,7 +10,7 @@ use crate::tree::element::ancestry;
 use crate::tree::live_read::live_offscreen::{placement, pointer_placement, transform_placement};
 use crate::tree::placement::Placement;
 use crate::tree::placement::transform::{Quarter, Transform, Uncalibrated};
-use crate::tree::vocabulary::state_bits::{ACTIVE, SHOWING, VISIBLE};
+use crate::tree::vocabulary::states::{ACTIVE, SHOWING, VISIBLE};
 
 const TITLE: &str = "Document A";
 

@@ -24,7 +24,7 @@ fn the_active_bit_is_read_from_its_own_position_only() {
 }
 
 use super::ActiveGate;
-use crate::actions::physical_target::tests::fake::{
+use crate::actions::dispatch::tests::fake::{
     FakeWorld, check_of, deadline, element, not_delivered,
 };
 

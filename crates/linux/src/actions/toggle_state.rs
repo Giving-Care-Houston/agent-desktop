@@ -5,14 +5,19 @@ use agent_desktop_core::{
 };
 use serde_json::json;
 
-use super::click::{POLL_STEP, invoke_verb, names_of, refusal, run_single_rung};
-use super::context::Target;
+use super::call::{Target, resolve_verb};
+use super::click::{
+    POLL_STEP, POPUP_SETTLE, POPUP_STEP, invoke_verb, names_of, opens_popup, popup_inner, refusal,
+    run_single_rung,
+};
 use super::write::mutation::WriteReply;
-use crate::tree::capabilities::action_names::toggle_verbs;
+use crate::tree::capabilities::action_names::{toggle_verbs, verbs_for};
 use crate::tree::capabilities::action_read::NodeView;
 use crate::tree::capabilities::capability_rules::carries_checked;
 use crate::tree::vocabulary::role_numbers::TOGGLE_BUTTON;
-use crate::tree::vocabulary::state_bits::{CHECKED, INDETERMINATE, PRESSED};
+use crate::tree::vocabulary::states::{
+    CHECKED, EXPANDABLE, EXPANDED, HAS_POPUP, INDETERMINATE, PRESSED,
+};
 
 const TOGGLE_SETTLE: Duration = Duration::from_millis(1000);
 
@@ -60,7 +65,7 @@ fn checked_flag(
     })
 }
 
-fn read_flag(view: &NodeView) -> Result<Flag, AdapterError> {
+pub(super) fn read_flag(view: &NodeView) -> Result<Flag, AdapterError> {
     let role = view.role().ok_or_else(|| {
         refusal(
             ErrorCode::ActionFailed,
@@ -76,7 +81,7 @@ fn read_flag(view: &NodeView) -> Result<Flag, AdapterError> {
     )
 }
 
-fn guard_role(role: Option<u32>, action: &Action) -> Result<(), AdapterError> {
+pub(super) fn guard_role(role: Option<u32>, action: &Action) -> Result<(), AdapterError> {
     match role {
         Some(role) if carries_checked(role) => Ok(()),
         Some(_) => Err(refusal(
@@ -171,6 +176,112 @@ pub(super) fn toggle_reporting(
     })
 }
 
+const DISCLOSURE_SETTLE: Duration = Duration::from_millis(1000);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct DisclosureFacts {
+    pub(super) expandable: Option<bool>,
+    pub(super) expanded: Option<bool>,
+    pub(super) has_popup: Option<bool>,
+}
+
+impl DisclosureFacts {
+    fn of(view: &NodeView) -> Self {
+        Self {
+            expandable: view.state(EXPANDABLE),
+            expanded: view.state(EXPANDED),
+            has_popup: view.state(HAS_POPUP),
+        }
+    }
+}
+
+pub(super) fn plan_disclosure(
+    facts: DisclosureFacts,
+    action: &Action,
+) -> Result<Flag, AdapterError> {
+    let (Some(expandable), Some(expanded)) = (facts.expandable, facts.expanded) else {
+        return Err(refusal(
+            ErrorCode::ActionFailed,
+            "The expanded state of the element could not be read completely",
+            json!({ "expanded": "unread" }),
+        ));
+    };
+    if !(expandable || expanded || facts.has_popup == Some(true)) {
+        return Err(refusal(
+            ErrorCode::ActionNotSupported,
+            format!("The element is a leaf and cannot take {}", action.name()),
+            json!({ "expandable": false }),
+        ));
+    }
+    Ok(Flag::of(Some(expanded)))
+}
+
+fn read_expanded(view: &NodeView) -> Flag {
+    Flag::of(view.state(EXPANDED))
+}
+
+pub(crate) fn set_expanded(
+    target: &Target<'_>,
+    expanded: bool,
+) -> Result<ActionResult, AdapterError> {
+    let action = if expanded {
+        Action::Expand
+    } else {
+        Action::Collapse
+    };
+    let view = target.view()?;
+    let current = plan_disclosure(DisclosureFacts::of(&view), &action)?;
+    let names = names_of(&view)?;
+    let verbs = verbs_for(&action);
+    let (budget, step) = if opens_popup(&view) {
+        (POPUP_SETTLE, POPUP_STEP)
+    } else {
+        (DISCLOSURE_SETTLE, POLL_STEP)
+    };
+    let inner = if current.is_wanted(expanded)
+        || resolve_verb(names, verbs).is_some()
+        || !opens_popup(&view)
+    {
+        None
+    } else {
+        popup_inner(target, verbs)?
+    };
+    let run = || {
+        drive_to(
+            expanded,
+            current,
+            || match &inner {
+                Some(inner) => {
+                    let child = inner.target(target)?;
+                    let child_view = child.view()?;
+                    let child_names = names_of(&child_view)?;
+                    invoke_verb(&child, &action, child_names, verbs)
+                }
+                None => invoke_verb(target, &action, names, verbs),
+            },
+            || {
+                target.deadline.poll_until(
+                    budget,
+                    step,
+                    || {
+                        target
+                            .view()
+                            .map_or(Flag::Unknown, |after| read_expanded(&after))
+                    },
+                    |flag| flag.is_wanted(expanded),
+                )
+            },
+        )
+    };
+    super::popup_verify::run(target, &view, Some(expanded), || {
+        run_single_rung(&action, target.deadline, run)
+    })
+}
+
 #[cfg(test)]
 #[path = "toggle_state_tests.rs"]
-mod tests;
+mod toggle_state_tests;
+
+#[cfg(test)]
+#[path = "disclosure_tests.rs"]
+mod disclosure_tests;

@@ -15,12 +15,11 @@ use crate::tree::hit_test::hit_descent::{BusNodes, NodeSource};
 use crate::tree::live_read::live_offscreen::popup_owner;
 use crate::tree::placement::transform::{Quarter, SurfaceEpoch, fitted_scale};
 use crate::tree::properties::node_read::read_node_for;
-use crate::tree::properties::read_purpose::ReadPurpose;
 use crate::tree::properties::toolkit_trust::{ToolkitKind, kind, read_toolkit};
 use crate::tree::resolve::resolve_errors::{stopped_app, stopped_aware};
 use crate::tree::surfaces::window_extents::read_window_extents_async;
-use crate::tree::vocabulary::state_bits::{ICONIFIED, StateBits};
-use crate::tree::{AtspiElement, Extents};
+use crate::tree::vocabulary::states::{ICONIFIED, StateBits};
+use crate::tree::{AtspiElement, Extents, ReadPurpose};
 
 pub(super) fn stopped_aware_for(error: AdapterError, frame: &AtspiElement) -> AdapterError {
     if error.code == agent_desktop_core::ErrorCode::Timeout {

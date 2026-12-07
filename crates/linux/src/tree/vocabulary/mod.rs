@@ -1,24 +1,18 @@
-pub(super) mod descriptor;
-pub(super) mod gtk_switch;
 pub(super) mod identity;
-pub(super) mod label_outcome;
 pub(super) mod label_read;
 pub(super) mod name_evidence;
-pub(super) mod placeholder;
 pub(crate) mod role_numbers;
-pub(super) mod role_table;
 pub(super) mod roles;
-pub(crate) mod state_bits;
-pub(super) mod states;
+pub(crate) mod states;
 
 use agent_desktop_core::{IdentifierEvidence, LocatorField, NodeDescriptor};
 
 use super::RawNode;
-use super::vocabulary::descriptor::descriptors;
 use super::vocabulary::identity::{identifier_evidence, own_accessible_id, with_cell_position};
-use super::vocabulary::label_outcome::LabelOutcome;
+use super::vocabulary::label_read::LabelOutcome;
+use super::vocabulary::name_evidence::descriptors;
 use super::vocabulary::name_evidence::name_fields;
-use super::vocabulary::placeholder::read_placeholder;
+use super::vocabulary::name_evidence::read_placeholder;
 use super::vocabulary::roles::resolve_role;
 use super::vocabulary::states::resolve_states;
 

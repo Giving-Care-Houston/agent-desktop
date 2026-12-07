@@ -1,5 +1,5 @@
+use super::call::Target;
 use super::click::{POLL_STEP, POPUP_SETTLE, opens_popup};
-use super::context::Target;
 use crate::system::focus::focus_cause::Cause;
 use crate::system::menu::menu_surface::roots_below;
 use crate::system::menu::overview::overview_open;
@@ -24,7 +24,7 @@ fn opener(target: &Target<'_>, view: &NodeView) -> Result<Option<AtspiElement>, 
     let view = read_node_view(target.bus, &handle, target.deadline)
         .map_err(|error| error.with_disposition(DeliverySemantics::not_delivered()))?;
     if view
-        .state(crate::tree::vocabulary::state_bits::HAS_POPUP)
+        .state(crate::tree::vocabulary::states::HAS_POPUP)
         .is_none()
     {
         return Err(AdapterError::new(
@@ -138,7 +138,7 @@ pub(super) fn run(
 ) -> Result<ActionResult, AdapterError> {
     use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
     use crate::tree::properties::toolkit_trust::{ToolkitKind, kind};
-    use crate::tree::vocabulary::{role_numbers::COMBO_BOX, state_bits::EXPANDED};
+    use crate::tree::vocabulary::{role_numbers::COMBO_BOX, states::EXPANDED};
 
     let session = SessionCapabilities::current();
     if view.role() == Some(COMBO_BOX)

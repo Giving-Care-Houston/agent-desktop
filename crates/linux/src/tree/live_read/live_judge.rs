@@ -7,7 +7,7 @@ use super::live_project::{global_bounds, pointer_rect};
 use crate::tree::observe::node_evidence::NodeEvidence;
 use crate::tree::placement::Placement;
 use crate::tree::placement::visibility::placed_states;
-use crate::tree::properties::liveness::Liveness;
+use crate::tree::properties::absence::Liveness;
 use crate::tree::resolve::resolve_errors::{
     object_gone, owner_unreachable, settle_gone, window_tied,
 };

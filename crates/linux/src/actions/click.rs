@@ -6,17 +6,17 @@ use agent_desktop_core::{
 };
 use serde_json::json;
 
-use super::action_call::{do_action, resolve_verb};
-use super::context::Target;
+use super::call::Target;
+use super::call::{do_action_at, resolve_verb};
 use super::toggle_state::toggle_reporting;
 use super::write::mutation::WriteReply;
-use crate::actions::chain::run_semantic_chain;
+use crate::actions::call::run_semantic_chain;
 use crate::system::within;
 use crate::tree::capabilities::action_names::{click_verbs, toggle_verbs, verbs_for};
 use crate::tree::capabilities::action_read::{NodeView, read_node_view};
 use crate::tree::capabilities::capability_rules::carries_checked;
 use crate::tree::vocabulary::role_numbers::{TABLE_CELL, TOGGLE_BUTTON};
-use crate::tree::vocabulary::state_bits::{HAS_POPUP, SELECTABLE};
+use crate::tree::vocabulary::states::{HAS_POPUP, SELECTABLE};
 use crate::tree::{AtspiElement, atspi_element, element::ancestry, list_children};
 
 pub(super) const POLL_STEP: Duration = Duration::from_millis(50);
@@ -66,10 +66,8 @@ pub(super) fn invoke_verb(
     names: &[String],
     verbs: &[&str],
 ) -> Result<WriteReply, AdapterError> {
-    if resolve_verb(names, verbs).is_none() {
-        return Err(no_semantic_verb(action));
-    }
-    do_action(target, names, verbs)
+    let index = resolve_verb(names, verbs).ok_or_else(|| no_semantic_verb(action))?;
+    do_action_at(target, index)
 }
 
 pub(super) fn deliver(
@@ -196,7 +194,7 @@ pub(crate) fn can_click_view(view: &NodeView) -> bool {
         )
 }
 
-fn activate(target: &Target<'_>, action: &Action) -> Result<ActionResult, AdapterError> {
+pub(crate) fn activate(target: &Target<'_>, action: &Action) -> Result<ActionResult, AdapterError> {
     let view = target.view()?;
     if matches!(action, Action::Click)
         && let Some(result) = super::native_menu::try_click(target, &view)?
@@ -237,7 +235,7 @@ fn activate(target: &Target<'_>, action: &Action) -> Result<ActionResult, Adapte
     if click_selects_through_parent(view.role(), click_verb, view.state(SELECTABLE))
         && matches!(action, Action::Click)
     {
-        return match super::select::select_parent::select_by_parent(target, &view)? {
+        return match super::select::select_verb::select_by_parent(target, &view)? {
             Some(result) => Ok(result),
             None => Err(no_semantic_verb(action)),
         };
@@ -280,14 +278,6 @@ fn activate(target: &Target<'_>, action: &Action) -> Result<ActionResult, Adapte
     } else {
         run_single_rung(action, target.deadline, run)
     }
-}
-
-pub(crate) fn click(target: &Target<'_>) -> Result<ActionResult, AdapterError> {
-    activate(target, &Action::Click)
-}
-
-pub(crate) fn right_click(target: &Target<'_>) -> Result<ActionResult, AdapterError> {
-    activate(target, &Action::RightClick)
 }
 
 #[cfg(test)]

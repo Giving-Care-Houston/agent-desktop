@@ -1,7 +1,7 @@
 use super::*;
 use crate::tree::test_support::helpers::{read_of, words};
 use crate::tree::vocabulary::role_numbers::{DIALOG, FRAME, PANEL};
-use crate::tree::vocabulary::state_bits::MODAL;
+use crate::tree::vocabulary::states::MODAL;
 use crate::tree::{COMPONENT_INTERFACE, Extents, Field};
 
 fn window(role: u32, name: &str, width: i32) -> RawNode {

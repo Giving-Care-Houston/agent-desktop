@@ -6,7 +6,7 @@ use super::live_offscreen::global_position;
 use crate::system::SharedBus;
 use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
 use crate::tree::atspi_element;
-use crate::tree::capabilities::text_caret::read_caret;
+use crate::tree::capabilities::text_selection::read_caret;
 
 /// The screen rectangle of the insertion point of the text node `handle`
 /// names. `None` when the node places no caret or nothing places its window.

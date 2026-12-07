@@ -137,15 +137,9 @@ RESOLVE_IMPORT = re.compile(
 # G16: a trait the linux crate defines needs two production impls. Impls in test files, inline test modules and
 # #[cfg(test)] items do not count. Keys are `<file>::<Trait>`. The list only shrinks and every entry must still match.
 SINGLE_IMPL_TRAIT_ALLOWLIST = {
-    "crates/linux/src/actions/scroll/scroll_observe.rs::Waiter",
-    "crates/linux/src/actions/scroll/scroll_into_view.rs::ScrollPort",
-    "crates/linux/src/actions/scroll/scroll_wrap.rs::ScrollPort",
-    "crates/linux/src/actions/select/select_index.rs::IndexLookup",
-    "crates/linux/src/actions/select/select_pointer.rs::Pointer",
+    "crates/linux/src/actions/select/select_route.rs::Pointer",
     "crates/linux/src/actions/select/select_pointer_combo.rs::Choices",
-    "crates/linux/src/actions/select/select_search.rs::ItemReader",
-    "crates/linux/src/actions/write/numeric_write.rs::NumericPort",
-    "crates/linux/src/actions/write/text_write.rs::TextPort",
+    "crates/linux/src/actions/select/select_popup.rs::ItemReader",
     "crates/linux/src/input/clipboard/command_runner.rs::CommandRunner",
     "crates/linux/src/input/clipboard/owner/owner_serve.rs::Wire",
     "crates/linux/src/input/clipboard/owner/owner_spawn.rs::HandshakeProbe",
@@ -172,7 +166,7 @@ SINGLE_IMPL_TRAIT_ALLOWLIST = {
 # parameter; trait impl methods and tuple-struct or enum-variant constructors are exempt. Keys are `<file>::<fn>`.
 # The list only shrinks and every entry must still match.
 PASSTHROUGH_ALLOWLIST = {
-    "crates/linux/src/actions/process_check.rs::stale",
+    "crates/linux/src/actions/call.rs::stale",
     "crates/linux/src/notifications/mod.rs::check_support",
     "crates/linux/src/system/process/process_facts.rs::lookup",
     "crates/linux/src/system/shell/mod.rs::is_shell_process",
@@ -201,8 +195,9 @@ HOST_MARKER_ALLOWLIST = {"crates/macos/src/system/process/legacy_host.rs"}
 # PR4 555/59064, +1/+253 over PR3: identity-only resolution and the dead-token fallback (U8 to U10), the gone-window STALE_REF in the adapter instead of core, nameless rows bound to their text (R7), GTK3 element tokens with death proved by empty reads (R9), Qt class-tail ids kept and cells repeating their table's id placed by position (+0/+10).
 # PR5 500/60664, -55/+1600 over PR4, a capability raise: X11 behind one read type (U11 -48/-26), the SurfaceState record with a truthful native correlation (U12 -12/+422), one calibrated transform and visibility rule (U13 +5/+1260), an unanswered frame read as a TIMEOUT instead of a closed window (+0/+19); the restack cut -0/-75.
 # PR6 445/61536, -55/+872 over PR5: focus, capture and overlay on SurfaceState (U14 +0/+480), the lifecycle services (U15 -27/+188), shell, tray and notifications (U16 -29/-93), the U15 and U16 fixes and the G3 notification disposition (+1/+332, of it +194 for the message list a mutation opens and the working surface list); the restack cut -0/-35.
-LINUX_RUNTIME_FILE_BUDGET = 445
-LINUX_RUNTIME_LINE_BUDGET = 61536
+# PR7 395/62148, -50/+612 over PR6: the tree observation layer (U17 -32/-113), the actions layer judged by readback (U18 -21/+230), the set-focus gate, the five-state foreground report, the verbless check box and field focus by pointer, and the one-step headed combo select (+3/+518); the restack cut -0/-23.
+LINUX_RUNTIME_FILE_BUDGET = 395
+LINUX_RUNTIME_LINE_BUDGET = 62148
 TEST_FILE = re.compile(r"(^|/)tests/|_tests\.rs$|test_support")
 TEST_MODULE = re.compile(r"#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]\s*(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+\w+\s*\{")
 
