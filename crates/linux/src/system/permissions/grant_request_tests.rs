@@ -1,5 +1,6 @@
 use super::*;
 use crate::system::display::session_services::{Facts, ServiceFact};
+use crate::system::test_support::scratch_dir::ScratchDir;
 
 #[test]
 fn the_request_runs_only_where_no_compositor_service_carries_input() {
@@ -22,8 +23,7 @@ fn the_request_runs_only_where_no_compositor_service_carries_input() {
 
 #[test]
 fn an_issued_token_is_stored_once_and_a_missing_one_stores_nothing() {
-    let dir = std::env::temp_dir().join(format!("ad-request-save-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = ScratchDir::new("ad-request-save");
     assert!(save_issued(Some(&dir), Some("tok_1")));
     assert_eq!(read_in(&dir).as_deref(), Some("tok_1"));
     assert!(save_issued(Some(&dir), Some("tok_1")));

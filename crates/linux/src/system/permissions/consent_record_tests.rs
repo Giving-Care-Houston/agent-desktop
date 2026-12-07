@@ -1,9 +1,8 @@
 use super::*;
+use crate::system::test_support::scratch_dir::ScratchDir;
 
-fn scratch(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("ad-consent-{}-{name}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("a scratch directory");
-    dir
+fn scratch(name: &str) -> ScratchDir {
+    ScratchDir::new(&format!("ad-consent-{name}"))
 }
 
 fn facts(

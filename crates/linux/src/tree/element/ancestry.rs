@@ -155,14 +155,16 @@ const TOKEN_PREFIX: &str = "atspi1:";
 const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
 const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 
-/// A decoded token: the bus instance and process it was taken under, and the
-/// object paths from the window frame (first) to the element (last).
+/// A decoded token: the bus instance and process it was taken under, the
+/// object paths from the window frame (first) to the element (last), and
+/// whether its fingerprint rested on the text a nameless node shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ElementToken {
     pub(crate) guid: String,
     pub(crate) pid: u32,
     pub(crate) bus: String,
     pub(crate) paths: Vec<String>,
+    pub(crate) content: bool,
 }
 
 impl ElementToken {
@@ -202,6 +204,8 @@ pub(crate) fn encode(
     if !rooted || guid.is_empty() || pid == UNKNOWN_PID {
         return None;
     }
+    let content = content.filter(|text| !text.trim().is_empty());
+    let content_mark = if content.is_some() { "|c" } else { "" };
     let fingerprint = fingerprint(evidence, content)?;
     let links: Vec<&AtspiElement> = chain.iter().chain(std::iter::once(element)).collect();
     if links.iter().any(|link| link.bus_name() != frame.bus_name()) {
@@ -211,7 +215,7 @@ pub(crate) fn encode(
     let prefix = common_prefix(&paths);
     let suffixes: Vec<&str> = paths.iter().map(|path| &path[prefix.len()..]).collect();
     Some(format!(
-        "{TOKEN_PREFIX}{guid}|{pid}|{}|{fingerprint:016x}|{prefix}|{}",
+        "{TOKEN_PREFIX}{guid}|{pid}|{}|{fingerprint:016x}|{prefix}|{}{content_mark}",
         frame.bus_name(),
         suffixes.join(",")
     ))
@@ -221,7 +225,11 @@ pub(crate) fn encode(
 /// platform's token or a menu identity, is `None`.
 pub(crate) fn decode(token: &str) -> Option<ElementToken> {
     let fields: Vec<&str> = token.strip_prefix(TOKEN_PREFIX)?.split('|').collect();
-    let [guid, pid, bus, fingerprint, prefix, suffixes] = fields.as_slice() else {
+    let (fields, content) = match fields.as_slice() {
+        [.., "c"] => (&fields[..fields.len() - 1], true),
+        _ => (&fields[..], false),
+    };
+    let [guid, pid, bus, fingerprint, prefix, suffixes] = fields else {
         return None;
     };
     if guid.is_empty() || bus.is_empty() || fingerprint.len() != 16 || suffixes.is_empty() {
@@ -235,6 +243,7 @@ pub(crate) fn decode(token: &str) -> Option<ElementToken> {
             .split(',')
             .map(|suffix| format!("{prefix}{suffix}"))
             .collect(),
+        content,
     })
 }
 

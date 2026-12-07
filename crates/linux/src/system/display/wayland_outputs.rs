@@ -42,7 +42,6 @@ pub(crate) struct OutputInfo {
 
 /// Why a desktop point names no output.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)]
 pub(crate) enum PointError {
     MappingUnavailable,
     OutsideEveryOutput,
@@ -57,7 +56,6 @@ pub(crate) struct OutputLayout {
 }
 
 impl OutputLayout {
-    #[allow(dead_code)]
     /// The first output whose logical rectangle holds the point.
     pub(crate) fn output_at(&self, x: i32, y: i32) -> Result<&OutputInfo, PointError> {
         if !self.positioned {

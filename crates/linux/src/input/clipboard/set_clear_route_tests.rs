@@ -67,7 +67,8 @@ fn tools_on(path: &std::path::Path) -> ClipboardTools {
 
 #[test]
 fn a_wayland_clipboard_without_both_tools_is_refused_by_the_route_before_any_tool_runs() {
-    let empty = std::env::temp_dir().join(format!("ad-clip-none-{}", std::process::id()));
+    let empty =
+        crate::system::test_support::scratch_dir::ScratchDir::new("ad-clip-none").into_path();
     std::fs::create_dir_all(&empty).expect("scratch dir");
     let routed = routed(
         &wayland(),
@@ -82,7 +83,7 @@ fn a_wayland_clipboard_without_both_tools_is_refused_by_the_route_before_any_too
 #[test]
 fn a_wayland_clipboard_with_both_tools_goes_to_the_tools() {
     use std::os::unix::fs::PermissionsExt;
-    let dir = std::env::temp_dir().join(format!("ad-clip-both-{}", std::process::id()));
+    let dir = crate::system::test_support::scratch_dir::ScratchDir::new("ad-clip-both").into_path();
     std::fs::create_dir_all(&dir).expect("scratch dir");
     for tool in ["wl-copy", "wl-paste"] {
         let file = dir.join(tool);
@@ -100,7 +101,9 @@ fn a_wayland_clipboard_with_both_tools_goes_to_the_tools() {
 
 fn both_tools_in(label: &str) -> std::path::PathBuf {
     use std::os::unix::fs::PermissionsExt;
-    let dir = std::env::temp_dir().join(format!("ad-clip-{label}-{}", std::process::id()));
+    let dir =
+        crate::system::test_support::scratch_dir::ScratchDir::new(&format!("ad-clip-{label}"))
+            .into_path();
     std::fs::create_dir_all(&dir).expect("scratch dir");
     for tool in ["wl-copy", "wl-paste"] {
         let file = dir.join(tool);

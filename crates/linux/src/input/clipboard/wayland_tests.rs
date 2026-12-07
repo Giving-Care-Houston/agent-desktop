@@ -1,24 +1,18 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use super::*;
 use crate::input::clipboard::set_clear::{clear_from, get_from, set_from};
 use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
 
-static NEXT: AtomicU32 = AtomicU32::new(0);
-
 struct Tools(PathBuf);
 
 impl Tools {
     fn new() -> Self {
-        let dir = std::env::temp_dir().join(format!(
-            "ad-wl-tools-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::SeqCst)
-        ));
+        let dir =
+            crate::system::test_support::scratch_dir::ScratchDir::new("ad-wl-tools").into_path();
         fs::create_dir_all(&dir).expect("a tools directory");
         Self(dir)
     }

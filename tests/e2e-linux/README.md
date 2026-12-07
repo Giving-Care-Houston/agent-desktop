@@ -123,15 +123,6 @@ Notification legs (`notifications.*`) run on `x11-mutter`, where the private GNO
 
 Tray legs (`tray.*`, `x11-mutter`, headless) register a harness StatusNotifierItem (`apps/sni_item.py`) and read its call log: `Activate`, menu `Event(id, clicked)`, the refusal for an item without `Activate`, and a killed owner turning the old ref into `STALE_REF`.
 
-### Sandbox legs
-
-Sandbox legs (`sandbox.*`, `x11-openbox`) drive the Linux sandbox provider through `agent-desktop sandbox` with the sandbox name `e2e`. Each leg creates, starts and removes its own sandbox, and always runs `stop` and `rm` in cleanup.
-
-- `sandbox.x11_isolated_click` (headed) runs `install`, `create e2e --provider linux --set display=x11` and `start`, then polls `sandbox status e2e` until the reply state is `running`. It launches the GTK3 zoo inside the guest with `sandbox exec e2e -- launch`, takes a guest snapshot by the launch's window id, and runs `sandbox exec e2e -- --headed click <ref>`. The guest app's own log must show exactly one activation. On the host display, a logger (`xinput test-xi2 --root` when present, otherwise `xev -root`) must record zero motion and button events during the click, after a control pointer move proved that it sees host input. The click must return in under 10 s while the runner holds the host interaction lease, so the guest does not contend with it. The host pointer, `_NET_ACTIVE_WINDOW` and window stack must be unchanged. After `stop`, no process whose environment holds the sandbox runtime directory may survive.
-- `sandbox.wayland_isolated_type` (headless, `wayland-wlr` tier) creates a `display=wayland` sandbox, launches the GTK3 zoo in the guest and runs `sandbox exec e2e -- type <ref> <text>` on its entry. A raw read of the guest accessibility bus, by the address in the sandbox's `a11y.addr`, must show the text. A `swaymsg -t subscribe` logger on the host compositor must record no window, workspace, input, binding or tick event during the input, after a control workspace change proved that it sees host events, and the host workspace and focused window must be unchanged. After `stop` and `rm`, no process may hold the sandbox runtime directory and the directory must be gone.
-- `sandbox.wayland_nested_window` (headless, `wayland-wlr` tier) runs `sandbox start e2e --window` on a `display=wayland` sandbox. The host compositor must show exactly one new window, the guest environment file must hold no host display, a guest app must be reachable through the guest accessibility bus, and `stop` must remove the host window.
-- `sandbox.stalled_display_never_running` (headless, `asserted-refusal`) waits for `running`, then sends `SIGSTOP` to the guest Xvfb. Status must then read `working` and `broken`, in that order, and never `running` again, and `sandbox exec` must be refused.
-
 ### Coverage boundaries
 
 The registry is the inventory; these surfaces have no live claim, and their coverage lives in the named tests.

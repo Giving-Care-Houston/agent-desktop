@@ -16,6 +16,7 @@ use super::interrupt_forwarding::{ActiveGroup, BlockedSignals};
 
 pub(crate) const STDERR_TAIL_BYTES: usize = 4096;
 pub(crate) const OUTPUT_LIMIT_KIND: &str = "subprocess_output_limit";
+#[cfg(test)]
 pub(crate) const DEFAULT_STDOUT_CAP_BYTES: usize = 8 * 1024 * 1024;
 const MAX_CLEANUP_RESERVE: Duration = Duration::from_millis(250);
 const TERM_GRACE: Duration = Duration::from_millis(100);
@@ -48,18 +49,12 @@ pub(crate) struct RunPolicy {
 }
 
 impl RunPolicy {
+    #[cfg(test)]
     pub(crate) const fn piped() -> Self {
         Self {
             mode: StreamMode::Pipe,
             stdout_cap_bytes: DEFAULT_STDOUT_CAP_BYTES,
             forward_stdin: false,
-        }
-    }
-
-    pub(crate) const fn forwarding_stdin(self) -> Self {
-        Self {
-            forward_stdin: true,
-            ..self
         }
     }
 

@@ -230,11 +230,16 @@ pub(crate) fn mouse_event(
     if matches!(request.gesture, Gesture::Pointer(_))
         && let Some(kind) = pointer_virtual::selected(caps, lease.deadline())
     {
+        refuse_consent_surface_at(caps, &[&event.point], lease.deadline())?;
         return pointer_virtual::mouse_event(caps, kind, event, lease);
     }
-    match decided(caps, &request, lease.deadline())? {
+    let decision = decided(caps, &request, lease.deadline())?;
+    if let Decision::Refused(error) = decision {
+        return Err(error);
+    }
+    refuse_consent_surface_at(caps, &[&event.point], lease.deadline())?;
+    match decision {
         Decision::X11 { display } => {
-            refuse_consent_surface_at(caps, &[&event.point], lease.deadline())?;
             let plans = mouse_send::plans_for(&display, event, lease)?;
             let delivery = session::run(&display, plans, &mut || Ok(()), lease)?;
             Ok(with_event_count(
@@ -260,11 +265,16 @@ pub(crate) fn drag(
         scope: Scope::Seat,
     };
     if let Some(kind) = pointer_virtual::selected(caps, deadline) {
+        refuse_consent_surface_at(caps, &[&params.from, &params.to], deadline)?;
         return pointer_virtual::drag(caps, kind, params, lease);
     }
-    match decided(caps, &request, deadline)? {
+    let decision = decided(caps, &request, deadline)?;
+    if let Decision::Refused(error) = decision {
+        return Err(error);
+    }
+    refuse_consent_surface_at(caps, &[&params.from, &params.to], deadline)?;
+    match decision {
         Decision::X11 { display } => {
-            refuse_consent_surface_at(caps, &[&params.from, &params.to], deadline)?;
             let plan = plan_drag(params, deadline)?;
             let delivery = session::run(&display, vec![plan], &mut || Ok(()), lease)?;
             Ok(with_event_count(

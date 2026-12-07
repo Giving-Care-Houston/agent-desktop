@@ -15,6 +15,7 @@ use super::eis_sink::EisSink;
 use super::eis_transport::Budget;
 use super::virtual_keymap::KEYMAP_TEXT;
 use crate::input::held_scope::HeldScope;
+use crate::system::test_support::scratch_dir::ScratchDir;
 
 pub(crate) const TOKEN: &str = "tok_1";
 
@@ -242,7 +243,7 @@ impl EisConnection for ScriptedWire {
 
 thread_local! {
     static NEXT: RefCell<Option<ScriptedWire>> = const { RefCell::new(None) };
-    static ROOT: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+    static ROOT: RefCell<Option<ScratchDir>> = const { RefCell::new(None) };
 }
 
 fn connect(deadline: Deadline) -> Result<EisSink<ScriptedWire>, AdapterError> {
@@ -253,17 +254,13 @@ fn connect(deadline: Deadline) -> Result<EisSink<ScriptedWire>, AdapterError> {
 }
 
 fn root() -> Option<PathBuf> {
-    ROOT.with(|root| root.borrow().clone())
+    ROOT.with(|root| root.borrow().as_ref().map(|dir| dir.to_path_buf()))
 }
 
 /// The endpoint of this test's thread, backed by a fresh script and a journal
 /// directory of its own.
 pub(crate) fn serve(name: &str, bootstrap: bool) -> (Route<EisSink<ScriptedWire>>, Arc<Script>) {
-    let nonce = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_nanos());
-    let dir = std::env::temp_dir().join(format!("ad-eis-{}-{nonce}-{name}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("a journal directory");
+    let dir = ScratchDir::new(&format!("ad-eis-{name}"));
     let script = Script::in_dir(&dir);
     let wire = ScriptedWire {
         script: Arc::clone(&script),

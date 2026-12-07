@@ -39,13 +39,6 @@ impl SystemOps for LinuxAdapter {
         )))
     }
 
-    fn run_provider_script(
-        &self,
-        request: &agent_desktop_core::ProviderScriptRequest,
-    ) -> Result<agent_desktop_core::ProviderScriptOutput, AdapterError> {
-        super::process::provider_script::run_provider_script(request)
-    }
-
     fn update_cursor_overlay(
         &self,
         control: &agent_desktop_core::CursorOverlayControl,

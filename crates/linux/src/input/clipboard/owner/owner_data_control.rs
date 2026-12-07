@@ -1,26 +1,26 @@
-use std::fs::File;
-use std::io::Write;
-use std::os::fd::{AsFd, OwnedFd};
 use std::path::Path;
-use std::time::Duration;
+use std::sync::Arc;
+use std::time::Instant;
 
 use agent_desktop_core::Deadline;
-use rustix::event::PollFlags;
 use wayland_protocols::ext::data_control::v1::client::ext_data_control_source_v1::ExtDataControlSourceV1;
 
-use crate::input::clipboard::data_control::{Session, marker_for, wait_for};
-use crate::input::clipboard::formats::Target;
+use super::owner_sends::Sends;
+use crate::input::clipboard::data_control::{Session, marker_for};
 use crate::input::clipboard::payload::Payload;
 
 const CONNECT_BUDGET_MS: u64 = 10_000;
-const IDLE_SLICE_MS: u64 = 60_000;
-const WRITE_BUDGET: Duration = Duration::from_secs(10);
+
+struct Offer {
+    name: String,
+    bytes: Arc<[u8]>,
+}
 
 /// One claimed Wayland selection: the connection and source that own it and
 /// the targets the owner serves.
 pub(crate) struct DataOwner {
     session: Session,
-    targets: Vec<Target>,
+    offers: Vec<Offer>,
     _source: ExtDataControlSourceV1,
 }
 
@@ -48,34 +48,16 @@ pub(crate) fn claim(socket: &str, payload: &Payload, nonce: &str) -> Result<Data
     }
     Ok(DataOwner {
         session,
-        targets: payload.targets.clone(),
+        offers: payload
+            .targets
+            .iter()
+            .map(|target| Offer {
+                name: target.name.clone(),
+                bytes: Arc::from(target.bytes.as_slice()),
+            })
+            .collect(),
         _source: source,
     })
-}
-
-fn write_bounded(fd: OwnedFd, bytes: &[u8]) {
-    let deadline = Deadline::from_duration(WRITE_BUDGET).ok();
-    let Some(deadline) = deadline else { return };
-    let mut file = File::from(fd);
-    let mut written = 0;
-    while written < bytes.len() {
-        match file.write(&bytes[written..]) {
-            Ok(0) => return,
-            Ok(count) => written += count,
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                if !wait_for(file.as_fd(), PollFlags::OUT, deadline) {
-                    return;
-                }
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
-            Err(_) => return,
-        }
-    }
-}
-
-fn set_nonblocking(fd: &OwnedFd) {
-    let flags = rustix::fs::fcntl_getfl(fd).unwrap_or(rustix::fs::OFlags::empty());
-    let _ = rustix::fs::fcntl_setfl(fd, flags | rustix::fs::OFlags::NONBLOCK);
 }
 
 impl DataOwner {
@@ -83,27 +65,28 @@ impl DataOwner {
     /// connection ends. There is no timer: an owner that is never asked stays
     /// an owner.
     pub(crate) fn serve(&mut self) {
+        let mut sends = Sends::default();
         loop {
-            let Ok(slice) = Deadline::after(IDLE_SLICE_MS) else {
-                return;
-            };
-            if self.session.pump(slice).is_none() || self.session.state.cancelled {
+            if !self.session.drain() || self.session.state.cancelled {
                 return;
             }
+            let now = Instant::now();
             for (mime, fd) in std::mem::take(&mut self.session.state.sends) {
-                let bytes = self
-                    .targets
-                    .iter()
-                    .find(|target| target.name == mime)
-                    .map(|target| target.bytes.clone());
-                set_nonblocking(&fd);
-                match bytes {
-                    Some(bytes) => {
-                        std::thread::spawn(move || write_bounded(fd, &bytes));
-                    }
-                    None => drop(fd),
+                if let Some(bytes) = self.bytes_of(&mime) {
+                    sends.admit(fd, bytes, now);
                 }
             }
+            sends.advance(now);
+            if sends.wait(self.session.connection_fd()).is_err() {
+                return;
+            }
         }
+    }
+
+    fn bytes_of(&self, mime: &str) -> Option<Arc<[u8]>> {
+        self.offers
+            .iter()
+            .find(|offer| offer.name == mime)
+            .map(|offer| Arc::clone(&offer.bytes))
     }
 }

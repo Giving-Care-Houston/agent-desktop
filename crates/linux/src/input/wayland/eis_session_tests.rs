@@ -1,6 +1,7 @@
 use agent_desktop_core::{AdapterError, DeliveryDisposition, ErrorCode};
 
 use super::*;
+use crate::system::test_support::scratch_dir::ScratchDir;
 
 const TOKEN: &str = "tok_1";
 
@@ -369,9 +370,8 @@ fn a_paused_device_with_nothing_held_waits_then_expires_not_delivered() {
 #[test]
 fn a_missing_runtime_directory_or_token_file_refuses_before_any_portal_call() {
     use super::super::eis_wire::stored_token;
-    let empty = std::env::temp_dir().join(format!("ad-no-token-{}", std::process::id()));
-    std::fs::create_dir_all(&empty).unwrap();
-    for dir in [None, Some(empty.as_path())] {
+    let empty = ScratchDir::new("ad-no-token");
+    for dir in [None, Some(empty.path())] {
         let error = stored_token(dir).expect_err("a refusal");
         assert_eq!(error.code, ErrorCode::PermDenied);
         assert_eq!(error.details.unwrap()["portal_started"], false);

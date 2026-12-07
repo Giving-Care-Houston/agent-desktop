@@ -4,15 +4,15 @@ use crate::input::wayland::eis_peer::{Script, ScriptedWire};
 use crate::system::display::session_services::{Facts, ServiceFact};
 use crate::system::permissions::consent_record::{pending_alive, read_result};
 use crate::system::permissions::grant_token::read_in;
+use crate::system::test_support::scratch_dir::ScratchDir;
 
-fn run(name: &str, answer: StartAnswer) -> (Outcome, std::path::PathBuf) {
+fn run(name: &str, answer: StartAnswer) -> (Outcome, ScratchDir) {
     let (outcome, dir, _) = run_seen(name, answer);
     (outcome, dir)
 }
 
-fn run_seen(name: &str, answer: StartAnswer) -> (Outcome, std::path::PathBuf, bool) {
-    let dir = std::env::temp_dir().join(format!("ad-consent-run-{}-{name}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("a scratch directory");
+fn run_seen(name: &str, answer: StartAnswer) -> (Outcome, ScratchDir, bool) {
+    let dir = ScratchDir::new(&format!("ad-consent-run-{name}"));
     let script = Script::in_dir(&dir);
     script.answering(answer);
     let live = Deadline::after(10_000).expect("a deadline");
@@ -70,10 +70,8 @@ fn no_grant() -> Facts {
     }
 }
 
-fn scratch(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("ad-consent-req-{}-{name}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("a scratch directory");
-    dir
+fn scratch(name: &str) -> ScratchDir {
+    ScratchDir::new(&format!("ad-consent-req-{name}"))
 }
 
 #[test]

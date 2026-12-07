@@ -26,9 +26,8 @@ fn hold(sink: &mut XtestSink, keys: &[u8], buttons: &[u8]) {
 }
 
 pub(super) fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("ad-journal-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    dir
+    crate::system::test_support::scratch_dir::ScratchDir::new(&format!("ad-journal-{name}"))
+        .into_path()
 }
 
 pub(super) fn held(keys: &[u8], buttons: &[u8]) -> HeldInput {

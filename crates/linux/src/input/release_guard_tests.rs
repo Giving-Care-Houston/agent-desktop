@@ -22,9 +22,7 @@ fn restore(logged: &Logged) -> KeymapEdit {
 }
 
 fn scratch(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("ad-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    dir
+    crate::system::test_support::scratch_dir::ScratchDir::new(&format!("ad-{name}")).into_path()
 }
 
 #[test]

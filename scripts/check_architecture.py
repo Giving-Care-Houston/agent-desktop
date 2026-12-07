@@ -105,8 +105,6 @@ SESSION_ENV_LITERALS = ("WAYLAND_DISPLAY", "DISPLAY", "XDG_SESSION_TYPE", "XDG_C
 SESSION_ENV_ALLOWLIST = {
     "crates/linux/src/system/app/app_alias.rs",
     "crates/linux/src/system/display/session_capabilities.rs",
-    # inherit host display for `start --window` only
-    "crates/linux/src/system/process/provider_script.rs",
 }
 # G14: a type or function that branches on the session kind. The list only shrinks and every entry must still match.
 SESSION_BRANCH_ALLOWLIST = {
@@ -193,26 +191,33 @@ HOST_MARKER_ALLOWLIST = {"crates/macos/src/system/process/legacy_host.rs"}
 # PR5 500/60664, -55/+1600 over PR4, a capability raise: X11 behind one read type (U11 -48/-26), the SurfaceState record with a truthful native correlation (U12 -12/+422), one calibrated transform and visibility rule (U13 +5/+1260), an unanswered frame read as a TIMEOUT instead of a closed window (+0/+19); the restack cut -0/-75.
 # PR6 445/61536, -55/+872 over PR5: focus, capture and overlay on SurfaceState (U14 +0/+480), the lifecycle services (U15 -27/+188), shell, tray and notifications (U16 -29/-93), the U15 and U16 fixes and the G3 notification disposition (+1/+332, of it +194 for the message list a mutation opens and the working surface list); the restack cut -0/-35.
 # PR7 395/62148, -50/+612 over PR6: the tree observation layer (U17 -32/-113), the actions layer judged by readback (U18 -21/+230), the set-focus gate, the five-state foreground report, the verbless check box and field focus by pointer, and the one-step headed combo select (+3/+518); the restack cut -0/-23.
-# PR8 399/64147, +4/+1999 over PR7, a capability raise: the clipboard on the bounded runner (U20 -6/+18), one decide for every physical route with the WaylandSink trait, its Mutter RemoteDesktop implementation and the edge journal (U19 +1/+1135), the daemonizing clipboard server kept alive (+0/+3); the top fixes +9/+843 over 390/63304: the review fixes (the runtime directory checked before GrabFocus, focus writes kept in later refusals, held input recordable before any write, the release a delivery reported kept on its result, the first read after a notification press bounded by the command deadline), the consent-surface refusals and the RemoteDesktop owner check, Chromium view ids, the xfwm4 stacking fallback, the GTK 4 GrabFocus fallback through the preparation reducer, the mutter capture, check box, Qt window-xy and scaled snapshot bounds fixes, the PhysicalWorld trait replaced by pure decisions, the dead-code pass (+1/-775), and the final review fixes (+1/+345: the switch role, the portal request handle, the focus owner proof and the restore lift, the clipboard read-back by bytes and owner retirement, the sandbox runtime base and process-group checks, the held record read whole with its answered release reported, the read-only sweep deadline, a truthful refusal after a sent focus click).
-# PR8 398/63802, +3/+1654 over PR7, a capability raise: the clipboard on the bounded runner (U20 -6/+18), one decide for every physical route with the WaylandSink trait, its Mutter RemoteDesktop implementation and the edge journal (U19 +1/+1135), the daemonizing clipboard server kept alive (+0/+3); the top fixes +8/+498 over 390/63304: the review fixes (the runtime directory checked before GrabFocus, focus writes kept in later refusals, held input recordable before any write, the release a delivery reported kept on its result, the first read after a notification press bounded by the command deadline), the consent-surface refusals and the RemoteDesktop owner check, Chromium view ids, the xfwm4 stacking fallback, the GTK 4 GrabFocus fallback through the preparation reducer, the mutter capture, check box, Qt window-xy and scaled snapshot bounds fixes, the PhysicalWorld trait replaced by pure decisions, and the dead-code pass (+1/-775).
-# PR6 445/61450, -55/+786 over PR5: focus, capture and overlay on SurfaceState (U14 +0/+480), the lifecycle services (U15 -27/+188), shell, tray and notifications (U16 -29/-93), the U15 and U16 fixes and the G3 notification disposition (+1/+246, of it +108 for the headed message list); the restack cut -0/-35.
-# PR7 395/62062, -50/+612 over PR6: the tree observation layer (U17 -32/-113), the actions layer judged by readback (U18 -21/+230), the set-focus gate, the five-state foreground report, the verbless check box and field focus by pointer, and the one-step headed combo select (+3/+518); the restack cut -0/-23.
-# PR8 390/63218, -5/+1156 over PR7, a capability raise: the clipboard on the bounded runner (U20 -6/+18), one decide for every physical route with the WaylandSink trait, its Mutter RemoteDesktop implementation and the edge journal (U19 +1/+1135), the daemonizing clipboard server kept alive (+0/+3).
-# PR9 399/65080, +9/+1862 over PR8, a capability raise: the Wayland registry and output layout behind one bounded connect (U21), keys and pointer through the virtual keyboard and virtual pointer as a second WaylandSink with the keyboard route, the active-window rule and the pointer pipeline (U22).
-# PR9 399/65084, +9/+1866 over PR8, a capability raise: the Wayland registry and output layout behind one bounded connect (U21), keys and pointer through the virtual keyboard and virtual pointer as a second WaylandSink with the keyboard route, the active-window rule and the pointer pipeline (U22).
-# PR9 399/65095, +9/+1877 over PR8, a capability raise: the Wayland registry and output layout behind one bounded connect (U21), keys and pointer through the virtual keyboard and virtual pointer as a second WaylandSink with the keyboard route, the active-window rule and the pointer pipeline (U22).
-# PR9 399/65123, +9/+1905 over PR8, a capability raise: the Wayland registry and output layout behind one bounded connect (U21), keys and pointer through the virtual keyboard and virtual pointer as a second WaylandSink with the keyboard route, the active-window rule and the pointer pipeline (U22).
-# PR9 399/65263, +9/+2045 over PR8, a capability raise: the Wayland registry and output layout behind one bounded connect (U21), keys and pointer through the virtual keyboard and virtual pointer as a second WaylandSink with the keyboard route, the active-window rule and the pointer pipeline (U22).
-# PR9 407/65777, +9/+1975 over PR8 (398/63802), the same capability raise rebuilt on the final PR8: the sweep, route and delivery APIs of the restack replace the ones the U22 hookup was written against.
-# PR10 407/67279, +8/+2016 over PR9, a capability raise: the compositor's toplevel list and the activated-toplevel check (U23), Wayland output capture over the screen-copy protocols (U24), the native data-control clipboard owner (U25).
-# PR10 415/67795, +8/+2018 over PR9 (407/65777), the same capability raise rebuilt on the final PR8: the capture route reads the restacked placeholders, the data-control owner uses the shared child command.
-# PR11 407/67307, +0/+28 over PR10, a capability raise: the sandbox provider starts a headless Wayland compositor, nested in a host window for start --window; the runtime change is the provider-script check of the nesting.
-# PR11 415/67827, +0/+32 over PR10 (415/67795), the same capability raise rebuilt on the final PR8: the host display reaches the provider script through the restacked environment type.
-# PR12 417/69175, +10/+1868 over PR11, a capability raise: the desktop portal's EIS connection as a third WaylandSink with the portal grant fact and the permissions request (U28).
-# PR12 420/69759, +13/+2452 over PR11, a capability raise: the desktop portal's EIS connection as a third WaylandSink with the portal grant fact and the permissions request (U28).
-# PR12 427/70270, +12/+2443 over PR11 (415/67827), the same capability raise rebuilt on the final PR8: the portal grant request lives with the permissions, and the sweep takes the portal route through the shared sink sweep.
 LINUX_RUNTIME_FILE_BUDGET = 428
-LINUX_RUNTIME_LINE_BUDGET = 70614
+LINUX_RUNTIME_LINE_BUDGET = 70865
+
+KILL_ALLOWED = {
+    "crates/linux/src/system/process/signal.rs",
+    "crates/linux/src/system/process/bounded_command.rs",
+    "crates/linux/src/system/process/interrupt_forwarding.rs",
+}
+KILL_CALL = re.compile(r"(?<![A-Za-z0-9_])libc\s*::\s*kill\s*\(|rustix\s*::\s*process\s*::\s*kill_process[A-Za-z_]*\s*\(")
+CONTROL_HOME = "crates/linux/src/system/x11/control/control_send.rs"
+CONTROL_CALLERS = ("crates/linux/src/system/window/window_op", "crates/linux/src/system/focus/")
+CONTROL_CALL = re.compile(r"(?<![A-Za-z0-9_])(?:write_window|activate_window)\s*\(")
+DELIVER_PLAN = "crates/linux/src/input/deliver.rs"
+DISPATCH_PLAN = "crates/linux/src/actions/dispatch.rs"
+CONSENT_ENTRY_POINTS = (
+    (DELIVER_PLAN, ("mouse_event", "drag")),
+    (DISPATCH_PLAN, ()),
+    ("crates/linux/src/actions/window_click.rs", ()),
+    ("crates/linux/src/system/focus/key_dispatch.rs", ()),
+    ("crates/linux/src/system/focus/escape_popup.rs", ()),
+    ("crates/linux/src/system/shell/open.rs", ()),
+)
+OWNER_DATA_CONTROL = "crates/linux/src/input/clipboard/owner/owner_data_control.rs"
+OWNER_SPAWN = re.compile(r"(?:std\s*::\s*)?thread\s*::\s*spawn\s*\(")
+PREDICTABLE_TEMP = re.compile(r"std::env\s*::\s*temp_dir\s*\(\s*\)[\s\S]{0,200}?std::process\s*::\s*id\s*\(\s*\)")
+ATOMIC_PRIVATE_DIR = re.compile(r"DirBuilder[\s\S]{0,80}mode\s*\(\s*0o700\s*\)[\s\S]{0,40}create\s*\(")
+RESOLVE_SAVED_REF = "crates/core/src/refs/resolve_saved_ref.rs"
 TEST_FILE = re.compile(r"(^|/)tests/|_tests\.rs$|test_support")
 TEST_MODULE = re.compile(r"#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]\s*(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+\w+\s*\{")
 
@@ -698,6 +703,7 @@ def check(repo):
                        f"{LINUX_RUNTIME_FILE_BUDGET}/{LINUX_RUNTIME_LINE_BUDGET}; lower the budget to "
                        f"{measured_files}/{measured_lines}")
     linux_session_checks(repo, sources, linux_reached, err)
+    linux_invariant_checks(repo, sources, linux_reached, declared, err)
     linux_shape_checks(repo, sources, linux_reached, err)
     return errors
 
@@ -874,6 +880,98 @@ def resolve_trait(impl_rel, prefix, name, code, defs):
     return found[0] if len(found) == 1 else None
 
 
+def linux_invariant_checks(repo, sources, reached, declared, err):
+    """G20-G24: the Linux state machines and security invariants, read off the real sources."""
+    def rel_of(f):
+        return os.path.relpath(f, repo).replace(os.sep, "/")
+
+    def body_of(code, name):
+        m = re.search(rf"(?<![A-Za-z0-9_])fn\s+{name}\s*[<(]", code)
+        if not m:
+            return None
+        brace = code.find("{", m.end())
+        return code[m.start():balanced(code, brace)] if brace >= 0 else None
+
+    def match_arm(code, arrow):
+        i = arrow + 2
+        while i < len(code) and code[i] in " \t\n:":
+            i += 1
+        if i < len(code) and code[i] == "{":
+            return code[i:balanced(code, i)]
+        depth, j = 0, i
+        while j < len(code):
+            ch = code[j]
+            if ch in "([{":
+                depth += 1
+            elif ch in ")]}":
+                if depth == 0:
+                    break
+                depth -= 1
+            elif ch == "," and depth == 0:
+                break
+            j += 1
+        return code[i:j]
+
+    for f in sorted(reached):
+        rel = rel_of(f)
+        code = sources[f].code
+        for m in KILL_CALL.finditer(code):
+            if rel not in KILL_ALLOWED:
+                err("G20", f"{rel} signals a process outside the process-control home "
+                           f"{sorted(KILL_ALLOWED)}; a start-time or identity check must not be bypassed")
+        if rel != CONTROL_HOME:
+            for m in CONTROL_CALL.finditer(code):
+                if not rel.startswith(CONTROL_CALLERS):
+                    err("G21", f"{rel} calls {m.group(0).strip()} outside {CONTROL_CALLERS}; "
+                               "the surface-read transaction owns the window write")
+
+    consent = os.path.join(repo, "crates/linux/src/system/process/consent_surface.rs")
+    if consent in sources:
+        for rel, named in CONSENT_ENTRY_POINTS:
+            full = os.path.join(repo, rel)
+            if full not in sources:
+                continue
+            code = sources[full].code
+            if "consent_surface" not in code:
+                err("G22", f"{rel} never reaches consent_surface; every input and action entry point must refuse consent dialogs")
+            for name in named:
+                body = body_of(code, name)
+                if body is None or "consent_surface" not in body:
+                    err("G22", f"{rel}::{name} does not reach consent_surface before delivery")
+
+    owner = os.path.join(repo, OWNER_DATA_CONTROL)
+    if owner in sources:
+        for m in OWNER_SPAWN.finditer(sources[owner].code):
+            err("G22", f"{OWNER_DATA_CONTROL} spawns a thread for the owner write; the bound must be polled in-line, "
+                       "not handed to a thread (Finding #53)")
+
+    for f in sorted(sources):
+        rel = rel_of(f)
+        if not rel.startswith("crates/linux/src/"):
+            continue
+        decl = declared.get(os.path.normpath(f))
+        test_like = rel.endswith("_tests.rs") or "/test_support/" in rel or (decl is not None and decl[1])
+        if test_like and PREDICTABLE_TEMP.search(sources[f].code) and not ATOMIC_PRIVATE_DIR.search(sources[f].code):
+            err("G23", f"{rel} builds a shared temp path from the process id; another user can precreate it. "
+                       "Use the private ScratchDir helper")
+
+    resolve = os.path.join(repo, RESOLVE_SAVED_REF)
+    if resolve in sources:
+        code = sources[resolve].code
+        if "FullPredicate" not in code:
+            err("G24", f"{RESOLVE_SAVED_REF} judges a saved ref without FullPredicate")
+        for m in re.finditer(r"(?<![A-Za-z0-9_])is_dead_element_token\s*\(", code):
+            guard_end = code.find("=>", m.end())
+            if guard_end < 0 or ";" in code[m.end():guard_end]:
+                continue
+            arm = match_arm(code, guard_end)
+            if arm is not None and "FullPredicate" not in arm:
+                err("G24", f"{RESOLVE_SAVED_REF} falls back on a dead token without FullPredicate in the "
+                           "is_dead_element_token arm; resolve_by_proof alone re-lands on the predicate"
+                           "\'s twin (Finding #55)")
+
+
+
 def linux_shape_checks(repo, sources, reached, err):
     defined, impls, passes = {}, [], {}
     for f in sorted(reached):
@@ -1043,8 +1141,6 @@ PLANTS = {
 }
 PLANTS["G12"] = [
     ("providers/macos/provider.sh", "#!/bin/sh\nsocat TCP-LISTEN:9000,fork EXEC:sh\n"),
-    ("providers/linux/provider.sh", "#!/bin/sh\nsocat TCP-LISTEN:9000,fork EXEC:sh\n"),
-    ("providers/linux/session.sh", "#!/bin/sh\nsocat UNIX-LISTEN:/tmp/s.sock,fork EXEC:sh\n"),
     ("providers/macos/vmhost.swift", "import Network\nlet l = try NWListener(using: .tcp)\n"),
     ("providers/macos/vmhost.swift", "let d = VZVirtioSocketDeviceConfiguration()\n"),
     ("providers/macos/guestagent.swift", "let fd = socket(AF_INET, SOCK_STREAM, 0)\n"),
@@ -1096,6 +1192,38 @@ DECLARE_INPUT_LEAK = {"crates/linux/src/input/mod.rs": "mod adapter;\nmod leak;\
 SUPPORT = {"G13": DECLARE_INPUT_LEAK, "G14": DECLARE_INPUT_LEAK, "G15": DECLARE_INPUT_LEAK, "G16": DECLARE_LEAK, "G17": DECLARE_LEAK, "G19": {"crates/linux/src/tree/mod.rs": "mod adapter;\nmod extra;\n"},
            "G2": {"crates/core/custom.rs": "fn main() {}\n"},
            "G8": {"crates/linux/src/input/real_tests.rs": "impl SystemOps for crate::adapter::A {}\n"}}
+
+
+PLANTS.update({
+    "G20": [("crates/linux/src/system/kill.rs", "fn f() { unsafe { libc::kill(-1, 9); } }\n")],
+    "G21": [("crates/linux/src/input/leak.rs", "fn f() { activate_window(caps, 1); }\n")],
+    "G22": [("crates/linux/src/input/deliver.rs", "fn mouse_event() {}\nfn drag() {}\n"),
+            ("crates/linux/src/actions/dispatch.rs", "fn f() {}\n"),
+            ("crates/linux/src/actions/window_click.rs", "fn f() {}\n"),
+            ("crates/linux/src/system/focus/key_dispatch.rs", "fn f() {}\n"),
+            ("crates/linux/src/system/focus/escape_popup.rs", "fn f() {}\n"),
+            ("crates/linux/src/system/shell/open.rs", "fn f() {}\n"),
+            ("crates/linux/src/input/clipboard/owner/owner_data_control.rs",
+             "fn f() { std::thread::spawn(move || write_bounded(fd, &bytes)); }\n")],
+    "G23": [("crates/linux/src/tree/temp_tests.rs",
+             'fn f() { let d = std::env::temp_dir().join(format!("ad-{}", std::process::id())); std::fs::create_dir_all(&d).unwrap(); }\n')],
+    "G24": [("crates/core/src/refs/resolve_saved_ref.rs",
+             "use x::FullPredicate;\nfn resolve_saved_ref_landing() {\n"
+             "    match go(e) {\n"
+             "        Err(error) if is_dead_element_token(&error) => { resolve_by_proof(adapter, &tokenless, deadline, lease) }\n"
+             "        Err(error) => Err(error),\n"
+             "    }\n}\n")],
+})
+
+SUPPORT.update({
+    "G20": {"crates/linux/src/system/mod.rs": "mod adapter;\nmod kill;\n"},
+    "G21": {"crates/linux/src/input/mod.rs": "mod adapter;\nmod leak;\n"},
+    "G22": {"crates/linux/src/input/mod.rs": "mod adapter;\nmod deliver;\n",
+            "crates/linux/src/actions/mod.rs": "mod adapter;\nmod dispatch;\n",
+            "crates/linux/src/system/mod.rs": "mod adapter;\nmod process;\n",
+            "crates/linux/src/system/process/mod.rs": "mod consent_surface;\n",
+            "crates/linux/src/system/process/consent_surface.rs": "fn refuse_at() {}\n"},
+})
 
 
 def self_test():
@@ -1271,6 +1399,47 @@ def self_test():
         build({})
         if not [e for e in check(tmp) if e.startswith("G12:") and "no longer opens a socket" in e]:
             raise SystemExit("self-test: a stale PROVIDERS_SOCKET_ALLOWLIST entry was not reported")
+        build({"crates/linux/src/system/mod.rs": "mod adapter;\nmod process;\n",
+               "crates/linux/src/system/process/mod.rs": "mod bounded_command;\n",
+               "crates/linux/src/system/process/bounded_command.rs": "fn f() { unsafe { libc::kill(-1, 9); } }\n"})
+        if fires("G20"):
+            raise SystemExit("self-test: G20 fired inside an allowed process-control home")
+        build({"crates/linux/src/system/mod.rs": "mod adapter;\nmod window;\n",
+               "crates/linux/src/system/window/mod.rs": "mod window_op;\n",
+               "crates/linux/src/system/window/window_op.rs": "fn f() { write_window(caps, 1); }\n"})
+        if fires("G21"):
+            raise SystemExit("self-test: G21 fired inside the surface-read transaction")
+        build({**SUPPORT["G22"],
+               "crates/linux/src/input/deliver.rs":
+               "fn mouse_event() { consent_surface::refuse_at(); }\nfn drag() { consent_surface::refuse_at(); }\n"})
+        if fires("G22"):
+            raise SystemExit("self-test: G22 fired for a delivery plan that refuses consent surfaces")
+        build({**SUPPORT["G22"],
+               "crates/linux/src/input/clipboard/owner/owner_data_control.rs":
+               "fn f() { loop { if write_bounded(fd, &bytes) { break; } } }\n"})
+        if fires("G22"):
+            raise SystemExit("self-test: G22 fired for a spawn-free bounded owner write")
+        build({**SUPPORT["G22"],
+               "crates/linux/src/system/focus/key_dispatch.rs":
+               "fn f() { consent_surface::refuse_consent_surface(pid, deadline); }\n"})
+        if fires("G22"):
+            raise SystemExit("self-test: G22 fired for a key dispatch that refuses consent surfaces")
+        build({"crates/linux/src/tree/temp_tests.rs":
+               'fn f() { let d = std::env::temp_dir().join("x"); DirBuilder::new().mode(0o700).create(&d).unwrap(); }\n'})
+        if fires("G23"):
+            raise SystemExit("self-test: G23 fired for an atomically created 0700 directory")
+        build({"crates/core/src/refs/resolve_saved_ref.rs":
+               "use x::FullPredicate;\nfn resolve_saved_ref_landing() {\n"
+               "    match go(e) {\n"
+               "        Err(error) if is_dead_element_token(&error) => {\n"
+               "            if FullPredicate::of_entry(entry).mask() == 0 { return Err(error); }\n"
+               "            resolve_by_proof(adapter, &tokenless, deadline, lease)\n"
+               "        }\n"
+               "        Err(error) => Err(error),\n"
+               "    }\n}\n"})
+        if fires("G24"):
+            raise SystemExit("self-test: G24 fired for a dead-token arm that checks FullPredicate")
+
     finally:
         SINGLE_IMPL_TRAIT_ALLOWLIST, PASSTHROUGH_ALLOWLIST = saved_shape
         CORE_OS_ALLOWLIST = saved

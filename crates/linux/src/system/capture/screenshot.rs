@@ -42,7 +42,7 @@ pub(crate) fn capture_with(
     target: ScreenshotTarget,
     deadline: Deadline,
 ) -> Result<ImageBuffer, AdapterError> {
-    if matches!(route, Route::PortalScreenshot)
+    if matches!(route, Route::PortalScreenshot | Route::WlScreenCopy)
         && !matches!(target, ScreenshotTarget::ExactWindow(_))
         && let Some(image) = prefer_copy(copy_screen(cx.caps(), &target, deadline))?
     {
@@ -50,6 +50,8 @@ pub(crate) fn capture_with(
     }
     match (route, target) {
         (Route::PortalScreenshot, target) => capture_wayland(&target, consent_deadline(deadline)?),
+        (Route::WlScreenCopy, ScreenshotTarget::ExactWindow(_)) => Err(window_unsupported()),
+        (Route::WlScreenCopy, _) => Err(AdapterError::not_supported("wayland_screen_copy")),
         (Route::X11(_), ScreenshotTarget::ExactWindow(window)) => {
             window::capture(cx, &window, false, deadline)
         }
@@ -59,6 +61,7 @@ pub(crate) fn capture_with(
             | Route::VirtualDevices
             | Route::PortalEis
             | Route::WlClipboardTool
+            | Route::WlDataControl
             | Route::Unknown
             | Route::Unavailable(_),
             _,
@@ -113,7 +116,9 @@ pub(crate) fn capture_frame_with(
         | Route::VirtualDevices
         | Route::PortalEis
         | Route::PortalScreenshot
+        | Route::WlScreenCopy
         | Route::WlClipboardTool
+        | Route::WlDataControl
         | Route::Unknown
         | Route::Unavailable(_) => Err(window_unsupported()),
     }
@@ -134,7 +139,9 @@ fn with_capturer<T>(
         | Route::VirtualDevices
         | Route::PortalEis
         | Route::PortalScreenshot
+        | Route::WlScreenCopy
         | Route::WlClipboardTool
+        | Route::WlDataControl
         | Route::Unknown
         | Route::Unavailable(_) => run(&cx),
     }
@@ -146,7 +153,7 @@ pub(crate) fn screenshot(
     deadline: Deadline,
 ) -> Result<ImageBuffer, AdapterError> {
     let caps = SessionCapabilities::current();
-    let route = capture_route(&caps).map_err(AdapterError::unsent)?;
+    let route = capture_route(&caps, deadline).map_err(AdapterError::unsent)?;
     with_capturer(&caps, bus, &route, deadline, |cx| {
         capture_with(cx, &route, target, deadline)
     })
@@ -159,7 +166,7 @@ pub(crate) fn screenshot_window_frame(
     deadline: Deadline,
 ) -> Result<ImageBuffer, AdapterError> {
     let caps = SessionCapabilities::current();
-    let route = capture_route(&caps).map_err(AdapterError::unsent)?;
+    let route = capture_route(&caps, deadline).map_err(AdapterError::unsent)?;
     with_capturer(&caps, bus, &route, deadline, |cx| {
         capture_frame_with(cx, &route, window, deadline)
     })

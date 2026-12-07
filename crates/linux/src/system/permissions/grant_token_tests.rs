@@ -1,9 +1,8 @@
 use super::*;
+use crate::system::test_support::scratch_dir::ScratchDir;
 
-fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("ad-grant-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    dir
+fn scratch(name: &str) -> ScratchDir {
+    ScratchDir::new(&format!("ad-grant-{name}"))
 }
 
 #[test]

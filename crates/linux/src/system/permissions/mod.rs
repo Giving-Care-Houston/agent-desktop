@@ -4,7 +4,6 @@ use agent_desktop_core::{AdapterError, Deadline, ErrorCode, PermissionReport, Pe
 
 pub(crate) mod consent_helper;
 pub(crate) mod consent_record;
-pub(crate) mod grant_request;
 pub(crate) mod grant_token;
 
 use crate::system::SharedBus;
@@ -22,10 +21,11 @@ pub(crate) fn report(
 ) -> Result<PermissionReport, AdapterError> {
     crate::input::held_sweep::sweep(deadline);
     let caps = SessionCapabilities::current();
+    let probe_deadline = deadline.capped(CAPTURE_PROBE_SLICE);
     let capture = capture_availability(probe_capture(
-        &capture_route(&caps),
+        &capture_route(&caps, probe_deadline),
         &DisplayGrabber::new(&caps),
-        deadline.capped(CAPTURE_PROBE_SLICE),
+        probe_deadline,
     ));
     let mut report = report_from_probe(probe_accessibility(bus, deadline), capture)?;
     report.automation = automation(&caps, deadline);

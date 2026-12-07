@@ -46,16 +46,24 @@ fn every_facts() -> Vec<Facts> {
     for remote_desktop in FACTS {
         for portal_screenshot in FACTS {
             for wl_clipboard_tools in FACTS {
-                for virtual_keyboard in FACTS {
-                    for virtual_pointer in FACTS {
-                        all.push(Facts {
-                            remote_desktop,
-                            portal_screenshot,
-                            wl_clipboard_tools,
-                            virtual_keyboard,
-                            virtual_pointer,
-                            portal_grant: ServiceFact::Unread,
-                        });
+                for native_capture in FACTS {
+                    for native_clipboard in FACTS {
+                        for virtual_keyboard in FACTS {
+                            for virtual_pointer in FACTS {
+                                for portal_grant in FACTS {
+                                    all.push(Facts {
+                                        remote_desktop,
+                                        portal_screenshot,
+                                        wl_clipboard_tools,
+                                        native_capture,
+                                        native_clipboard,
+                                        virtual_keyboard,
+                                        virtual_pointer,
+                                        portal_grant,
+                                    });
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -125,18 +133,32 @@ fn status_agrees_with_the_delivery_decision_for_every_record_and_fact() {
 }
 
 #[test]
-fn a_wayland_capture_is_unavailable_when_the_portal_is_known_absent() {
+fn a_wayland_capture_reports_unavailable_only_when_no_capture_service_is_known() {
     let caps = SessionCapabilities::for_test(DesktopTransport::Wayland(PathBuf::from("/wl")), None);
-    let capture = |fact| {
+    let capture = |portal, native| {
         let facts = Facts {
-            portal_screenshot: fact,
-            ..Facts::UNREAD
+            portal_screenshot: portal,
+            native_capture: native,
+            ..Facts::filled(ServiceFact::Absent)
         };
         surface(&caps, &facts, true)["routes"]["capture"].clone()
     };
-    assert_eq!(capture(ServiceFact::Absent), "unavailable");
-    assert_eq!(capture(ServiceFact::Present), "headed_only");
-    assert_eq!(capture(ServiceFact::Unread), "headed_only");
+    assert_eq!(
+        capture(ServiceFact::Absent, ServiceFact::Absent),
+        "unavailable"
+    );
+    assert_eq!(
+        capture(ServiceFact::Absent, ServiceFact::Present),
+        "headed_only"
+    );
+    assert_eq!(
+        capture(ServiceFact::Present, ServiceFact::Absent),
+        "headed_only"
+    );
+    assert_eq!(
+        capture(ServiceFact::Absent, ServiceFact::Unread),
+        "headed_only"
+    );
 }
 
 #[test]
@@ -195,4 +217,20 @@ fn a_server_that_died_is_proved_again_and_stops_answering() {
     caps.forget_x11_answer();
     caps.answer_x11_with(":9999", deadline, dead)
         .expect_err("the dead server no longer answers");
+}
+
+#[test]
+fn a_portal_free_wlroots_session_reports_native_capture_and_clipboard() {
+    let caps = SessionCapabilities::for_test(DesktopTransport::Wayland(PathBuf::from("/wl")), None);
+    let facts = Facts {
+        portal_screenshot: ServiceFact::Absent,
+        native_capture: ServiceFact::Present,
+        wl_clipboard_tools: ServiceFact::Absent,
+        native_clipboard: ServiceFact::Present,
+        ..Facts::filled(ServiceFact::Absent)
+    };
+    let value = surface(&caps, &facts, false);
+    assert_eq!(value["display"], "wayland");
+    assert_eq!(value["routes"]["capture"], "headed_only");
+    assert_eq!(value["routes"]["clipboard"], "headed_only");
 }

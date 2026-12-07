@@ -11,6 +11,9 @@ use crate::input::physical::target_world::LiveWorld;
 use crate::system::display::display_error::display_cause_error;
 use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
 use crate::system::display::session_route::{Intent, Route};
+use crate::system::process::consent_surface::{
+    refuse_consent_surface, refuse_focused_consent_surface,
+};
 use crate::system::process::process_lookup::Lookup;
 use crate::system::window::window_ops::{require_complete_frames, windows_of_process};
 use crate::system::x11::stacking::types::StackingSource;
@@ -270,6 +273,8 @@ pub(crate) fn press_key_for_app(
         .map_err(|error| error.with_disposition(DeliverySemantics::not_delivered()))?;
     let keys = KeyTxn { bus };
     let deadline = lease.deadline();
+    refuse_consent_surface(process.pid.get(), deadline)?;
+    let focus = caps.clone();
     press_in(Press {
         physical: &LiveWorld::with_caps(bus, lease, caps),
         process: &process,
@@ -280,6 +285,7 @@ pub(crate) fn press_key_for_app(
         gates: Gates {
             check: &|route| {
                 require_process(&process)?;
+                refuse_focused_consent_surface(&focus, deadline)?;
                 require_active(&keys, route, &process, None, deadline)
             },
             settled: &|| require_process(&process),
@@ -320,7 +326,9 @@ pub(crate) fn press_key_for_window(
     let keys = KeyTxn { bus };
     let deadline = lease.deadline();
     let process = ProcessIdentity::new(window.pid, instance);
+    refuse_consent_surface(window.pid.get(), deadline)?;
     let receiver = window_client(bus, &caps, window, deadline)?;
+    let focus = caps.clone();
     press_in(Press {
         physical: &LiveWorld::with_caps(bus, lease, caps),
         process: &process,
@@ -331,6 +339,7 @@ pub(crate) fn press_key_for_window(
         gates: Gates {
             check: &|route| {
                 require_process(&process)?;
+                refuse_focused_consent_surface(&focus, deadline)?;
                 require_active(&keys, route, &process, Some(window), deadline)
             },
             settled: &|| require_process(&process),

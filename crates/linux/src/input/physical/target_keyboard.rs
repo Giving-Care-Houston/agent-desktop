@@ -181,7 +181,9 @@ pub(crate) fn key_sender(route: &Route) -> KeySender {
         | Route::VirtualDevices
         | Route::PortalEis
         | Route::PortalScreenshot
+        | Route::WlScreenCopy
         | Route::WlClipboardTool
+        | Route::WlDataControl
         | Route::Unknown
         | Route::Unavailable(_) => KeySender::Keysyms,
     }
@@ -229,7 +231,9 @@ pub(crate) fn physical_step(route: &Route, operation: &'static str) -> ActionSte
         (
             Route::MutterRemoteDesktop
             | Route::PortalScreenshot
+            | Route::WlScreenCopy
             | Route::WlClipboardTool
+            | Route::WlDataControl
             | Route::Unknown
             | Route::Unavailable(_),
             true,
@@ -237,7 +241,9 @@ pub(crate) fn physical_step(route: &Route, operation: &'static str) -> ActionSte
         (
             Route::MutterRemoteDesktop
             | Route::PortalScreenshot
+            | Route::WlScreenCopy
             | Route::WlClipboardTool
+            | Route::WlDataControl
             | Route::Unknown
             | Route::Unavailable(_),
             false,

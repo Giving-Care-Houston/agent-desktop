@@ -11,8 +11,7 @@ use agent_desktop_core::{AdapterError, Deadline, ErrorCode};
 use super::consent_record::{
     ConsentResult, clear_pending, clear_result, now_ms, pending_alive, write_pending, write_result,
 };
-use super::grant_request::request_carries_input;
-use super::grant_token::token_dir;
+use super::grant_token::{read_in, token_dir, write_in};
 use crate::input::clipboard::owner::owner_entry::{BUILD_IDENTITY_ENV, build_identity};
 use crate::input::clipboard::owner::owner_locate::locate_helper;
 use crate::input::clipboard::owner::owner_spawn::reap_when_done;
@@ -20,7 +19,6 @@ use crate::input::wayland::eis_session::{EisConnection, EisSession};
 use crate::input::wayland::eis_transport::EisWire;
 use crate::input::wayland::eis_wire::BusPortal;
 use crate::system::display::session_services::{Facts, ServiceFact};
-use crate::system::permissions::grant_request::save_issued;
 
 pub(crate) const MARKER_ENV: &str = "AGENT_DESKTOP_PORTAL_CONSENT";
 const BOUND: Duration = Duration::from_secs(120);
@@ -177,6 +175,32 @@ pub(crate) fn start(dir: &Path) -> Result<(), AdapterError> {
     ))
 }
 
+/// Whether the portal grant is the way input reaches this session: no
+/// compositor service carries the keyboard or the pointer.
+pub(crate) fn request_carries_input(facts: &Facts) -> bool {
+    [
+        facts.remote_desktop,
+        facts.virtual_keyboard,
+        facts.virtual_pointer,
+    ]
+    .iter()
+    .all(|fact| *fact == ServiceFact::Absent)
+}
+
+/// Whether the issued token is now stored in `dir`.
+pub(crate) fn save_issued(dir: Option<&Path>, token: Option<&str>) -> bool {
+    match (dir, token) {
+        (Some(dir), Some(token)) => {
+            read_in(dir).as_deref() == Some(token) || write_in(dir, token).is_ok()
+        }
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 #[path = "consent_helper_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "grant_request_tests.rs"]
+mod request_tests;
