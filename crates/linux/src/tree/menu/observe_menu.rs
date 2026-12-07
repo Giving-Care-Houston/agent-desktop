@@ -3,7 +3,6 @@ use agent_desktop_core::{
     ObservedTree, SnapshotSurface, WindowInfo,
 };
 
-use super::menu_identity::MenuIdentity;
 use crate::system::SharedBus;
 use crate::system::menu::menu_surface::{MenuPopup, popups_of};
 use crate::tree::element::ancestry;
@@ -140,7 +139,7 @@ pub(crate) fn observe_menu(
     let (subtree, mut stats) = crate::tree::observe::projection::project_with(
         walk,
         &limits,
-        &mut MenuIdentity::new(context),
+        Some(&context),
         displays.as_deref(),
         "",
     );

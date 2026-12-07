@@ -337,3 +337,7 @@ impl InputOps for LinuxAdapter {
 #[cfg(test)]
 #[path = "adapter_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "adapter_contract_tests.rs"]
+mod contract_tests;

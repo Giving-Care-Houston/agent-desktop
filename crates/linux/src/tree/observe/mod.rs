@@ -7,7 +7,6 @@ use agent_desktop_core::{
 
 use super::element::ancestry;
 use super::menu::observe_menu::observe_menu;
-use super::observe::decorate::{Decorate, Plain};
 use super::observe::projection::project_with;
 use super::observe::readiness::{Readiness, has_web_document};
 use super::observe::readiness_step::Step;
@@ -256,14 +255,14 @@ fn observe_with(
     request: &ObservationRequest,
     host: SettleHost<'_>,
 ) -> Result<ObservedTree, AdapterError> {
-    observe_decorated(root, request, host, &mut Plain, || None)
+    observe_decorated(root, request, host, None, || None)
 }
 
 fn observe_decorated(
     root: ObservationRoot<'_>,
     request: &ObservationRequest,
     mut host: SettleHost<'_>,
-    decorate: &mut dyn Decorate,
+    menu: Option<&super::menu::menu_context::MenuContext>,
     read_displays: impl FnOnce() -> Option<Vec<super::Extents>>,
 ) -> Result<ObservedTree, AdapterError> {
     let request = request.clone().validate()?;
@@ -285,8 +284,7 @@ fn observe_decorated(
     }
     let complete = walk.complete && settled;
     let displays = read_displays();
-    let (subtree, mut stats) =
-        project_with(walk, &limits, decorate, displays.as_deref(), host.guid);
+    let (subtree, mut stats) = project_with(walk, &limits, menu, displays.as_deref(), host.guid);
     stats.reads.health.deadline_exhausted += u64::from(!complete && request.deadline.is_expired());
     stats.elapsed_us = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
     ObservedTree::from_roots(
@@ -318,24 +316,19 @@ pub(crate) fn observe_tree(
         if element.is_menu_target() {
             let context = super::menu::menu_context::for_element(bus, element, request.deadline)?
                 .ok_or_else(super::menu::menu_resolve::menu_closed)?;
-            return observe_tree_with(
-                bus,
-                root,
-                request,
-                &mut super::menu::menu_identity::MenuIdentity::new(context),
-            );
+            return observe_tree_with(bus, root, request, Some(&context));
         }
     }
-    observe_tree_with(bus, root, request, &mut Plain)
+    observe_tree_with(bus, root, request, None)
 }
 
-/// `observe_tree` for a root that is not routed by surface, with a hook that
-/// may decorate the projected nodes and append its own.
-pub(crate) fn observe_tree_with(
+/// `observe_tree` for a root that is not routed by surface, with the
+/// retained-object stamp of an open menu when `menu` is given.
+fn observe_tree_with(
     bus: &SharedBus,
     root: ObservationRoot<'_>,
     request: &ObservationRequest,
-    decorate: &mut dyn Decorate,
+    menu: Option<&super::menu::menu_context::MenuContext>,
 ) -> Result<ObservedTree, AdapterError> {
     let guid = token_scope::guid_for(bus, &root, request.deadline);
     let mut walker = |element: &AtspiElement, limits: &WalkLimits, deadline: Deadline, purpose| {
@@ -365,7 +358,7 @@ pub(crate) fn observe_tree_with(
             stopped: &crate::system::process::proc_stat::is_stopped,
             pause: &mut pause,
         },
-        decorate,
+        menu,
         || match displays.finish(request.deadline.capped(std::time::Duration::ZERO)) {
             Some(Ok(monitors)) => {
                 Some(monitors.into_iter().map(|monitor| monitor.bounds).collect())
@@ -375,7 +368,6 @@ pub(crate) fn observe_tree_with(
     )
 }
 
-pub(crate) mod decorate;
 pub(super) mod node_evidence;
 pub(super) mod observation;
 pub(super) mod observed_read;

@@ -383,7 +383,7 @@ fn optional_display_completion_runs_after_the_accessibility_walk() {
             stopped: &|_| false,
             pause: &mut |_| {},
         },
-        &mut super::Plain,
+        None,
         || {
             assert!(walked.get(), "optional display reads cannot block the walk");
             None

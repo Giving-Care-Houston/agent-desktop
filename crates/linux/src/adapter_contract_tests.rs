@@ -1,0 +1,116 @@
+use agent_desktop_core::{
+    ActionResult, AdapterError, AppError, ErrorCode, ErrorPayload, InteractionPolicy, Response,
+};
+use serde_json::{Map, Value};
+
+use crate::actions::popup_verify::confirm;
+use crate::actions::select::miss_error;
+use crate::actions::select::select_index;
+use crate::actions::select::select_search::Search;
+use crate::actions::write::text_write::{editable_text_ignored, write_ignored};
+use crate::input::backend;
+use crate::input::keyboard::keysym_step::KeysymStep;
+use crate::input::physical::frame_active::window_inactive;
+use crate::input::release_state::ReleaseState;
+use crate::input::standalone::reject_standalone;
+use crate::input::wayland::keysym_send::{pointer_refusal, with_progress};
+use crate::input::wayland::layout::refuse_unreachable;
+use crate::system::capture::wayland_crop;
+use crate::system::display::backend::mutter::unknown_transform;
+use crate::system::display::display_cause::Cause;
+use crate::system::display::display_server::DisplayServer;
+use crate::system::display::display_unavailable::Unavailable;
+use crate::system::display::unreachable;
+use crate::tree::AtspiElement;
+use crate::tree::resolve::resolve_errors::no_candidate;
+
+const GOLDEN: &str = include_str!("../../../tests/fixtures/linux-contract-details.json");
+
+fn envelope(error: AdapterError) -> Value {
+    let payload = ErrorPayload::from_app_error(&AppError::Adapter(error));
+    let response = serde_json::to_value(Response::err("contract", payload)).expect("serializes");
+    response["error"].clone()
+}
+
+fn not_configured() -> Unavailable {
+    Unavailable {
+        cause: Cause::NotConfigured,
+        detail: String::new(),
+    }
+}
+
+fn stopped_delivery() -> AdapterError {
+    AdapterError::new(ErrorCode::ActionFailed, "delivery stopped")
+}
+
+fn unseen_popup() -> AdapterError {
+    let result = ActionResult::satisfied_without_delivery("expand");
+    confirm(result, Some(true), &[], Some(&[]), || None).expect_err("no popup")
+}
+
+fn unmapped_character() -> AdapterError {
+    let step = KeysymStep {
+        keysym: 0x00e9,
+        down: true,
+    };
+    refuse_unreachable(&[step]).expect_err("outside the layout")
+}
+
+fn current() -> Vec<(&'static str, AdapterError)> {
+    vec![
+        ("resolve_no_candidate", no_candidate()),
+        ("selection_index_unproven", select_index::unproven()),
+        ("wayland_session", pointer_refusal("A click")),
+        ("window_active", window_inactive(Some(false))),
+        ("display_mapping", wayland_crop::unproven()),
+        ("monitor_transform", unknown_transform(9)),
+        (
+            "physical_delivery_started",
+            backend::select(DisplayServer::Unavailable(not_configured())).expect_err("no display"),
+        ),
+        ("raw_input_emitted", reject_standalone("key-down")),
+        (
+            "requires_daemon_owned_transaction",
+            reject_standalone("mouse-down"),
+        ),
+        ("delivered_events", with_progress(stopped_delivery(), 3)),
+        (
+            "emergency_release_posted",
+            ReleaseState::resumed(2, true).enrich_error(stopped_delivery(), "Release the keys"),
+        ),
+        (
+            "emergency_release_acknowledged",
+            ReleaseState::resumed(2, true).enrich_error(stopped_delivery(), "Release the keys"),
+        ),
+        ("write_ignored", write_ignored()),
+        (
+            "toolkit_ignores_editable_text",
+            editable_text_ignored(InteractionPolicy::headed(), "type"),
+        ),
+        ("character_outside_layout", unmapped_character()),
+        (
+            "search_incomplete",
+            miss_error(&Search::<AtspiElement>::Incomplete),
+        ),
+        ("popup_not_observed", unseen_popup()),
+        ("display_unavailable", unreachable(not_configured())),
+    ]
+}
+
+#[test]
+fn every_contract_string_matches_its_golden_entry() {
+    let golden: Map<String, Value> = serde_json::from_str(GOLDEN).expect("fixture parses");
+    let actual = current();
+    let mut names: Vec<&str> = actual.iter().map(|(name, _)| *name).collect();
+    names.sort_unstable();
+    let mut golden_names: Vec<&str> = golden.keys().map(String::as_str).collect();
+    golden_names.sort_unstable();
+    assert_eq!(
+        names, golden_names,
+        "fixture entries and contract names differ"
+    );
+    for (name, error) in actual {
+        let produced = envelope(error);
+        assert_eq!(&produced, &golden[name], "contract entry {name} changed");
+    }
+}

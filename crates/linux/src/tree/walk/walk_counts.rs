@@ -9,13 +9,11 @@ pub(crate) struct WalkCounts {
     pub(crate) cycles_skipped: u64,
     pub(crate) wrapper_nodes: u64,
     pub(crate) max_logical_depth: usize,
-    pub(crate) met_web_document: bool,
 }
 
 impl WalkCounts {
     pub(in crate::tree) fn note_node(&mut self, class: NodeClass, logical_depth: usize) {
         self.wrapper_nodes += u64::from(class.wrapper);
-        self.met_web_document |= class.web_document;
         self.max_logical_depth = self.max_logical_depth.max(logical_depth);
     }
 

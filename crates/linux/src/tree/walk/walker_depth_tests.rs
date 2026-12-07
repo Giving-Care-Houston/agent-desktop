@@ -286,7 +286,6 @@ fn a_web_document_marks_every_node_below_it() {
         _ => read_of(PUSH_BUTTON, "b", &["click"]),
     };
     let result = walk(&edges, nodes, &WalkLimits::default());
-    assert!(result.counts.met_web_document);
     let flags: Vec<bool> = std::iter::successors(Some(&result.root), |n| n.children.first())
         .map(|n| n.in_web_document)
         .collect();

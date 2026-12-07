@@ -4,10 +4,11 @@ use agent_desktop_core::{
     LocatorEvidence, LocatorField, LocatorRefEvidence, LocatorStats, ObservedSubtree, Rect,
 };
 
-use super::decorate::Decorate;
 use crate::tree::capabilities::action_names::capabilities;
 use crate::tree::capabilities::value_read::truncate_to_boundary;
 use crate::tree::element::element_token::encode;
+use crate::tree::menu::menu_context::MenuContext;
+use crate::tree::menu::menu_identity::stamp_retained_object;
 use crate::tree::vocabulary::resolve_vocabulary;
 use crate::tree::vocabulary::state_bits::{StateBits, TRANSIENT};
 use crate::tree::{Extents, Field, ObservedRead, Walk, WalkLimits, WalkedNode};
@@ -113,8 +114,7 @@ impl Projector<'_> {
     fn subtree(
         &mut self,
         node: WalkedNode<ObservedRead>,
-        is_root: bool,
-        decorate: &mut dyn Decorate,
+        menu: Option<&MenuContext>,
         visibility: &SnapshotVisibility,
     ) -> ObservedSubtree {
         let mut evidence = self.evidence_of(&node.payload, node.in_web_document);
@@ -128,22 +128,13 @@ impl Projector<'_> {
             source_index,
             ..
         } = node;
-        let after_own = children
-            .iter()
-            .map(|child| child.source_index + 1)
-            .max()
-            .unwrap_or(0)
-            .max(child_count.map_or(0, |count| count as usize));
-        let mut appended = decorate.decorate(&payload, &mut evidence, after_own);
-        let end = after_own + appended.len();
-        let mut children: Vec<ObservedSubtree> = children
-            .into_iter()
-            .map(|child| self.subtree(child, false, decorate, visibility))
-            .collect();
-        children.append(&mut appended);
-        if is_root {
-            children.append(&mut decorate.finish(end));
+        if let Some(context) = menu {
+            stamp_retained_object(context, &payload, &mut evidence);
         }
+        let children: Vec<ObservedSubtree> = children
+            .into_iter()
+            .map(|child| self.subtree(child, menu, visibility))
+            .collect();
         ObservedSubtree::new(evidence, children, !truncated, child_count)
             .with_source_child_index(source_index)
             .with_wrapper(wrapper)
@@ -187,19 +178,18 @@ pub(crate) fn project(
     walk: Walk<ObservedRead>,
     limits: &WalkLimits,
 ) -> (ObservedSubtree, LocatorStats) {
-    project_with(walk, limits, &mut super::decorate::Plain, None, "")
+    project_with(walk, limits, None, None, "")
 }
 
-/// `project`, with a hook that may decorate nodes and append its own, and the
-/// element tokens of bus instance `guid`.
+/// `project`, with the retained-object stamp of an open menu when `menu` is
+/// given, and the element tokens of bus instance `guid`.
 pub(crate) fn project_with(
     walk: Walk<ObservedRead>,
     limits: &WalkLimits,
-    decorate: &mut dyn Decorate,
+    menu: Option<&MenuContext>,
     displays: Option<&[Extents]>,
     guid: &str,
 ) -> (ObservedSubtree, LocatorStats) {
-    decorate.prepare(&walk.root);
     let mut projector = Projector {
         limits,
         guid,
@@ -216,7 +206,7 @@ pub(crate) fn project_with(
     projector.stats.reads.counts.observation_attempts = 1;
     projector.stats.reads.counts.child_reads = walk.node_count as u64;
     let visibility = SnapshotVisibility::new(&walk.root, displays);
-    let subtree = projector.subtree(walk.root, true, decorate, &visibility);
+    let subtree = projector.subtree(walk.root, menu, &visibility);
     (subtree, projector.stats)
 }
 
