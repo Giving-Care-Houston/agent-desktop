@@ -298,17 +298,22 @@ fn routed(
         Route::WlClipboardTool => {
             Ok(data_control_path(caps, deadline).map_or(Target::Tools, Target::DataControl))
         }
+        Route::WlDataControl => data_control_path(caps, deadline)
+            .map(Target::DataControl)
+            .ok_or_else(super::wayland::tools_missing),
         Route::Unavailable(Refusal::NoDisplay(cause)) => {
             Err(AdapterError::unsent(display_cause_error(&cause)))
         }
-        Route::Unavailable(Refusal::ServiceAbsent) => data_control_path(caps, deadline)
-            .map(Target::DataControl)
-            .ok_or_else(super::wayland::tools_missing),
+        Route::Unavailable(Refusal::ServiceAbsent) | Route::Unknown => {
+            data_control_path(caps, deadline)
+                .map(Target::DataControl)
+                .ok_or_else(super::wayland::tools_missing)
+        }
         Route::Unavailable(Refusal::WaylandSession)
         | Route::MutterRemoteDesktop
         | Route::VirtualDevices
         | Route::PortalScreenshot
-        | Route::Unknown => Err(AdapterError::internal(
+        | Route::WlScreenCopy => Err(AdapterError::internal(
             "The clipboard was routed to a service it does not use",
         )),
     }

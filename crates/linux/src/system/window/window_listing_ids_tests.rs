@@ -1,8 +1,8 @@
 use crate::system::app::app_names::{RuntimeTextStore, instance_stem};
 
 fn store(name: &str) -> (RuntimeTextStore, std::path::PathBuf) {
-    let dir = std::env::temp_dir().join(format!("ad-ids-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = crate::system::test_support::scratch_dir::ScratchDir::new(&format!("ad-ids-{name}"))
+        .into_path();
     (RuntimeTextStore::at(dir.clone()), dir)
 }
 

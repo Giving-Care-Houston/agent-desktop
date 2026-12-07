@@ -12,6 +12,16 @@ const MUTTER_REMOTE_DESKTOP: &str = "org.gnome.Mutter.RemoteDesktop";
 const BUS_DAEMON: &str = "org.freedesktop.DBus";
 const BUS_DAEMON_PATH: &str = "/org/freedesktop/DBus";
 const CLIPBOARD_TOOLS: [&str; 2] = ["wl-copy", "wl-paste"];
+const VIRTUAL_KEYBOARD_MANAGER: &str = "zwp_virtual_keyboard_manager_v1";
+const VIRTUAL_POINTER_MANAGER: &str = "zwlr_virtual_pointer_manager_v1";
+const NATIVE_CAPTURE_MANAGERS: [&str; 2] = [
+    "ext_image_copy_capture_manager_v1",
+    "zwlr_screencopy_manager_v1",
+];
+const NATIVE_CLIPBOARD_MANAGERS: [&str; 2] = [
+    "ext_data_control_manager_v1",
+    "zwlr_data_control_manager_v1",
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ServiceFact {
@@ -25,15 +35,19 @@ pub(crate) enum Service {
     RemoteDesktop,
     PortalScreenshot,
     WlClipboardTools,
+    NativeCapture,
+    NativeClipboard,
     VirtualKeyboard,
     VirtualPointer,
 }
 
 impl Service {
-    pub(crate) const ALL: [Self; 5] = [
+    pub(crate) const ALL: [Self; 7] = [
         Self::RemoteDesktop,
         Self::PortalScreenshot,
         Self::WlClipboardTools,
+        Self::NativeCapture,
+        Self::NativeClipboard,
         Self::VirtualKeyboard,
         Self::VirtualPointer,
     ];
@@ -44,6 +58,8 @@ pub(crate) struct Facts {
     pub(crate) remote_desktop: ServiceFact,
     pub(crate) portal_screenshot: ServiceFact,
     pub(crate) wl_clipboard_tools: ServiceFact,
+    pub(crate) native_capture: ServiceFact,
+    pub(crate) native_clipboard: ServiceFact,
     pub(crate) virtual_keyboard: ServiceFact,
     pub(crate) virtual_pointer: ServiceFact,
 }
@@ -56,6 +72,8 @@ impl Facts {
             remote_desktop: fact,
             portal_screenshot: fact,
             wl_clipboard_tools: fact,
+            native_capture: fact,
+            native_clipboard: fact,
             virtual_keyboard: fact,
             virtual_pointer: fact,
         }
@@ -66,6 +84,8 @@ impl Facts {
             Service::RemoteDesktop => &mut self.remote_desktop,
             Service::PortalScreenshot => &mut self.portal_screenshot,
             Service::WlClipboardTools => &mut self.wl_clipboard_tools,
+            Service::NativeCapture => &mut self.native_capture,
+            Service::NativeClipboard => &mut self.native_clipboard,
             Service::VirtualKeyboard => &mut self.virtual_keyboard,
             Service::VirtualPointer => &mut self.virtual_pointer,
         }
@@ -118,6 +138,18 @@ pub(crate) fn read_live(
             deadline,
         ),
         Service::WlClipboardTools => tools_fact(std::env::var_os("PATH").as_deref()),
+        Service::NativeCapture => match desktop {
+            super::session_capabilities::DesktopTransport::Wayland(path) => {
+                any_global_fact(path, &NATIVE_CAPTURE_MANAGERS, deadline)
+            }
+            _ => ServiceFact::Absent,
+        },
+        Service::NativeClipboard => match desktop {
+            super::session_capabilities::DesktopTransport::Wayland(path) => {
+                any_global_fact(path, &NATIVE_CLIPBOARD_MANAGERS, deadline)
+            }
+            _ => ServiceFact::Absent,
+        },
         Service::VirtualKeyboard => match desktop {
             super::session_capabilities::DesktopTransport::Wayland(path) => {
                 global_fact(path, VIRTUAL_KEYBOARD_MANAGER, deadline)
@@ -144,15 +176,21 @@ pub(crate) fn tools_fact(search_path: Option<&std::ffi::OsStr>) -> ServiceFact {
     }
 }
 
-const VIRTUAL_KEYBOARD_MANAGER: &str = "zwp_virtual_keyboard_manager_v1";
-const VIRTUAL_POINTER_MANAGER: &str = "zwlr_virtual_pointer_manager_v1";
-
 /// Whether the compositor on `path` advertises `interface`, read from the
 /// registry of the session. A compositor that answers nothing usable is unread.
 fn global_fact(path: &std::path::Path, interface: &str, deadline: Deadline) -> ServiceFact {
+    any_global_fact(path, &[interface], deadline)
+}
+
+/// Whether the compositor on `path` advertises any of `interfaces`, read from
+/// one registry pass. A compositor that answers nothing usable is unread.
+fn any_global_fact(path: &std::path::Path, interfaces: &[&str], deadline: Deadline) -> ServiceFact {
     match super::wayland_registry::SessionGlobals::new(path.to_path_buf()).read(deadline) {
         Ok(Some(record)) if record.is_valid() => {
-            if record.version_of(interface).is_some() {
+            if interfaces
+                .iter()
+                .any(|interface| record.version_of(interface).is_some())
+            {
                 ServiceFact::Present
             } else {
                 ServiceFact::Absent

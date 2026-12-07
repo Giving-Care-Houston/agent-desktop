@@ -186,3 +186,87 @@ fn a_keyboard_route_reads_the_remote_desktop_and_no_other_service() {
         assert!(services_read_for(intent).is_empty(), "{intent:?}");
     }
 }
+
+#[test]
+fn a_wayland_capture_prefers_the_portal_then_the_compositor_copy() {
+    let caps = wayland(None);
+    let facts = |portal, native| Facts {
+        portal_screenshot: portal,
+        native_capture: native,
+        ..Facts::filled(ServiceFact::Absent)
+    };
+    assert_eq!(
+        route_for(
+            &caps,
+            &facts(ServiceFact::Present, ServiceFact::Present),
+            Intent::Capture
+        ),
+        Route::PortalScreenshot
+    );
+    assert_eq!(
+        route_for(
+            &caps,
+            &facts(ServiceFact::Absent, ServiceFact::Present),
+            Intent::Capture
+        ),
+        Route::WlScreenCopy
+    );
+    assert_eq!(
+        route_for(
+            &caps,
+            &facts(ServiceFact::Absent, ServiceFact::Absent),
+            Intent::Capture
+        ),
+        Route::Unavailable(Refusal::ServiceAbsent)
+    );
+    assert_eq!(
+        route_for(
+            &caps,
+            &facts(ServiceFact::Absent, ServiceFact::Unread),
+            Intent::Capture
+        ),
+        Route::Unknown
+    );
+}
+
+#[test]
+fn a_wayland_clipboard_prefers_the_tools_then_the_compositor_data_control() {
+    let caps = wayland(None);
+    let facts = |tools, native| Facts {
+        wl_clipboard_tools: tools,
+        native_clipboard: native,
+        ..Facts::filled(ServiceFact::Absent)
+    };
+    assert_eq!(
+        route_for(
+            &caps,
+            &facts(ServiceFact::Present, ServiceFact::Present),
+            Intent::Clipboard
+        ),
+        Route::WlClipboardTool
+    );
+    assert_eq!(
+        route_for(
+            &caps,
+            &facts(ServiceFact::Absent, ServiceFact::Present),
+            Intent::Clipboard
+        ),
+        Route::WlDataControl
+    );
+    assert_eq!(
+        route_for(
+            &caps,
+            &facts(ServiceFact::Absent, ServiceFact::Absent),
+            Intent::Clipboard
+        ),
+        Route::Unavailable(Refusal::ServiceAbsent)
+    );
+    assert_eq!(
+        route_for(
+            &caps,
+            &facts(ServiceFact::Unread, ServiceFact::Absent),
+            Intent::Clipboard
+        ),
+        Route::Unknown
+    );
+}

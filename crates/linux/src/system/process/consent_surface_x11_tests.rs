@@ -17,7 +17,9 @@ const TEST: &str = "system::process::consent_surface::x11_tests::";
 /// An X11 display whose one window, at 0,0 and 200x150, is listed, stacked
 /// and active, and is owned by this process, which also owns a portal backend
 /// name on the session bus of the child that runs the check.
-fn consent_window(seam: &AtspiSeam) -> ((zbus::Connection, Seam), Vec<(String, String)>) {
+pub(super) fn consent_window(
+    seam: &AtspiSeam,
+) -> ((zbus::Connection, Seam), Vec<(String, String)>) {
     let (owner, _) = own_backend_name(seam);
     let display = Seam::start();
     display.declare_manager();
@@ -43,11 +45,11 @@ fn consent_window(seam: &AtspiSeam) -> ((zbus::Connection, Seam), Vec<(String, S
     ((owner, display), vec![variable])
 }
 
-fn x11(scene: &Scene) -> SessionCapabilities {
+pub(super) fn x11(scene: &Scene) -> SessionCapabilities {
     SessionCapabilities::for_test(DesktopTransport::X11Native(scene.variable("DISPLAY")), None)
 }
 
-fn lease(scene: &Scene) -> InteractionLease {
+pub(super) fn lease(scene: &Scene) -> InteractionLease {
     InteractionLease::guarded(scene.deadline(), ()).expect("a lease")
 }
 

@@ -6,11 +6,11 @@ description: How agent-desktop drives its own desktop from the host or inside th
 
 A sandbox gives an agent its own desktop. Its apps and accessibility tree are separate from yours, so the agent can work without interacting with your desktop. The sandbox separates the desktop, not the network or the host; [macOS VM](/desktop/sandboxes/macos#what-this-isolates) states exactly what it does and does not isolate.
 
-The `agent-desktop sandbox` commands manage local sandboxes through two providers: `macos` runs a macOS VM, and `linux` runs a private X11 desktop session on a Linux host. Start with [macOS VM setup](/desktop/sandboxes/macos) or [Linux private session](/desktop/sandboxes/linux). Windows has no local provider. [Vercel Sandbox](/desktop/sandboxes/vercel-sandbox) runs a hosted Linux microVM managed through the Vercel SDK instead.
+The `agent-desktop sandbox` commands manage local macOS VMs through the `macos` provider. Start with [macOS VM setup](/desktop/sandboxes/macos). Linux and Windows have no local provider. [Vercel Sandbox](/desktop/sandboxes/vercel-sandbox) runs a hosted Linux microVM managed through the Vercel SDK instead.
 
 ## How commands reach the sandbox
 
-The `macos` provider starts a VM. `sandbox exec` runs each command inside the guest through a guest agent and passes the guest command's stdout and exit status through without adding an envelope; a provider failure becomes a host error envelope. The guest has one state root shared by every `sandbox exec` call, so snapshots, refs, sessions, and traces stay in the guest, not the host.
+The local provider starts a VM. `sandbox exec` runs each command inside the guest through a guest agent and passes the guest command's stdout and exit status through without adding an envelope; a provider failure becomes a host error envelope. The guest has one state root shared by every `sandbox exec` call, so snapshots, refs, sessions, and traces stay in the guest, not the host.
 
 <Diagram name="sandboxes" title="How agent-desktop works with sandboxes" aspectRatio="720 / 468" />
 

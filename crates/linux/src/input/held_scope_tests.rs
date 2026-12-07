@@ -8,10 +8,9 @@ use super::{HeldScope, recordable_with, runtime_root_in};
 use crate::input::held_journal::HeldJournal;
 
 fn directory(name: &str, mode: u32) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("ad-scope-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    let _ = std::fs::remove_file(&dir);
-    std::fs::create_dir(&dir).expect("the directory");
+    let dir =
+        crate::system::test_support::scratch_dir::ScratchDir::new(&format!("ad-scope-{name}"))
+            .into_path();
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode)).expect("the mode");
     dir
 }

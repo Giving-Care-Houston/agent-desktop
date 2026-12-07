@@ -194,6 +194,10 @@ impl<S: HoldsRegistry> Link<S> {
         &self.registry
     }
 
+    pub(crate) fn connection_fd(&self) -> BorrowedFd<'_> {
+        self.connection.as_fd()
+    }
+
     /// One sync round trip. `Ok(false)` is a connection that broke.
     pub(crate) fn roundtrip(
         &mut self,
@@ -277,26 +281,6 @@ impl<S: HoldsRegistry> Link<S> {
             ))),
             _ => Ok(()),
         }
-    }
-
-    /// Flushes, then waits for the stream to become readable until `deadline` and takes in what
-    /// arrived. `Ok(true)` is a live connection, also when the deadline ran out with nothing to read.
-    pub(crate) fn pump(&mut self, state: &mut S, deadline: Deadline) -> Result<bool, AdapterError> {
-        if self.queue.dispatch_pending(state).is_err() || self.flush().is_err() {
-            return Ok(false);
-        }
-        let Some(guard) = self.queue.prepare_read() else {
-            return Ok(self.queue.dispatch_pending(state).is_ok());
-        };
-        match wait_for(guard.connection_fd(), PollFlags::IN, deadline) {
-            Ok(true) => {}
-            Ok(false) => return Ok(false),
-            Err(_) => return Ok(true),
-        }
-        if guard.read().is_err_and(|error| !would_block(&error)) {
-            return Ok(false);
-        }
-        Ok(self.queue.dispatch_pending(state).is_ok())
     }
 
     /// Takes in the events already waiting on the stream without blocking.

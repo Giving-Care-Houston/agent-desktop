@@ -4,11 +4,11 @@ use std::time::{Duration, Instant};
 use agent_desktop_core::Deadline;
 
 use super::Link;
+use crate::system::test_support::scratch_dir::ScratchDir;
 
 #[test]
 fn a_compositor_that_accepts_and_never_answers_ends_the_connect_at_the_deadline() {
-    let dir = std::env::temp_dir().join(format!("ad-seat-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = ScratchDir::new("seat");
     let path = dir.join("wayland-silent");
     let _listener = UnixListener::bind(&path).expect("a listening socket");
     let started = Instant::now();
@@ -24,5 +24,4 @@ fn a_compositor_that_accepts_and_never_answers_ends_the_connect_at_the_deadline(
         error.code != agent_desktop_core::ErrorCode::Internal,
         "{error:?}"
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }

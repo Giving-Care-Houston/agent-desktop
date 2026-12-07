@@ -225,11 +225,12 @@ impl Session {
             .then_some(())
     }
 
-    pub(crate) fn pump(&mut self, deadline: Deadline) -> Option<()> {
-        self.link
-            .pump(&mut self.state, deadline)
-            .ok()?
-            .then_some(())
+    pub(crate) fn drain(&mut self) -> bool {
+        self.link.drain(&mut self.state) && self.link.flush().is_ok()
+    }
+
+    pub(crate) fn connection_fd(&self) -> BorrowedFd<'_> {
+        self.link.connection_fd()
     }
 
     pub(crate) fn create_source(&self) -> ExtDataControlSourceV1 {

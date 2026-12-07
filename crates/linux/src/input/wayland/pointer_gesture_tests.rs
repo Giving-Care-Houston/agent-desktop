@@ -15,6 +15,7 @@ use crate::input::mouse::wheel_plan::plan_wheel;
 use crate::input::wayland::edge_send::drive;
 use crate::input::wayland::sink::{Emitted, SinkNeed, WaylandSink};
 use crate::system::display::wayland_outputs::OutputInfo;
+use crate::system::test_support::scratch_dir::ScratchDir;
 
 fn layout() -> OutputLayout {
     let output = |name: &str, x| OutputInfo {
@@ -184,15 +185,14 @@ fn a_loss_after_the_down_edge_reports_a_started_delivery_and_releases_the_button
     };
     let plan = plan_drag(&params, Deadline::after(10_000).unwrap()).unwrap();
     let (_, batches) = batches_of(&layout(), &[plan], &[]).unwrap();
-    let dir = std::env::temp_dir().join(format!("ad-pointer-loss-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = ScratchDir::new("pointer-loss");
     let scope = HeldScope {
         transport: "t".into(),
         endpoint: "e".into(),
         peer: "p".into(),
         seat: "s".into(),
     };
-    let journal = HeldJournal::open(Some(&dir), scope).unwrap();
+    let journal = HeldJournal::open(Some(dir.path()), scope).unwrap();
     journal.arm().unwrap();
     let mut ledger = EdgeLedger::new(journal);
     let mut sink = LosesAfterTheDown {
@@ -208,7 +208,6 @@ fn a_loss_after_the_down_edge_reports_a_started_delivery_and_releases_the_button
         Deadline::after(10_000).unwrap(),
     )
     .unwrap_err();
-    let _ = std::fs::remove_dir_all(&dir);
     assert_ne!(error.disposition, DeliverySemantics::not_delivered());
     assert_eq!(
         error.details.as_ref().unwrap()["physical_delivery_started"],
@@ -248,15 +247,14 @@ fn a_held_modifier_is_a_key_down_before_the_motion_and_a_key_up_after_the_releas
 
 #[test]
 fn a_failure_after_the_modifier_down_releases_the_modifier() {
-    let dir = std::env::temp_dir().join(format!("ad-pointer-mod-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = ScratchDir::new("pointer-mod");
     let scope = HeldScope {
         transport: "t".into(),
         endpoint: "e".into(),
         peer: "p".into(),
         seat: "s".into(),
     };
-    let journal = HeldJournal::open(Some(&dir), scope).unwrap();
+    let journal = HeldJournal::open(Some(dir.path()), scope).unwrap();
     journal.arm().unwrap();
     let mut ledger = EdgeLedger::new(journal);
     let mut sink = LosesAfterTheDown {
@@ -272,7 +270,6 @@ fn a_failure_after_the_modifier_down_releases_the_modifier() {
         Deadline::after(10_000).unwrap(),
     )
     .unwrap_err();
-    let _ = std::fs::remove_dir_all(&dir);
     assert_ne!(error.disposition, DeliverySemantics::not_delivered());
     assert!(!error.message.contains("keyboard"));
     assert!(sink.sent.contains(&Edge::Key {

@@ -120,8 +120,8 @@ fn a_release_the_read_only_sweep_posted_is_reported_by_the_next_input_of_the_com
         return;
     }
     let seam = Seam::start();
-    let runtime = std::env::temp_dir().join(format!("ad-sweep-ae9-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&runtime);
+    let runtime =
+        crate::system::test_support::scratch_dir::ScratchDir::new("ad-sweep-ae9").into_path();
     let mut sink = XtestSink::connect(
         &seam.server.display,
         deadline(10_000),
@@ -173,8 +173,8 @@ fn an_x11_sweep_sends_nothing_once_the_report_deadline_has_passed() {
     let mut holder = logged.sink();
     holder.key(AE9_KEY, true).expect("key down");
     holder.round_trip().expect("flushed");
-    let root = std::env::temp_dir().join(format!("ad-sweep-late-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
+    let root =
+        crate::system::test_support::scratch_dir::ScratchDir::new("ad-sweep-late").into_path();
     let held = HeldInput {
         keys: vec![AE9_KEY],
         buttons: vec![],
@@ -230,9 +230,8 @@ fn connections(listener: &std::os::unix::net::UnixListener) -> usize {
 }
 
 fn private_dir(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("ad-sweep-{name}-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("a scratch directory");
-    dir
+    crate::system::test_support::scratch_dir::ScratchDir::new(&format!("ad-sweep-{name}"))
+        .into_path()
 }
 
 #[test]

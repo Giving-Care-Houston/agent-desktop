@@ -4,6 +4,7 @@ pub(crate) mod owner_files;
 pub(crate) mod owner_locate;
 pub(crate) mod owner_record;
 pub(crate) mod owner_request;
+pub(crate) mod owner_sends;
 pub(crate) mod owner_serve;
 pub(crate) mod owner_spawn;
 pub(crate) mod owner_spawn_spec;

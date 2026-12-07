@@ -5,7 +5,6 @@
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use agent_desktop_core::{AdapterError, Deadline};
@@ -235,12 +234,7 @@ impl Logged {
 }
 
 pub(crate) fn scratch_root() -> PathBuf {
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
-    std::env::temp_dir().join(format!(
-        "ad-seam-journal-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ))
+    crate::system::test_support::scratch_dir::ScratchDir::new("ad-seam-journal").into_path()
 }
 
 pub(crate) fn deadline(ms: u64) -> Deadline {

@@ -181,8 +181,8 @@ def ref_click_is_refused_for_a_native_surface(ctx: LegContext) -> None:
             error = refused(envelope, "ACTION_NOT_SUPPORTED")
             require((error.get("details") or {}).get("reason") == "display_mapping",
                     f"the refusal is not the display mapping: {envelope.raw}")
-            require("sandbox" in (error.get("suggestion") or ""),
-                    f"the suggestion does not name the sandbox: {envelope.raw}")
+            require("private session" in (error.get("suggestion") or ""),
+                    f"the suggestion does not name a private session: {envelope.raw}")
             ctx.after("applog", activations(ctx))
             require(activations(ctx) == 0, "a refused ref click still reached the application")
     finally:
