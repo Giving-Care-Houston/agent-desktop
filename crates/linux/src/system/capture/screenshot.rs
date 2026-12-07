@@ -84,7 +84,14 @@ fn copy_screen(
     };
     let (_, display) = select(&all, target)?;
     let name = display.id.split('+').next().unwrap_or_default();
-    Ok(Some(capture_output(socket, Some(name), deadline)))
+    Ok(Some(capture_output(socket, Some(name), deadline).map(
+        |mut image| {
+            if display.scale.is_finite() && display.scale > 0.0 {
+                image.scale_factor = display.scale;
+            }
+            image
+        },
+    )))
 }
 
 /// The shared-memory capture of the display, when one was made. An

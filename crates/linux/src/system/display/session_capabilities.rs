@@ -179,7 +179,9 @@ impl Memo {
         reach: &dyn Fn(Endpoint<'_>) -> Reach,
     ) -> Arc<SessionCapabilities> {
         let mut slot = self.0.lock().unwrap_or_else(|error| error.into_inner());
-        if let Some(held) = slot.as_ref().filter(|held| held.scope == scope) {
+        if let Some(held) = slot.as_ref().filter(|held| held.scope == scope)
+            && !matches!(&held.desktop, DesktopTransport::Wayland(p) if reach(Endpoint::Wayland(p)) != Reach::Connected)
+        {
             return Arc::clone(held);
         }
         let built = Arc::new(SessionCapabilities::build(scope, reach));

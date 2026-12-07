@@ -55,6 +55,9 @@ pub(crate) fn judge(
             None => Foreground::Unobservable,
         };
     }
+    if gave_back() {
+        return Foreground::Restored;
+    }
     if after
         .windows
         .iter()
