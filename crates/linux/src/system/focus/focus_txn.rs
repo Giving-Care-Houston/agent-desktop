@@ -70,10 +70,15 @@ impl<'a> FocusTxn<'a> {
 
 impl FocusTxn<'_> {
     fn any_app_frame(&self, wanted: impl Fn(&str, &[u32]) -> bool) -> bool {
+        !self.app_frames(wanted, 1).is_empty()
+    }
+
+    fn app_frames(&self, wanted: impl Fn(&str, &[u32]) -> bool, most: usize) -> Vec<AtspiElement> {
         let Ok(shared) = self.bus.get(self.deadline) else {
-            return false;
+            return Vec::new();
         };
         within(self.deadline, async {
+            let mut found = Vec::new();
             let roots = AtspiElement::new(
                 crate::system::REGISTRY_SERVICE,
                 crate::system::REGISTRY_ROOT_PATH,
@@ -97,13 +102,16 @@ impl FocusTxn<'_> {
                         continue;
                     };
                     if wanted(frame.path(), states) {
-                        return Ok(true);
+                        found.push(frame);
+                        if found.len() >= most {
+                            return Ok(found);
+                        }
                     }
                 }
             }
-            Ok(false)
+            Ok(found)
         })
-        .unwrap_or(false)
+        .unwrap_or_default()
     }
 }
 
