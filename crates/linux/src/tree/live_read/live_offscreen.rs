@@ -378,6 +378,7 @@ pub(crate) fn select_frame_origin(
 }
 
 fn apply_popup(placed: &mut Placement, popup: Option<crate::system::x11::PopupWindow>) {
+    placed.popup_origin = popup.map(|popup| (popup.bounds.x, popup.bounds.y));
     placed.frame = popup.map(|popup| Extents {
         x: 0,
         y: 0,
