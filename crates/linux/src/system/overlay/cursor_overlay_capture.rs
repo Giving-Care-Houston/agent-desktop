@@ -69,7 +69,7 @@ struct HeldRenderer {
 impl HeldRenderer {
     fn take(display: &str, deadline: Deadline) -> Self {
         let bound = deadline.remaining();
-        let held = client::hold_for_capture(display, bound, deadline).unwrap_or(false);
+        let held = client::hold_for_capture(display, bound, deadline).unwrap_or(true);
         Self {
             display: display.to_owned(),
             deadline,
