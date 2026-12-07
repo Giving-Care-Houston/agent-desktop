@@ -203,9 +203,16 @@ impl HitWorld for LiveWorld<'_> {
                 clients
             }
         };
-        let xwayland = managed.as_ref().is_some_and(|state| {
-            state.transport == crate::system::window::surface_state::SurfaceTransport::XWayland
-        });
+        let xwayland = match &managed {
+            Some(state) => {
+                state.transport == crate::system::window::surface_state::SurfaceTransport::XWayland
+            }
+            None => {
+                self.caps.wayland_desktop()
+                    || crate::system::x11::control::xwayland_probe(&self.caps, deadline)
+                        != Some(false)
+            }
+        };
         let (client, coordinate_origin, managed_scale) =
             if let Some(popup) = self.native_popup.filter(|_| self.popup) {
                 (popup.id, Some((popup.bounds.x, popup.bounds.y)), None)
