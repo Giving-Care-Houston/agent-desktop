@@ -11,7 +11,8 @@ use super::stacking::managed_stack;
 use crate::system::display::session_capabilities::SessionCapabilities;
 use crate::system::x11::protocol::Toplevel;
 use agent_desktop_core::Deadline;
-use x11rb::protocol::xproto::{AtomEnum, ConnectionExt};
+use x11rb::connection::Connection;
+use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, EventMask, GrabMode, GrabStatus};
 use x11rb::rust_connection::RustConnection;
 
 const MAX_NAME_LONGS: u32 = 1_024;
@@ -41,6 +42,112 @@ fn read_xwayland(display: &str) -> X11Read<bool> {
         .ok()
         .and_then(|cookie| cookie.reply().ok())
         .map_or(X11Read::Unavailable, |reply| X11Read::Ready(reply.present))
+}
+
+const MAX_FOCUS_DEPTH: usize = 64;
+const POINTER_ROOT: u32 = 1;
+
+/// Whether X11 hands the keyboard to `window`: no other client holds a
+/// keyboard grab, and the input focus lands inside the window.
+pub(crate) fn keyboard_recipient_proven(
+    caps: &SessionCapabilities,
+    window: u32,
+    deadline: Deadline,
+) -> bool {
+    route(caps, deadline, move |display| {
+        read_keyboard_recipient(&display, window)
+    })
+    .ready()
+    .unwrap_or(false)
+}
+
+fn read_keyboard_recipient(display: &str, window: u32) -> X11Read<bool> {
+    let Some((connection, root)) = open(display) else {
+        return X11Read::Unavailable;
+    };
+    let Ok(cookie) = connection.grab_keyboard(
+        false,
+        root,
+        x11rb::CURRENT_TIME,
+        GrabMode::ASYNC,
+        GrabMode::ASYNC,
+    ) else {
+        return X11Read::Unavailable;
+    };
+    match cookie.reply() {
+        Ok(reply) if reply.status == GrabStatus::SUCCESS => {
+            let _ = connection.ungrab_keyboard(x11rb::CURRENT_TIME);
+            let _ = connection.flush();
+        }
+        _ => return X11Read::Ready(false),
+    }
+    let Ok(cookie) = connection.get_input_focus() else {
+        return X11Read::Unavailable;
+    };
+    match cookie.reply() {
+        Ok(focus) => X11Read::Ready(focus_inside(&connection, focus.focus, window, root)),
+        Err(_) => X11Read::Unavailable,
+    }
+}
+
+fn focus_inside(connection: &RustConnection, focus: u32, window: u32, root: u32) -> bool {
+    if focus == window {
+        return true;
+    }
+    if focus == x11rb::NONE || focus == POINTER_ROOT || focus == root {
+        return false;
+    }
+    let mut current = focus;
+    for _ in 0..MAX_FOCUS_DEPTH {
+        let Ok(cookie) = connection.query_tree(current) else {
+            return false;
+        };
+        let Ok(tree) = cookie.reply() else {
+            return false;
+        };
+        if tree.parent == window {
+            return true;
+        }
+        if tree.parent == x11rb::NONE || tree.parent == root {
+            return false;
+        }
+        current = tree.parent;
+    }
+    false
+}
+
+/// Whether no client holds the pointer: a grab of the root succeeds and is
+/// released at once, while a held one leaves the grab to its owner.
+pub(crate) fn pointer_ungrabbed(caps: &SessionCapabilities, deadline: Deadline) -> bool {
+    route(caps, deadline, |display| read_pointer_ungrabbed(&display))
+        .ready()
+        .unwrap_or(false)
+}
+
+fn read_pointer_ungrabbed(display: &str) -> X11Read<bool> {
+    let Some((connection, root)) = open(display) else {
+        return X11Read::Unavailable;
+    };
+    let Ok(cookie) = connection.grab_pointer(
+        false,
+        root,
+        EventMask::NO_EVENT,
+        GrabMode::ASYNC,
+        GrabMode::ASYNC,
+        x11rb::NONE,
+        x11rb::NONE,
+        x11rb::CURRENT_TIME,
+    ) else {
+        return X11Read::Unavailable;
+    };
+    match cookie.reply() {
+        Ok(reply) if reply.status == GrabStatus::SUCCESS => {
+            let _ = connection.ungrab_pointer(x11rb::CURRENT_TIME);
+            let _ = connection.flush();
+            X11Read::Ready(true)
+        }
+        _ => X11Read::Ready(false),
+    }
 }
 
 /// The name the running window manager gives itself, read from the window
