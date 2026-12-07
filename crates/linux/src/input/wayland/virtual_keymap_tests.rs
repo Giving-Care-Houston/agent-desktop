@@ -145,3 +145,25 @@ xkb_symbols "pc+us" {
         Some(16)
     );
 }
+
+#[test]
+fn single_layout_key_with_explicit_actions_stays_single_group() {
+    let keymap = r#"
+xkb_keymap {
+xkb_keycodes "evdev" {
+    <CAPS> = 66;
+    <AD01> = 24;
+};
+xkb_symbols "pc+us+ctrl(nocaps)" {
+    key <CAPS> {
+        symbols[Group1]= [ Control_L ],
+        actions[Group1]= [ SetMods(modifiers=Control) ]
+    };
+    key <AD01> { [ q, Q ] };
+};
+};
+"#;
+    let parsed = KeyTable::parse(keymap);
+    assert!(parsed.single_group());
+    assert_eq!(parsed.stroke_for_keysym(0x71).map(|s| s.code), Some(16));
+}

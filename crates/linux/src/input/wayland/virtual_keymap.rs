@@ -87,7 +87,16 @@ fn value_bracket_lists(body: &str) -> Vec<&str> {
         if bytes[index] == b'[' {
             let preceded_by_ident = index > 0 && bytes[index - 1].is_ascii_alphanumeric();
             if !preceded_by_ident && let Some(end) = body[index + 1..].find(']') {
-                lists.push(&body[index + 1..index + 1 + end]);
+                let before = body[..index].trim_end();
+                let is_action = before.strip_suffix('=').is_some_and(|lhs| {
+                    lhs.trim_end()
+                        .rsplit(['{', ',', ';'])
+                        .next()
+                        .is_some_and(|s| s.trim_start().starts_with("actions"))
+                });
+                if !is_action {
+                    lists.push(&body[index + 1..index + 1 + end]);
+                }
                 index += end + 2;
                 continue;
             }
