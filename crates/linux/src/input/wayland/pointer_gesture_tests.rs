@@ -283,7 +283,7 @@ fn a_failure_after_the_modifier_down_releases_the_modifier() {
 
 #[test]
 fn a_modifier_only_plan_types_no_key_and_a_letter_does() {
-    use crate::input::wayland::edge_send::types_keys;
+    use crate::input::wayland::edge_report::types_keys;
     assert!(!types_keys(&ctrl_click()));
     let letter = Batch::of(
         vec![Edge::Key {

@@ -101,5 +101,5 @@ fn modifier_keysyms_are_modifier_state_and_never_keys() {
 
 #[test]
 fn the_embedded_map_keeps_every_keycode_inside_one_byte() {
-    assert!(keymap_keys().iter().all(|key| key.code <= 255));
+    assert!(embedded().keys.iter().all(|key| key.code <= 255));
 }

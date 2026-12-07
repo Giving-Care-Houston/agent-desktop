@@ -13,6 +13,7 @@ use crate::input::keyboard::keymap::Keymap;
 use crate::input::mouse::gesture::Gesture;
 use crate::input::physical::burst_gate::{BurstGate, split_at_move};
 use crate::input::physical::target_world::LiveWorld;
+use crate::input::wayland::sink::SinkKind;
 use crate::system::SharedBus;
 use crate::system::display::session_capabilities::SessionCapabilities;
 use crate::system::display::session_route::{Intent, Refusal, Route, input_route};
@@ -23,6 +24,7 @@ fn is_wayland_pointer(route: &Route) -> bool {
         route,
         Route::Unavailable(Refusal::WaylandSession)
             | Route::VirtualDevices
+            | Route::PortalEis
             | Route::MutterRemoteDesktop
     )
 }
@@ -228,7 +230,13 @@ pub(crate) fn click_shell(
         gesture: DeliveryGesture::ShellClick,
         scope: Scope::Seat,
     };
-    match decide_route(world.route(Intent::ShellPointer, deadline), &request) {
+    let decision = decide_route(world.route(Intent::ShellPointer, deadline), &request);
+    let kind = if matches!(decision, Decision::PortalEis) {
+        SinkKind::PortalEis
+    } else {
+        SinkKind::RemoteDesktop
+    };
+    match decision {
         Decision::Refused(error) => return Err(error),
         Decision::X11 { .. } => {
             click_steps(
@@ -243,9 +251,10 @@ pub(crate) fn click_shell(
                 deadline,
             )?;
         }
-        Decision::MutterRemoteDesktop | Decision::VirtualDevices => {
+        Decision::MutterRemoteDesktop | Decision::VirtualDevices | Decision::PortalEis => {
             world.validate_pointer(node, &point, deadline)?;
             let delivery = crate::input::wayland::pointer_send::send(
+                kind,
                 &MouseEvent {
                     point: point.clone(),
                     button,

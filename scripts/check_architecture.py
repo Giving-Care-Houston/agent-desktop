@@ -145,6 +145,7 @@ SINGLE_IMPL_TRAIT_ALLOWLIST = {
     "crates/linux/src/actions/select/select_popup.rs::ItemReader",
     "crates/linux/src/input/clipboard/owner/owner_serve.rs::Wire",
     "crates/linux/src/input/clipboard/owner/owner_spawn.rs::HandshakeProbe",
+    "crates/linux/src/input/wayland/eis_session.rs::EisConnection",  # one production impl (EisWire); the scripted peer of the EisSink tests is the second
     "crates/linux/src/system/menu/menu_surface.rs::PopupReader",
     "crates/linux/src/system/menu/menu_wait.rs::MenuWorld",
     "crates/linux/src/system/process/process_state.rs::Observer",
@@ -207,8 +208,11 @@ HOST_MARKER_ALLOWLIST = {"crates/macos/src/system/process/legacy_host.rs"}
 # PR10 415/67795, +8/+2018 over PR9 (407/65777), the same capability raise rebuilt on the final PR8: the capture route reads the restacked placeholders, the data-control owner uses the shared child command.
 # PR11 407/67307, +0/+28 over PR10, a capability raise: the sandbox provider starts a headless Wayland compositor, nested in a host window for start --window; the runtime change is the provider-script check of the nesting.
 # PR11 415/67827, +0/+32 over PR10 (415/67795), the same capability raise rebuilt on the final PR8: the host display reaches the provider script through the restacked environment type.
-LINUX_RUNTIME_FILE_BUDGET = 416
-LINUX_RUNTIME_LINE_BUDGET = 68173
+# PR12 417/69175, +10/+1868 over PR11, a capability raise: the desktop portal's EIS connection as a third WaylandSink with the portal grant fact and the permissions request (U28).
+# PR12 420/69759, +13/+2452 over PR11, a capability raise: the desktop portal's EIS connection as a third WaylandSink with the portal grant fact and the permissions request (U28).
+# PR12 427/70270, +12/+2443 over PR11 (415/67827), the same capability raise rebuilt on the final PR8: the portal grant request lives with the permissions, and the sweep takes the portal route through the shared sink sweep.
+LINUX_RUNTIME_FILE_BUDGET = 428
+LINUX_RUNTIME_LINE_BUDGET = 70614
 TEST_FILE = re.compile(r"(^|/)tests/|_tests\.rs$|test_support")
 TEST_MODULE = re.compile(r"#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]\s*(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+\w+\s*\{")
 

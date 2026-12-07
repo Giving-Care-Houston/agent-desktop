@@ -225,6 +225,7 @@ class ReportTests(unittest.TestCase):
         accepted = [
             report.LegOutcome("a", "x11-openbox", "headless", report.PASS),
             report.LegOutcome("b", "x11-openbox", "headless", report.REFUSED),
+            report.LegOutcome("c", "wayland-wlr", "headed", report.SKIPPED, detail="no ext_data_control"),
         ]
         self.assertEqual(report.count_failures(accepted), 0)
         self.assertEqual(report.exit_code(report.count_failures(accepted), False), 0)
@@ -233,6 +234,15 @@ class ReportTests(unittest.TestCase):
                 report.LegOutcome("z", "x11-openbox", "headless", rejected)
             ]
             self.assertEqual(report.exit_code(report.count_failures(outcomes), False), 1)
+
+    def test_a_skipped_leg_is_named_with_its_reason_and_is_not_a_pass(self):
+        outcomes = [
+            report.LegOutcome("a", "wayland-wlr", "headed", report.PASS),
+            report.LegOutcome("b", "wayland-wlr", "headed", report.SKIPPED, detail="the compositor lacks the global"),
+        ]
+        text = report.render(outcomes)
+        self.assertIn("skipped          b  -- the compositor lacks the global", text)
+        self.assertIn("summary: pass 1, skipped 1", text)
 
     def test_render_groups_by_tier_and_mode(self):
         outcomes = [

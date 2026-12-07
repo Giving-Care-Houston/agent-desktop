@@ -9,6 +9,7 @@ use super::*;
 use crate::input::deliver::{Decision, Gesture, Request, Scope, decided};
 use crate::input::held_journal::HeldJournal;
 use crate::input::held_scope::runtime_root;
+use crate::input::keyboard::key_names::KEYSYM_SHIFT_L;
 use crate::input::wayland::mutter_peer::{Answer, Script, run as scripted};
 use crate::input::wayland::sink::{SinkNeed, WaylandSink};
 use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
@@ -185,6 +186,8 @@ pub(super) fn leave_record_of_a_dead_call(keysym: u32) {
     let need = SinkNeed {
         keyboard: true,
         pointer_output: None,
+        sole_output_size: None,
+        keysyms: Vec::new(),
     };
     let scope = sink.open(&need, deadline).unwrap();
     sink.finish(false, deadline).unwrap();

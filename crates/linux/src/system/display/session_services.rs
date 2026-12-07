@@ -27,15 +27,17 @@ pub(crate) enum Service {
     WlClipboardTools,
     VirtualKeyboard,
     VirtualPointer,
+    PortalGrant,
 }
 
 impl Service {
-    pub(crate) const ALL: [Self; 5] = [
+    pub(crate) const ALL: [Self; 6] = [
         Self::RemoteDesktop,
         Self::PortalScreenshot,
         Self::WlClipboardTools,
         Self::VirtualKeyboard,
         Self::VirtualPointer,
+        Self::PortalGrant,
     ];
 }
 
@@ -46,6 +48,7 @@ pub(crate) struct Facts {
     pub(crate) wl_clipboard_tools: ServiceFact,
     pub(crate) virtual_keyboard: ServiceFact,
     pub(crate) virtual_pointer: ServiceFact,
+    pub(crate) portal_grant: ServiceFact,
 }
 
 impl Facts {
@@ -58,6 +61,7 @@ impl Facts {
             wl_clipboard_tools: fact,
             virtual_keyboard: fact,
             virtual_pointer: fact,
+            portal_grant: fact,
         }
     }
 
@@ -68,6 +72,7 @@ impl Facts {
             Service::WlClipboardTools => &mut self.wl_clipboard_tools,
             Service::VirtualKeyboard => &mut self.virtual_keyboard,
             Service::VirtualPointer => &mut self.virtual_pointer,
+            Service::PortalGrant => &mut self.portal_grant,
         }
     }
 }
@@ -91,12 +96,15 @@ impl ServiceMemo {
     ) -> Facts {
         let mut facts = *self.0.lock().unwrap_or_else(|error| error.into_inner());
         for &service in wanted {
-            if *facts.slot(service) == ServiceFact::Unread {
+            if *facts.slot(service) == ServiceFact::Unread || service == Service::PortalGrant {
                 *facts.slot(service) = read(service);
             }
         }
         let mut kept = self.0.lock().unwrap_or_else(|error| error.into_inner());
-        for &service in wanted {
+        for &service in wanted
+            .iter()
+            .filter(|service| **service != Service::PortalGrant)
+        {
             let fact = *facts.slot(service);
             if *kept.slot(service) == ServiceFact::Unread && fact == ServiceFact::Present {
                 *kept.slot(service) = fact;
@@ -118,6 +126,7 @@ pub(crate) fn read_live(
             deadline,
         ),
         Service::WlClipboardTools => tools_fact(std::env::var_os("PATH").as_deref()),
+        Service::PortalGrant => crate::input::wayland::eis_wire::grant_fact(deadline),
         Service::VirtualKeyboard => match desktop {
             super::session_capabilities::DesktopTransport::Wayland(path) => {
                 global_fact(path, VIRTUAL_KEYBOARD_MANAGER, deadline)

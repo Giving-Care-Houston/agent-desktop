@@ -31,7 +31,7 @@ UNIT_PROBES = {
     "U28": ("P13", "P14"),
 }
 UNITS = tuple(f"U{n}" for n in range(1, 29))
-OPTIONAL_PROBES = frozenset({"P4"})
+OPTIONAL_PROBES = frozenset({"P4", "P28"})
 KNOWN_PROBES = frozenset(p for probes in UNIT_PROBES.values() for p in probes) | OPTIONAL_PROBES
 PROBE_ROW = re.compile(r"^\|\s*(P\d+)-\d+\s*\|", re.MULTILINE)
 

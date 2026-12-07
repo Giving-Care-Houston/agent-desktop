@@ -40,6 +40,13 @@ impl Edge {
         )
     }
 
+    pub(crate) fn keysym(&self) -> Option<u32> {
+        match self {
+            Self::Key { keysym, .. } => Some(*keysym),
+            _ => None,
+        }
+    }
+
     pub(crate) fn counts_as_event(&self) -> bool {
         matches!(self, Self::Key { .. } | Self::Button { .. })
     }
@@ -58,12 +65,34 @@ impl Edge {
 pub(crate) enum SinkKind {
     RemoteDesktop,
     VirtualDevices,
+    PortalEis,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct SinkNeed {
     pub(crate) keyboard: bool,
     pub(crate) pointer_output: Option<String>,
+    /// The size of the only output of the layout, when it has exactly one.
+    pub(crate) sole_output_size: Option<(u32, u32)>,
+    /// The keysyms the plan sends, so a sink can refuse before any edge.
+    pub(crate) keysyms: Vec<u32>,
+}
+
+/// The output a pointer plan lands on, with what the layout says about it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PointerTarget {
+    pub(crate) output: String,
+    pub(crate) sole_output_size: Option<(u32, u32)>,
+}
+
+impl PointerTarget {
+    #[cfg(test)]
+    pub(crate) fn named(output: String) -> Self {
+        Self {
+            output,
+            sole_output_size: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

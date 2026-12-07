@@ -54,6 +54,7 @@ fn every_facts() -> Vec<Facts> {
                             wl_clipboard_tools,
                             virtual_keyboard,
                             virtual_pointer,
+                            portal_grant: ServiceFact::Unread,
                         });
                     }
                 }

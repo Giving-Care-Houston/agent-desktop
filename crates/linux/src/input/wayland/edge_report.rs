@@ -3,6 +3,10 @@
 use agent_desktop_core::{AdapterError, DeliverySemantics};
 use serde_json::json;
 
+use super::edge_send::Batch;
+use super::sink::Edge;
+use super::virtual_keymap::modifier_of;
+
 #[derive(Default)]
 pub(super) struct Progress {
     pub(super) events: u32,
@@ -85,4 +89,13 @@ pub(super) fn shaped(error: AdapterError, progress: &Progress) -> AdapterError {
         return pointer_progress(error, DeliverySemantics::delivered_unverified());
     }
     error
+}
+
+/// Whether a plan sends a key other than a modifier, which is the only kind
+/// that needs the shift lead before it.
+pub(crate) fn types_keys(batches: &[Batch]) -> bool {
+    batches
+        .iter()
+        .flat_map(|batch| &batch.edges)
+        .any(|edge| matches!(edge, Edge::Key { keysym, .. } if modifier_of(*keysym).is_none()))
 }

@@ -5,6 +5,7 @@ use agent_desktop_core::{
 
 use super::send;
 use crate::input::wayland::mutter_peer::run as scripted;
+use crate::input::wayland::sink::SinkKind;
 
 const TEST: &str = "input::wayland::pointer_send::peer_tests::";
 
@@ -50,6 +51,7 @@ fn shell_click_allowing(gates: usize) -> Result<(), AdapterError> {
     let (event, displays) = click();
     let mut seen = 0;
     send(
+        SinkKind::RemoteDesktop,
         &event,
         &displays,
         &mut || {

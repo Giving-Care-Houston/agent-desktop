@@ -68,6 +68,15 @@ impl SystemOps for LinuxAdapter {
         permissions::report(self.bus(), deadline)
     }
 
+    fn request_permissions(
+        &self,
+        lease: &InteractionLease,
+    ) -> Result<PermissionReport, AdapterError> {
+        let deadline = lease.deadline();
+        permissions::request_grant(&SessionCapabilities::current(), deadline)?;
+        self.permission_report(deadline)
+    }
+
     fn focused_window(&self, deadline: Deadline) -> Result<Option<WindowInfo>, AdapterError> {
         crate::system::focused_window(self.bus(), &SessionCapabilities::current(), deadline)
     }

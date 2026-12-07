@@ -36,6 +36,11 @@ def outputs(tier: Tier) -> list[dict]:
     return sorted(rows, key=lambda row: row["name"])
 
 
+def advertises(tier: Tier, interface: str) -> bool:
+    """Whether the compositor's registry lists the global."""
+    return f"interface: '{interface}'" in tool(tier, ["wayland-info"])
+
+
 def focused_window(tier: Tier) -> dict:
     """The focused toplevel's content origin on the layout and its app id."""
     raw = tool(tier, ["swaymsg", "-s", _control(tier), "-t", "get_tree", "-r"])

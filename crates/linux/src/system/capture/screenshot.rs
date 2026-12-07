@@ -57,6 +57,7 @@ pub(crate) fn capture_with(
         (
             Route::MutterRemoteDesktop
             | Route::VirtualDevices
+            | Route::PortalEis
             | Route::WlClipboardTool
             | Route::Unknown
             | Route::Unavailable(_),
@@ -110,6 +111,7 @@ pub(crate) fn capture_frame_with(
         Route::X11(_) => window::capture(cx, window, true, deadline),
         Route::MutterRemoteDesktop
         | Route::VirtualDevices
+        | Route::PortalEis
         | Route::PortalScreenshot
         | Route::WlClipboardTool
         | Route::Unknown
@@ -130,6 +132,7 @@ fn with_capturer<T>(
         Route::X11(display) => cursor_overlay::with_hidden(display, deadline, || run(&cx)),
         Route::MutterRemoteDesktop
         | Route::VirtualDevices
+        | Route::PortalEis
         | Route::PortalScreenshot
         | Route::WlClipboardTool
         | Route::Unknown
