@@ -17,6 +17,8 @@ use crate::system::permissions::grant_token::{read_in, token_dir, write_in};
 use crate::system::within;
 
 const DESKTOP_PATH: &str = "/org/freedesktop/portal/desktop";
+const BUS_DAEMON: &str = "org.freedesktop.DBus";
+const BUS_PATH: &str = "/org/freedesktop/DBus";
 const REMOTE_DESKTOP: &str = "org.freedesktop.portal.RemoteDesktop";
 const REQUEST: &str = "org.freedesktop.portal.Request";
 const SESSION: &str = "org.freedesktop.portal.Session";
@@ -32,6 +34,7 @@ type Options<'a> = HashMap<&'a str, Value<'a>>;
 pub(crate) struct BusPortal {
     connection: Connection,
     session: Option<String>,
+    owner: Option<String>,
     counter: u32,
 }
 
@@ -66,8 +69,44 @@ impl BusPortal {
         Self {
             connection,
             session: None,
+            owner: None,
             counter: 0,
         }
+    }
+
+    /// Pins the unique bus name of the portal's owner for the whole session.
+    fn pin_owner(&mut self, deadline: Deadline) -> Result<String, AdapterError> {
+        if let Some(owner) = &self.owner {
+            return Ok(owner.clone());
+        }
+        let owner: String = within(deadline, async {
+            let reply = self
+                .connection
+                .call_method(
+                    Some(BUS_DAEMON),
+                    BUS_PATH,
+                    Some(BUS_DAEMON),
+                    "GetNameOwner",
+                    &(PORTAL_SERVICE,),
+                )
+                .await
+                .map_err(|error| bus_error("GetNameOwner", &error))?;
+            reply
+                .body()
+                .deserialize()
+                .map_err(|error| bus_error("GetNameOwner", &error))
+        })?;
+        Ok(self.owner.insert(owner).clone())
+    }
+
+    /// The pinned owner, or a refusal that no portal call may precede.
+    fn require_owner(&self, what: &str) -> Result<&str, AdapterError> {
+        let refused = || {
+            let reason = format!("The portal {what} call has no pinned session owner");
+            AdapterError::new(ErrorCode::ActionFailed, reason)
+                .with_disposition(DeliverySemantics::not_delivered())
+        };
+        self.owner.as_deref().ok_or_else(refused)
     }
 
     fn token(&mut self, kind: &str) -> String {
@@ -87,12 +126,12 @@ impl BusPortal {
             .map_err(|_| AdapterError::internal("The portal returned a bad session path"))
     }
 
-    fn close_request(&self, path: &str) {
+    fn close_request(&self, owner: &str, path: &str) {
         let Ok(grace) = Deadline::detached_after(CLOSE_GRACE_MS) else {
             return;
         };
         let _ = within(grace, async {
-            let proxy = Proxy::new(&self.connection, PORTAL_SERVICE, path.to_owned(), REQUEST)
+            let proxy = Proxy::new(&self.connection, owner, path.to_owned(), REQUEST)
                 .await
                 .map_err(|error| bus_error("request", &error))?;
             let _ = proxy.call_method("Close", &()).await;
@@ -111,6 +150,7 @@ impl BusPortal {
         deadline: Deadline,
         wait: Deadline,
     ) -> Result<Option<Response>, AdapterError> {
+        let owner = self.require_owner(member)?;
         let unique = self
             .connection
             .unique_name()
@@ -118,7 +158,7 @@ impl BusPortal {
             .unwrap_or_default();
         let path = request_path(&unique, token);
         let mut stream = within(deadline, async {
-            let proxy = Proxy::new(&self.connection, PORTAL_SERVICE, path.clone(), REQUEST)
+            let proxy = Proxy::new(&self.connection, owner, path.clone(), REQUEST)
                 .await
                 .map_err(|error| bus_error(member, &error))?;
             proxy
@@ -127,14 +167,9 @@ impl BusPortal {
                 .map_err(|error| bus_error(member, &error))
         })?;
         let handle = within(deadline, async {
-            let proxy = Proxy::new(
-                &self.connection,
-                PORTAL_SERVICE,
-                DESKTOP_PATH,
-                REMOTE_DESKTOP,
-            )
-            .await
-            .map_err(|error| bus_error(member, &error))?;
+            let proxy = Proxy::new(&self.connection, owner, DESKTOP_PATH, REMOTE_DESKTOP)
+                .await
+                .map_err(|error| bus_error(member, &error))?;
             let reply = proxy
                 .call_method(member, body)
                 .await
@@ -146,7 +181,7 @@ impl BusPortal {
             Ok(handle.to_string())
         })?;
         if handle != path {
-            self.close_request(&handle);
+            self.close_request(owner, &handle);
             return Err(AdapterError::new(
                 ErrorCode::ActionFailed,
                 "The desktop portal answered on a request this call did not subscribe to",
@@ -165,7 +200,7 @@ impl BusPortal {
         match answered {
             Ok(response) => Ok(Some(response)),
             Err(error) if error.code == ErrorCode::Timeout => {
-                self.close_request(&path);
+                self.close_request(owner, &path);
                 Ok(None)
             }
             Err(error) => Err(error),
@@ -196,6 +231,7 @@ impl BusPortal {
 
 impl BusPortal {
     pub(crate) fn create_session(&mut self, deadline: Deadline) -> Result<(), AdapterError> {
+        self.pin_owner(deadline)?;
         let (handle, session) = (self.token("r"), self.token("s"));
         let mut options = Options::new();
         options.insert("handle_token", handle.as_str().into());
@@ -215,6 +251,7 @@ impl BusPortal {
         selection: &Selection,
         deadline: Deadline,
     ) -> Result<(), AdapterError> {
+        self.require_owner("SelectDevices")?;
         let handle = self.token("r");
         let mut options = Options::new();
         options.insert("handle_token", handle.as_str().into());
@@ -229,6 +266,7 @@ impl BusPortal {
     }
 
     pub(crate) fn start(&mut self, deadline: Deadline) -> Result<StartAnswer, AdapterError> {
+        self.require_owner("Start")?;
         let handle = self.token("r");
         let mut options = Options::new();
         options.insert("handle_token", handle.as_str().into());
@@ -258,11 +296,12 @@ impl BusPortal {
     }
 
     pub(crate) fn connect_to_eis(&mut self, deadline: Deadline) -> Result<OwnedFd, AdapterError> {
+        let owner = self.require_owner("ConnectToEIS")?.to_owned();
         let session = self.session_path()?.to_owned();
         within(deadline, async {
             let proxy = Proxy::new(
                 &self.connection,
-                PORTAL_SERVICE,
+                owner.as_str(),
                 DESKTOP_PATH,
                 REMOTE_DESKTOP,
             )
@@ -283,12 +322,12 @@ impl BusPortal {
     /// Closes the portal session and says whether the portal answered: only an
     /// answered Close proves that the keys and buttons it held were released.
     pub(crate) fn close_session(&mut self) -> Result<(), AdapterError> {
-        let Some(path) = self.session.take() else {
+        let (Some(path), Some(owner)) = (self.session.take(), self.owner.take()) else {
             return Ok(());
         };
         let grace = Deadline::detached_after(CLOSE_GRACE_MS)?;
         within(grace, async {
-            let proxy = Proxy::new(&self.connection, PORTAL_SERVICE, path, SESSION)
+            let proxy = Proxy::new(&self.connection, owner.as_str(), path, SESSION)
                 .await
                 .map_err(|error| bus_error("Close", &error))?;
             proxy

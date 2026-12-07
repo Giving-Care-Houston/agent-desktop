@@ -5,15 +5,61 @@ use std::os::fd::OwnedFd;
 use std::time::Duration;
 
 use agent_desktop_core::{AdapterError, Deadline, DeliverySemantics};
+use serde_json::json;
 
+use super::desktop_error::semantic_action_refusal;
 use super::eis_link::{Failure, ReisLink};
 use super::eis_session::{EisConnection, Reply, Request};
 use super::eis_wire::BusPortal;
 use crate::input::held_scope::{HeldScope, unrecorded};
+use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
 use crate::system::process::process_facts;
+use crate::system::process::protected::is_display_owner;
 
 const RESTORE_START_BUDGET: Duration = Duration::from_secs(3);
 const POLL_SLICE: Duration = Duration::from_millis(50);
+const EIS_SERVICE: &str = "org.freedesktop.portal.RemoteDesktop";
+
+fn not_compositor(owner_pid: Option<u32>) -> AdapterError {
+    let mut details = json!({
+        "cause": "input_service_not_compositor",
+        "backend": EIS_SERVICE,
+        "physical_delivery_started": false,
+    });
+    if let Some(pid) = owner_pid {
+        details["owner_pid"] = json!(pid);
+    }
+    semantic_action_refusal(
+        "The EIS socket does not belong to the compositor of this Wayland session, so no input was sent to it",
+    )
+    .with_details(details)
+}
+
+/// Refuses unless the socket's peer owns this session's Wayland display.
+pub(super) fn verify_eis_peer(fd: &OwnedFd, deadline: Deadline) -> Result<(), AdapterError> {
+    verify_eis_peer_for(fd, &SessionCapabilities::current(), deadline)
+}
+
+/// Refuses unless the socket's peer owns the Wayland display of `caps`: a
+/// session that is not Wayland has no such peer, and an unreadable peer is
+/// refused too.
+pub(super) fn verify_eis_peer_for(
+    fd: &OwnedFd,
+    caps: &SessionCapabilities,
+    deadline: Deadline,
+) -> Result<(), AdapterError> {
+    if !matches!(caps.desktop(), DesktopTransport::Wayland(_)) {
+        return Err(not_compositor(None));
+    }
+    let Ok(credentials) = rustix::net::sockopt::socket_peercred(fd) else {
+        return Err(not_compositor(None));
+    };
+    let pid = credentials.pid.as_raw_nonzero().get().unsigned_abs();
+    if is_display_owner(caps, pid, deadline)? {
+        return Ok(());
+    }
+    Err(not_compositor(Some(pid)))
+}
 
 pub(crate) struct Budget {
     pub(crate) deadline: Deadline,
@@ -34,6 +80,10 @@ impl EisWire {
 
     fn connect(&mut self, deadline: Deadline) -> Result<(), AdapterError> {
         let fd: OwnedFd = self.portal.connect_to_eis(deadline)?;
+        if let Err(error) = verify_eis_peer(&fd, deadline) {
+            let _ = self.portal.close_session();
+            return Err(error);
+        }
         self.link = Some(ReisLink::connect(fd, deadline)?);
         Ok(())
     }
@@ -141,3 +191,7 @@ impl EisConnection for EisWire {
         })
     }
 }
+
+#[cfg(test)]
+#[path = "eis_transport_tests.rs"]
+mod tests;
