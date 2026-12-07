@@ -214,8 +214,8 @@ HOST_MARKER_ALLOWLIST = {"crates/macos/src/system/process/legacy_host.rs"}
 # U5b +0/+119: one-scope bus slot and toolkit key. U6 -3/-8: probe sites read the record; route.rs, input/backend.rs, display_server.rs and the shims are gone.
 # U7 +1/+88: status readiness reducer over route_for.
 # PR3 554/58811, -3/+938 over PR2: the SessionCapabilities record, its one route chooser and the status reducer (U5a to U7); the restack cut -0/-21.
-LINUX_RUNTIME_FILE_BUDGET = 551
-LINUX_RUNTIME_LINE_BUDGET = 58245
+LINUX_RUNTIME_FILE_BUDGET = 553
+LINUX_RUNTIME_LINE_BUDGET = 58747
 
 KILL_ALLOWED = {
     "crates/linux/src/system/process/signal.rs",

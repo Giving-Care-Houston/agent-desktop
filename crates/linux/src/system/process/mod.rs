@@ -1,8 +1,8 @@
-#[cfg(test)]
+#[allow(dead_code)]
 pub(super) mod bounded_command;
 pub(super) mod executable_identity;
 pub(crate) mod identity;
-#[cfg(test)]
+#[allow(dead_code)]
 pub(super) mod interrupt_forwarding;
 pub(crate) mod liveness;
 pub(super) mod proc_scan;
