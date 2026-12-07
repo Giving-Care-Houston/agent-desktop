@@ -155,26 +155,13 @@ SINGLE_IMPL_TRAIT_ALLOWLIST = {
     "crates/linux/src/input/wayland/key_session.rs::KeySession",
     "crates/linux/src/input/wayland/pointer_send.rs::PointerSession",
     "crates/linux/src/input/x11/sink.rs::X11Sink",
-    "crates/linux/src/notifications/signal.rs::Held",
-    "crates/linux/src/notifications/signal.rs::SignalSource",
-    "crates/linux/src/notifications/world.rs::ShellWorld",
-    "crates/linux/src/system/capture/wayland_portal_call.rs::Pending",
-    "crates/linux/src/system/capture/wayland_portal_call.rs::PortalWire",
-    "crates/linux/src/system/close/world.rs::World",
-    "crates/linux/src/system/focus/escape_popup_world.rs::PopupWorld",
-    "crates/linux/src/system/focus/focus_window.rs::FocusWorld",
-    "crates/linux/src/system/focus/key_dispatch.rs::KeyWorld",
-    "crates/linux/src/system/focus/restore_minimized.rs::LiftWorld",
     "crates/linux/src/system/menu/menu_surface.rs::PopupReader",
     "crates/linux/src/system/menu/menu_wait.rs::MenuWorld",
     "crates/linux/src/system/process/process_state.rs::Observer",
-    "crates/linux/src/system/registry/mod.rs::AppReads",
     "crates/linux/src/system/shell/light.rs::Nodes",
     "crates/linux/src/system/shell/open.rs::Surface",
     "crates/linux/src/system/signal/mod.rs::Kernel",
-    "crates/linux/src/system/signal/signal_capture.rs::CaptureWorld",
-    "crates/linux/src/system/tray/activate.rs::ItemWire",
-    "crates/linux/src/system/x11/capture/grab.rs::Grabber",
+    "crates/linux/src/system/tray/execute.rs::ItemWire",
     "crates/linux/src/system/x11/stacking/types.rs::StackingSource",
     "crates/linux/src/tree/capabilities/text_selection.rs::TextSource",
     "crates/linux/src/tree/hit_test/hit_descent.rs::NodeSource",
@@ -188,7 +175,6 @@ PASSTHROUGH_ALLOWLIST = {
     "crates/linux/src/actions/process_check.rs::stale",
     "crates/linux/src/notifications/mod.rs::check_support",
     "crates/linux/src/system/process/process_facts.rs::lookup",
-    "crates/linux/src/system/process/tcp_listener.rs::unavailable",
     "crates/linux/src/system/shell/mod.rs::is_shell_process",
     "crates/linux/src/system/tray/call.rs::session",
     "crates/linux/src/system/x11/bounded.rs::start",
@@ -214,8 +200,9 @@ HOST_MARKER_ALLOWLIST = {"crates/macos/src/system/process/legacy_host.rs"}
 # R7 (PR4): +65 lines (58916 -> 58981 at the restack), identity read for nameless list items closes a measured wrong-row click (21/27 -> 0); the PR1-PR4 cuts removed 23 lines (PR2 -2, PR3 -21), not an offset.
 # PR4 555/59064, +1/+253 over PR3: identity-only resolution and the dead-token fallback (U8 to U10), the gone-window STALE_REF in the adapter instead of core, nameless rows bound to their text (R7), GTK3 element tokens with death proved by empty reads (R9), Qt class-tail ids kept and cells repeating their table's id placed by position (+0/+10).
 # PR5 500/60664, -55/+1600 over PR4, a capability raise: X11 behind one read type (U11 -48/-26), the SurfaceState record with a truthful native correlation (U12 -12/+422), one calibrated transform and visibility rule (U13 +5/+1260), an unanswered frame read as a TIMEOUT instead of a closed window (+0/+19); the restack cut -0/-75.
-LINUX_RUNTIME_FILE_BUDGET = 498
-LINUX_RUNTIME_LINE_BUDGET = 60208
+# PR6 445/61536, -55/+872 over PR5: focus, capture and overlay on SurfaceState (U14 +0/+480), the lifecycle services (U15 -27/+188), shell, tray and notifications (U16 -29/-93), the U15 and U16 fixes and the G3 notification disposition (+1/+332, of it +194 for the message list a mutation opens and the working surface list); the restack cut -0/-35.
+LINUX_RUNTIME_FILE_BUDGET = 443
+LINUX_RUNTIME_LINE_BUDGET = 61080
 
 KILL_ALLOWED = {
     "crates/linux/src/system/process/signal.rs",

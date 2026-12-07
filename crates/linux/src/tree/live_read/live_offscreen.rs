@@ -6,7 +6,6 @@ use futures_util::future::join3;
 use zbus::Connection;
 
 use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
-use crate::system::process::toolkit_id::ToolkitId;
 use crate::system::window::surface_share::read_surface_shared;
 use crate::system::x11::popup_owner::PopupOwner;
 use crate::system::x11::protocol::FrameWindow;
@@ -18,6 +17,7 @@ use crate::tree::placement::Placement;
 use crate::tree::placement::offscreen::{OffscreenInput, offscreen};
 use crate::tree::placement::transform::{Transform, Uncalibrated};
 use crate::tree::properties::node_read::call;
+use crate::tree::properties::toolkit_id::ToolkitId;
 use crate::tree::properties::toolkit_trust::{read_toolkit, reports_global_position};
 use crate::tree::surfaces::window_extents::read_window_extents;
 use crate::tree::surfaces::window_tie::WindowTie;
