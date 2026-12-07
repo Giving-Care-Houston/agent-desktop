@@ -131,6 +131,11 @@ fn refuse_if_portal_active(deadline: Deadline) -> Result<(), AdapterError> {
 }
 
 fn client_list(caps: &SessionCapabilities, deadline: Deadline) -> Option<ClientList> {
+    if caps.wayland_desktop()
+        || crate::system::x11::control::xwayland_probe(caps, deadline) != Some(false)
+    {
+        return None;
+    }
     match DisplayReader::new(caps).clients_within(deadline) {
         X11Read::Ready(list) => Some(list),
         _ => None,
