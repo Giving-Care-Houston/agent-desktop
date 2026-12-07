@@ -1,5 +1,6 @@
 use super::settle_tests::{request, walk_of, window};
 use super::*;
+use crate::tree::ReadPurpose;
 use std::cell::Cell;
 
 #[test]
@@ -32,9 +33,9 @@ fn settling_places_only_the_returned_full_payload() {
     assert!(
         purposes.borrow().as_slice()
             == [
-                super::ReadPurpose::Snapshot,
-                super::ReadPurpose::Sampling,
-                super::ReadPurpose::Snapshot
+                ReadPurpose::Snapshot,
+                ReadPurpose::Sampling,
+                ReadPurpose::Snapshot
             ]
     );
 }
@@ -49,7 +50,7 @@ fn busy_document_samples_cannot_certify_a_completed_tree() {
         if calls.get() <= 3 {
             walk.root.payload.node.traits.states =
                 crate::tree::Field::Present(crate::tree::test_support::helpers::words(&[
-                    crate::tree::vocabulary::state_bits::BUSY,
+                    crate::tree::vocabulary::states::BUSY,
                 ]));
         }
         Ok(walk)

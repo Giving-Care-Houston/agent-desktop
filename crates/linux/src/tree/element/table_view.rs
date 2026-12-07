@@ -12,8 +12,8 @@ use zbus::Connection;
 use zbus::zvariant::OwnedObjectPath;
 
 use crate::system::{ACCESSIBLE_INTERFACE, PROPERTIES_INTERFACE};
+use crate::tree::properties::absence::Liveness;
 use crate::tree::properties::interface_reads::{SCREEN_COORDINATES, fetch_extents};
-use crate::tree::properties::liveness::Liveness;
 use crate::tree::properties::node_read::{
     COMPONENT_INTERFACE, NULL_PATH, Reply, call, deserialize, field,
 };

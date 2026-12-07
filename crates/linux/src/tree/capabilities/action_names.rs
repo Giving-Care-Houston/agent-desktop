@@ -1,11 +1,11 @@
 use agent_desktop_core::{Action, LocatorField, actions::capability};
 
-use super::capability_rules::{Facts, rule_tokens, scroll_tokens_in};
+use super::capability_rules::{Facts, pointer_checkable, rule_tokens, scroll_tokens_with};
 use crate::system::display::session_capabilities::SessionCapabilities;
 use crate::tree::RawNode;
 use crate::tree::properties::toolkit_id::ToolkitId;
 use crate::tree::vocabulary::role_numbers::{LIST_ITEM, PAGE_TAB, is_menu_item};
-use crate::tree::vocabulary::state_bits::{CHECKABLE, SELECTABLE};
+use crate::tree::vocabulary::states::{CHECKABLE, SELECTABLE};
 
 pub(crate) fn selection_verbs(
     role: Option<u32>,
@@ -98,7 +98,10 @@ pub(crate) fn capabilities_in(
     for token in rule_tokens(&facts) {
         push_new(&mut tokens, token);
     }
-    for token in scroll_tokens_in(node, session) {
+    if pointer_checkable(&facts, session) {
+        push_new(&mut tokens, capability::CLICK);
+    }
+    for token in scroll_tokens_with(node, session) {
         push_new(&mut tokens, token);
     }
     LocatorField::Known(tokens)

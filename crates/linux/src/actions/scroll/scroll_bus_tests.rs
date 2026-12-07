@@ -62,7 +62,6 @@ impl Value {
 #[test]
 fn a_scroll_range_reads_only_advertised_value_properties() {
     use super::BusPort;
-    use crate::actions::scroll::scroll_into_view::ScrollPort;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use zbus::connection::Builder;
@@ -88,7 +87,7 @@ fn a_scroll_range_reads_only_advertised_value_properties() {
         let handle = node.clone().into_native_handle();
         let mut port = BusPort::new(
             &bus,
-            crate::actions::context::test_caps(),
+            crate::actions::call::test_caps(),
             &handle,
             &node,
             agent_desktop_core::Deadline::after(5_000).unwrap(),
@@ -163,7 +162,7 @@ fn the_container_fast_path_never_uses_a_bar_to_reveal_another_bar() {
         let handle = target.clone().into_native_handle();
         let port = BusPort::new(
             &bus,
-            crate::actions::context::test_caps(),
+            crate::actions::call::test_caps(),
             &handle,
             &target,
             agent_desktop_core::Deadline::after(5_000).unwrap(),

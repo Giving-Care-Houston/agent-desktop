@@ -24,7 +24,7 @@ pub(crate) fn target_steps(
     ensure_budget(deadline)?;
     let route = world.route(Intent::Keyboard, deadline)?;
     let mut active = ActiveGate::new(world, element, deadline);
-    crate::input::physical::keyboard_focus::prepare(world, element, deadline)?;
+    crate::input::physical::keyboard_focus::prepare(world, element, policy, deadline)?;
     let mut gate = || {
         active.check()?;
         if world.target_focused(element, deadline)? {

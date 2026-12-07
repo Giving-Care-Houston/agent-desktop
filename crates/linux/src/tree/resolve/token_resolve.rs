@@ -5,7 +5,7 @@ use agent_desktop_core::{AdapterError, Deadline, RefEntry};
 use super::{Source, settle_read_error};
 use crate::system::REGISTRY_ROOT_PATH;
 use crate::tree::AtspiElement;
-use crate::tree::element::element_token::ElementToken;
+use crate::tree::element::ancestry::ElementToken;
 
 /// Resolves a token ref by reading its recorded chain again, with no search.
 ///

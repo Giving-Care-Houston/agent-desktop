@@ -7,25 +7,25 @@ use agent_desktop_core::{
 use serde_json::json;
 use zbus::zvariant::{OwnedValue, Structure, Value};
 
-use super::action_call::resolve_verb;
+use super::call::Target;
+use super::call::resolve_verb;
 use super::click::{POLL_STEP, invoke_verb, names_of, refusal};
-use super::context::Target;
-use super::select::select_exclusive::{SELECTION_INTERFACE, selected_count};
-use super::select::select_pointer::{Pointer, after_unproven_index};
-use super::select::select_pointer_combo::{is_pointer_combo, select_in_pointer_combo};
-use super::select::select_popup::{is_popup_dropdown, select_in_popup};
-use super::select::select_row::click_row;
-use super::select::select_search::{Container, Hit, Inspected, ItemReader, Search, search};
-use super::select::select_verify::{commit_unobserved, read_verification};
+use super::select::select_index::click_row;
+use super::select::select_pointer_combo::select_in_pointer_combo;
+use super::select::select_popup::select_in_popup;
+use super::select::select_popup::{Container, Hit, Inspected, ItemReader, Search};
+use super::select::select_route::{Pointer, Route, after_unproven_index};
+use super::select::select_route::{commit_unobserved, read_verification};
+use super::select::select_verb::{SELECTION_INTERFACE, selected_count};
 use super::write::mutation::WriteReply;
-use crate::actions::chain::run_semantic_chain;
+use crate::actions::call::run_semantic_chain;
 use crate::system::{ACCESSIBLE_INTERFACE, PROPERTIES_INTERFACE, SharedBus, within};
 use crate::tree::capabilities::action_names::{click_verbs, selection_verbs};
 use crate::tree::capabilities::action_read::{NodeView, read_node_view};
 use crate::tree::live_read::live_offscreen::toolkit_of;
 use crate::tree::properties::toolkit_trust::is_gecko;
 use crate::tree::vocabulary::role_numbers::COMBO_BOX;
-use crate::tree::vocabulary::state_bits::{CHECKABLE, SELECTABLE, SELECTED};
+use crate::tree::vocabulary::states::{CHECKABLE, SELECTABLE, SELECTED};
 use crate::tree::{AtspiElement, atspi_element, element::ancestry};
 
 pub(super) const SELECT_SETTLE: Duration = Duration::from_millis(1000);
@@ -157,15 +157,17 @@ fn select_through(
     let item = container_target(target, &item_handle)?;
     let view = item.view()?;
     let names = names_of(&view)?;
-    let verbs = if resolve_verb(names, select_verbs(&view)).is_none()
-        && hit.row.as_ref().is_some_and(|row| {
-            row.bus_name() == hit.item.bus_name() && row.path() == hit.item.path()
-        }) {
-        click_verbs(view.role())
+    let selects = resolve_verb(names, select_verbs(&view)).is_some();
+    let row_is_item = hit
+        .row
+        .as_ref()
+        .is_some_and(|row| row.bus_name() == hit.item.bus_name() && row.path() == hit.item.path());
+    let (verbs, own_verb) = if !selects && row_is_item {
+        let verbs = click_verbs(view.role());
+        (verbs, resolve_verb(names, verbs).is_some())
     } else {
-        select_verbs(&view)
+        (select_verbs(&view), selects)
     };
-    let own_verb = resolve_verb(names, verbs).is_some();
     let holder_handle = container.map(|container| handle_of(&container.node));
     let holder = match (&holder_handle, hit.own) {
         (Some(handle), false) => Some(container_target(target, handle)?),
@@ -224,7 +226,7 @@ fn select_through(
             run: Box::new(move || {
                 let reply = super::select::select_index::write(holder, verified_node);
                 deliver(reply)
-                    .map(select_verify::state_write_is_unproven)
+                    .map(select_route::state_write_is_unproven)
                     .and_then(unchanged_is_ignored)
             }),
         });
@@ -308,25 +310,21 @@ pub(crate) fn select(
     may_take_focus: bool,
 ) -> Result<ActionResult, AdapterError> {
     let view = target.view()?;
-    if is_popup_dropdown(target, &view)? {
-        return select_in_popup(target, display_value, may_take_focus);
-    }
-    if is_pointer_combo(&view) {
-        return select_in_pointer_combo(target, display_value, pointer);
-    }
     let mut reader = BusReader {
         bus: target.bus,
         deadline: target.deadline,
         inspected_role: None,
     };
-    match search(&mut reader, target.element, display_value)? {
-        Search::Found(hit) => {
+    match select_route::classify_target(target, &view, &mut reader, display_value)? {
+        Route::Popup => select_in_popup(target, display_value, may_take_focus),
+        Route::PointerCombo => select_in_pointer_combo(target, display_value, pointer),
+        Route::Search(Search::Found(hit)) => {
             let container = if hit.own {
                 let own_names_verb = names_select_verb(&view);
                 if own_names_verb {
                     None
                 } else {
-                    select_parent::selection_parent(&mut reader, target.element)?
+                    select_verb::selection_parent(&mut reader, target.element)?
                 }
             } else {
                 let combo = view.role() == Some(COMBO_BOX) && advertises_selection(&view);
@@ -352,7 +350,7 @@ pub(crate) fn select(
                     target,
                     &hit,
                     display_value,
-                    pointer.ok_or_else(select_pointer::pointer_required)?,
+                    pointer.ok_or_else(select_route::pointer_required)?,
                 );
             }
             after_unproven_index(
@@ -361,22 +359,20 @@ pub(crate) fn select(
                 |pointer| click_row(target, &hit, display_value, pointer),
             )
         }
-        miss => Err(miss_error(&miss)),
+        Route::Search(miss) => Err(miss_error(&miss)),
     }
 }
 
-pub(crate) mod select_exclusive;
-pub(super) mod select_identity;
 pub(crate) mod select_index;
-pub(crate) mod select_parent;
-pub(crate) mod select_pointer;
+pub(super) mod select_open;
 pub(super) mod select_pointer_combo;
 pub(crate) mod select_popup;
-pub(super) mod select_route;
-pub(super) mod select_row;
-pub(crate) mod select_search;
-mod select_verb;
-pub(crate) mod select_verify;
+pub(crate) mod select_route;
+pub(crate) mod select_verb;
+
+#[cfg(test)]
+mod select_test_support;
+
 #[cfg(test)]
 #[path = "select_tests.rs"]
 mod tests;

@@ -7,11 +7,11 @@ use agent_desktop_core::{
 use crate::system::display::session_capabilities::SessionCapabilities;
 use crate::tree::capabilities::action_names::capabilities_in;
 use crate::tree::capabilities::value_read::truncate_to_boundary;
-use crate::tree::element::element_token::encode;
+use crate::tree::element::ancestry::encode;
 use crate::tree::menu::menu_context::MenuContext;
-use crate::tree::menu::menu_identity::stamp_retained_object;
+use crate::tree::menu::menu_context::stamp_retained_object;
 use crate::tree::vocabulary::resolve_vocabulary;
-use crate::tree::vocabulary::state_bits::{StateBits, TRANSIENT};
+use crate::tree::vocabulary::states::{StateBits, TRANSIENT};
 use crate::tree::{Extents, Field, ObservedRead, Walk, WalkLimits, WalkedNode};
 
 /// The extents as evidence a ref can hold. A rectangle core cannot store (a

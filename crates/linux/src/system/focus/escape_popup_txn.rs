@@ -6,8 +6,8 @@ use crate::system::display::session_capabilities::SessionCapabilities;
 use agent_desktop_core::{AdapterError, Deadline, ProcessIdentity, WindowInfo};
 
 use super::{close_verbs, popup_open, verify_element_owner};
-use crate::actions::action_call::do_action;
-use crate::actions::context::Target;
+use crate::actions::call::Target;
+use crate::actions::call::do_action;
 use crate::actions::write::mutation::WriteReply;
 use crate::system::window::window_ops::windows_of_process;
 use crate::system::{REGISTRY_ROOT_PATH, SharedBus, within};

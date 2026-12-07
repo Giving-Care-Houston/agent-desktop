@@ -5,12 +5,12 @@ use agent_desktop_core::{Deadline, DeliverySemantics, ErrorCode};
 
 use crate::tree::element::ancestry;
 use crate::tree::live_read::reader_scope::with_reader;
-use crate::tree::properties::read_purpose::ReadPurpose;
+use crate::tree::properties::field::ReadPurpose;
 use crate::tree::surfaces::modal_gate::ensure_unblocked;
 use crate::tree::test_support::atspi_seam::{AtspiSeam, Scene, drive};
 use crate::tree::test_support::scripted_tree::{ScriptedApp, ScriptedNode};
 use crate::tree::vocabulary::role_numbers::PUSH_BUTTON;
-use crate::tree::vocabulary::state_bits::{MODAL, SHOWING, VISIBLE};
+use crate::tree::vocabulary::states::{MODAL, SHOWING, VISIBLE};
 use crate::tree::{AtspiElement, atspi_element};
 
 const PREFIX: &str = "tree::live_read::modal_tests::";

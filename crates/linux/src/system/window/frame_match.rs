@@ -1,7 +1,7 @@
 use crate::tree::properties::toolkit_id::ToolkitId;
 use crate::tree::properties::toolkit_trust::reports_global_position;
 use crate::tree::surfaces::top_level::is_top_level;
-use crate::tree::vocabulary::state_bits::{SHOWING, StateBits};
+use crate::tree::vocabulary::states::{SHOWING, StateBits};
 use crate::tree::{Extents, RawNode};
 
 use crate::system::x11::{FrameExtents, FrameFacts, X11Client};

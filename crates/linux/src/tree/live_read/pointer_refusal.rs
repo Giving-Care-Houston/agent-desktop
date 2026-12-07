@@ -14,7 +14,7 @@ use crate::tree::live_read::{BusReader, read_live};
 use crate::tree::observe::node_evidence::NodeEvidence;
 use crate::tree::placement::Placement;
 use crate::tree::placement::transform::{Transform, Uncalibrated};
-use crate::tree::properties::read_purpose::ReadPurpose;
+use crate::tree::properties::field::ReadPurpose;
 use crate::tree::resolve::resolve_errors::window_tied;
 use agent_desktop_core::Rect;
 

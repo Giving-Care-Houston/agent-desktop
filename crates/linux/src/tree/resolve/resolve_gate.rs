@@ -9,8 +9,8 @@ use crate::system::bus::window_id;
 use crate::system::process::process_lookup::Lookup;
 use crate::tree::AtspiElement;
 use crate::tree::element::ancestry;
+use crate::tree::properties::absence::Failure;
 use crate::tree::properties::absence::failure;
-use crate::tree::properties::failure::Failure;
 
 /// The window a ref was taken in, as its stored evidence names it.
 #[derive(Debug, Clone, PartialEq, Eq)]

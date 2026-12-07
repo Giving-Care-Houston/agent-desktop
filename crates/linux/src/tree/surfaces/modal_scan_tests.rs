@@ -5,8 +5,8 @@ use agent_desktop_core::{Deadline, DeliverySemantics, ErrorCode};
 use super::*;
 use crate::tree::test_support::helpers::{read_of, words};
 use crate::tree::vocabulary::role_numbers::{FRAME, PUSH_BUTTON};
-use crate::tree::vocabulary::state_bits::{MODAL, SHOWING};
-use crate::tree::walk::walk_counts::WalkCounts;
+use crate::tree::vocabulary::states::{MODAL, SHOWING};
+use crate::tree::walk::WalkCounts;
 use crate::tree::{AtspiElement, Field, ObservedRead, Walk, WalkedNode};
 
 type Node = WalkedNode<ObservedRead>;

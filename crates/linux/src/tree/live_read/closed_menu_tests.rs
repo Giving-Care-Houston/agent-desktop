@@ -8,7 +8,7 @@ use crate::tree::placement::Placement;
 use crate::tree::properties::toolkit_id::ToolkitId;
 use crate::tree::test_support::helpers::{read_of, words};
 use crate::tree::vocabulary::role_numbers::{MENU_BAR, MENU_ITEM, POPUP_MENU};
-use crate::tree::vocabulary::state_bits::{SHOWING, VISIBLE};
+use crate::tree::vocabulary::states::{SHOWING, VISIBLE};
 use crate::tree::{AtspiElement, Field, ObservedRead};
 
 fn closed_item() -> AtspiElement {

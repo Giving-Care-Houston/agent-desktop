@@ -1,6 +1,6 @@
 use self::top_level::is_dialog_role;
 use super::RawNode;
-use super::vocabulary::state_bits::{MODAL, SHOWING, StateBits};
+use super::vocabulary::states::{MODAL, SHOWING, StateBits};
 
 /// A top-level is a sheet when it carries MODAL or has a dialog role and
 /// SHOWING. Unread role or state evidence does not establish a sheet.

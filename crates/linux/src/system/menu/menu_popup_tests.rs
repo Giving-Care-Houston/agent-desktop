@@ -233,7 +233,7 @@ fn a_menu_found_by_another_rule_hides_the_popover_rule() {
 
 #[test]
 fn menu_regression_expanded_popup_button_exposes_its_showing_panel() {
-    use crate::tree::vocabulary::state_bits::{EXPANDED, PRESSED};
+    use crate::tree::vocabulary::states::{EXPANDED, PRESSED};
     let panel = node(
         PANEL,
         "",
@@ -285,7 +285,7 @@ fn an_expanded_menu_button_whose_popover_shows_only_a_label_has_that_popover_as_
 
 #[test]
 fn a_menu_found_by_a_menu_rule_keeps_its_own_roots() {
-    use crate::tree::vocabulary::state_bits::{EXPANDED, PRESSED};
+    use crate::tree::vocabulary::states::{EXPANDED, PRESSED};
     let panel = node(PANEL, "", &[SHOWING], vec![gtk4_popover(true)]);
     let inner = node(TOGGLE, "Open", &[SHOWING, PRESSED], vec![]);
     let opener = node(
@@ -315,7 +315,7 @@ fn a_menu_found_by_a_menu_rule_keeps_its_own_roots() {
 fn a_label_popover_is_a_popup_only_while_the_whole_topology_shows() {
     use crate::tree::Field;
     use crate::tree::test_support::helpers::words;
-    use crate::tree::vocabulary::state_bits::EXPANDED;
+    use crate::tree::vocabulary::states::EXPANDED;
     assert!(
         popup_roots(&label_popover_opener(false)).is_empty(),
         "a popover that does not show is closed"

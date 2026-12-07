@@ -16,7 +16,7 @@ use crate::tree::test_support::live_launch::{Launched, nonce};
 use crate::tree::vocabulary::role_numbers::{
     CHECK_BOX, CHECK_MENU_ITEM, COMBO_BOX, LIST, PUSH_BUTTON,
 };
-use crate::tree::vocabulary::state_bits::{CHECKED, SELECTED};
+use crate::tree::vocabulary::states::{CHECKED, SELECTED};
 
 const ALL: [Toolkit; 3] = [Toolkit::Gtk3, Toolkit::Gtk4, Toolkit::Qt];
 const BROWSER_SECONDS: u64 = 90;

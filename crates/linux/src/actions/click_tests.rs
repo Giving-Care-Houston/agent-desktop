@@ -66,7 +66,7 @@ fn a_node_with_no_action_names_writes_nothing() {
     let handle = AtspiElement::new(":1.1", "/a", 1).into_native_handle();
     let target = Target {
         bus: adapter.bus(),
-        caps: crate::actions::context::test_caps(),
+        caps: crate::actions::call::test_caps(),
         handle: &handle,
         element: atspi_element(&handle).expect("element"),
         deadline: Deadline::standard().expect("deadline"),

@@ -9,7 +9,7 @@ use crate::system::registry::listed_window::ListedWindow;
 use crate::system::x11::protocol::Desktops;
 use crate::system::x11::{ClientList, X11Client, X11Read};
 use crate::tree::placement::transform::{MeasureInput, Space, Transform, Uncalibrated, measure};
-use crate::tree::vocabulary::state_bits::{ACTIVE, ICONIFIED, MODAL, SHOWING, StateBits};
+use crate::tree::vocabulary::states::{ACTIVE, ICONIFIED, MODAL, SHOWING, StateBits};
 use crate::tree::{Extents, Field};
 
 #[derive(Debug, Clone, PartialEq, Eq)]

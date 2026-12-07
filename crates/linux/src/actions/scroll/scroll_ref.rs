@@ -1,16 +1,18 @@
 use std::sync::Arc;
+use std::time::Instant;
 
 use agent_desktop_core::{
-    AdapterError, BoundsSpace, InteractionLease, NativeHandle, Rect, RefEntry, RefGeometry,
+    AdapterError, BoundsSpace, DeliverySemantics, ErrorCode, InteractionLease, NativeHandle, Rect,
+    RefEntry, RefGeometry,
 };
 
 use super::scroll_bus::BusPort;
-use super::scroll_find_bar::Orientation;
-use super::scroll_into_view::{BarFound, Geometry, ScrollPort};
+use super::scroll_machine::{Reply, Request, Scroller};
 use super::scroll_plan::{Axis, BarRange};
+use super::scroll_wrap::Orientation;
 use crate::system::SharedBus;
 use crate::system::display::session_capabilities::SessionCapabilities;
-use crate::tree::{AtspiElement, atspi_element};
+use crate::tree::{AtspiElement, Extents, atspi_element};
 
 struct Witness {
     bar: AtspiElement,
@@ -123,7 +125,7 @@ fn eligible(
 ) -> bool {
     entry.identity.role == "incrementor"
         && agent_desktop_core::refs::ref_identity::element_token(entry)
-            .and_then(crate::tree::element::element_token::decode)
+            .and_then(crate::tree::element::ancestry::decode)
             .is_some_and(|token| token.names(element))
         && uuid_context(element.path())
         && element
@@ -197,6 +199,95 @@ fn recover(
     Ok(Some(resolved))
 }
 
+/// What the target reads as before anything is tried.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct View {
+    pub(crate) offscreen: Option<bool>,
+    pub(crate) hidden: bool,
+    pub(crate) window_minimized: bool,
+    pub(crate) bounds_provable: bool,
+}
+
+/// Where the target, its scroll container and its window are, in window
+/// coordinates, and the nearest sibling that is showing (places apart and
+/// rectangle) for a target without a position of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) struct Geometry {
+    pub(crate) target: Option<Extents>,
+    pub(crate) container: Option<Extents>,
+    pub(crate) frame: Option<Extents>,
+    pub(crate) neighbour: Option<(i64, Extents)>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BarFound {
+    Found { extents: Option<Extents> },
+    Missing { container: bool },
+}
+
+fn perform(port: &mut BusPort<'_>, request: Request) -> Result<Reply, AdapterError> {
+    match request {
+        Request::View => port.view().map(Reply::View),
+        Request::Toolkit => Ok(Reply::Toolkit(port.toolkit())),
+        Request::Geometry => port.geometry().map(Reply::Geometry),
+        Request::Observe => port.observe().map(Reply::Observed),
+        Request::ScrollTo => port.scroll_to().map(Reply::Scrolled),
+        Request::FindBar(axis) => port.find_bar(axis).map(Reply::Bar),
+        Request::Range => port.range().map(Reply::Range),
+        Request::Write(value) => port.write(value).map(|()| Reply::Written),
+        Request::Pause(span) => {
+            std::thread::sleep(span.min(port.remaining()));
+            Ok(Reply::Paused)
+        }
+        Request::Done(_) => Err(AdapterError::internal("a finished scroll was performed")),
+    }
+}
+
+/// Brings the target on screen by the rungs its toolkit answers to, judging
+/// each by looking at the target again and never by what a call returned. An
+/// element already on screen, or one whose position a pointer could not use,
+/// is left alone.
+pub(crate) fn scroll_into_view(
+    bus: &SharedBus,
+    caps: &Arc<SessionCapabilities>,
+    handle: &NativeHandle,
+    lease: &InteractionLease,
+) -> Result<bool, AdapterError> {
+    let deadline = lease.deadline();
+    let element = atspi_element(handle)?;
+    let mut port = BusPort::new(bus, caps, handle, element, deadline);
+    let began = Instant::now();
+    let mut machine = Scroller::new(deadline.remaining());
+    let mut reply = Reply::Start;
+    loop {
+        match machine.step(reply, began.elapsed()) {
+            Request::Done(done) => return done,
+            request => {
+                reply = perform(&mut port, request).unwrap_or_else(Reply::Failed);
+            }
+        }
+    }
+}
+
+/// What the pointer path makes of a scroll it ran before its first pointer
+/// event. A failed scroll leaves the gesture undelivered whatever the scroll
+/// itself delivered. A toolkit that recycles the target's row while the list
+/// moves leaves a stale handle for an element that lives on, so a handle that
+/// went stale after the scroll was delivered ends the scroll and the caller
+/// resolves its ref again to look.
+pub(crate) fn before_pointer(scroll: Result<bool, AdapterError>) -> Result<(), AdapterError> {
+    match scroll {
+        Ok(_) => Ok(()),
+        Err(error)
+            if error.code == ErrorCode::StaleRef
+                && error.disposition == DeliverySemantics::uncertain() =>
+        {
+            Ok(())
+        }
+        Err(error) => Err(error.with_disposition(DeliverySemantics::not_delivered())),
+    }
+}
+
 #[cfg(test)]
 #[path = "scroll_ref_tests.rs"]
-mod tests;
+mod scroll_ref_tests;

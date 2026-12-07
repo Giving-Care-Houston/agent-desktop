@@ -7,7 +7,7 @@ use crate::tree::element::ancestry;
 use crate::tree::observe::node_evidence::NodeEvidence;
 use crate::tree::observe::node_evidence::evidence_for;
 use crate::tree::placement::Placement;
-use crate::tree::properties::liveness::Liveness;
+use crate::tree::properties::absence::Liveness;
 use crate::tree::test_support::helpers::{read_of, rect, words};
 use crate::tree::vocabulary::role_numbers::PUSH_BUTTON;
 use crate::tree::{AtspiElement, Field, live_read::live_offscreen::select_frame_origin};

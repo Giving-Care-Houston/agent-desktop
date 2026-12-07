@@ -1,5 +1,5 @@
 use super::*;
-use crate::actions::physical_target::tests::fake::{deadline, expired};
+use crate::actions::dispatch::tests::fake::{deadline, expired};
 use std::time::Duration;
 
 const BUDGET: Duration = Duration::from_millis(40);

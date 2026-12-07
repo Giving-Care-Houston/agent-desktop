@@ -1,8 +1,10 @@
-use super::{frame_listed, may_own_popup, surfaces_of};
+use super::{frame_listed, has_children, may_own_popup, surfaces_of};
 use crate::tree::AtspiElement;
 use crate::tree::test_support::helpers::{read_of, words};
-use crate::tree::vocabulary::role_numbers::{COMBO_BOX, LIST, MENU};
-use crate::tree::vocabulary::state_bits::{EXPANDED, HAS_POPUP, SHOWING, StateBits};
+use crate::tree::vocabulary::role_numbers::{
+    COMBO_BOX, LIST, MENU, MENU_ITEM, PUSH_BUTTON, TOGGLE_BUTTON,
+};
+use crate::tree::vocabulary::states::{EXPANDED, HAS_POPUP, SHOWING, StateBits};
 use crate::tree::{Field, ObservedRead, WalkedNode};
 
 fn node(
@@ -71,13 +73,76 @@ fn a_frame_is_present_while_the_application_still_lists_it() {
 }
 
 #[test]
-fn only_a_combo_box_or_a_popup_or_expanded_element_is_searched_for_popups() {
+fn a_combo_a_popup_or_expanded_element_or_a_button_with_children_is_searched_for_popups() {
     let none = words(&[]);
     let popup = words(&[HAS_POPUP]);
     let expanded = words(&[EXPANDED]);
-    assert!(may_own_popup(Some(COMBO_BOX), &StateBits::new(&none)));
-    assert!(may_own_popup(Some(43), &StateBits::new(&popup)));
-    assert!(may_own_popup(Some(43), &StateBits::new(&expanded)));
-    assert!(!may_own_popup(Some(43), &StateBits::new(&none)));
-    assert!(!may_own_popup(None, &StateBits::new(&none)));
+    assert!(may_own_popup(
+        Some(COMBO_BOX),
+        &StateBits::new(&none),
+        Some(false)
+    ));
+    assert!(may_own_popup(
+        Some(LIST),
+        &StateBits::new(&popup),
+        Some(false)
+    ));
+    assert!(may_own_popup(
+        Some(LIST),
+        &StateBits::new(&expanded),
+        Some(false)
+    ));
+    assert!(!may_own_popup(
+        Some(LIST),
+        &StateBits::new(&none),
+        Some(true)
+    ));
+    assert!(!may_own_popup(None, &StateBits::new(&none), Some(true)));
+    assert!(may_own_popup(
+        Some(PUSH_BUTTON),
+        &StateBits::new(&none),
+        Some(true)
+    ));
+    assert!(may_own_popup(
+        Some(TOGGLE_BUTTON),
+        &StateBits::new(&none),
+        None
+    ));
+    assert!(!may_own_popup(
+        Some(PUSH_BUTTON),
+        &StateBits::new(&none),
+        Some(false)
+    ));
+}
+
+#[test]
+fn menu_items_that_show_straight_below_the_opener_are_one_popup() {
+    let item = |states: &[u32]| node(MENU_ITEM, states, Vec::new());
+    let opener = |states: &[u32]| {
+        node(
+            TOGGLE_BUTTON,
+            &[],
+            vec![item(states), item(states), item(states)],
+        )
+    };
+    assert_eq!(surfaces_of(&opener(&[])), Some(0));
+    assert_eq!(surfaces_of(&opener(&[SHOWING])), Some(1));
+    let wrapped = node(
+        TOGGLE_BUTTON,
+        &[],
+        vec![node(MENU, &[SHOWING], vec![item(&[SHOWING])])],
+    );
+    assert_eq!(surfaces_of(&wrapped), Some(1));
+}
+
+#[test]
+fn has_children_reads_present_absent_and_failed_child_lists() {
+    use crate::tree::properties::field::Field;
+    assert_eq!(
+        has_children(&Field::Present(vec![("a".into(), "/b".into())])),
+        Some(true)
+    );
+    assert_eq!(has_children(&Field::Present(Vec::new())), Some(false));
+    assert_eq!(has_children(&Field::Absent), Some(false));
+    assert_eq!(has_children(&Field::Failed("x".into())), None);
 }

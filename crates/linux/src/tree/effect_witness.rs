@@ -18,11 +18,15 @@ use futures_util::future::join3;
 use crate::system::{REGISTRY_ROOT_PATH, SharedBus, within};
 use crate::tree::element::child_list::CHILD_LIST_LIMIT;
 use crate::tree::menu::observe_menu::{rooted, scan_walk_structure};
-use crate::tree::properties::liveness::Liveness;
+use crate::tree::properties::absence::Liveness;
+use crate::tree::properties::field::Field;
+use crate::tree::properties::field::ReadPurpose;
 use crate::tree::properties::node_read::{NAME, get_one, string_value};
-use crate::tree::properties::read_purpose::ReadPurpose;
-use crate::tree::vocabulary::role_numbers::{COMBO_BOX, MENU, POPUP_MENU, is_bulk_container};
-use crate::tree::vocabulary::state_bits::{EXPANDED, HAS_POPUP, SELECTED, SHOWING, StateBits};
+use crate::tree::vocabulary::role_numbers::{
+    COMBO_BOX, MENU, MENU_ITEM, POPUP_MENU, PUSH_BUTTON, PUSH_BUTTON_MENU, TOGGLE_BUTTON,
+    is_bulk_container,
+};
+use crate::tree::vocabulary::states::{EXPANDED, HAS_POPUP, SELECTED, SHOWING, StateBits};
 use crate::tree::walk::walker_expand::read_observed;
 use crate::tree::{
     AtspiElement, ChildAddress, ObservedRead, WalkLimits, WalkedNode, atspi_element, list_children,
@@ -46,7 +50,10 @@ fn bits(node: &WalkedNode<ObservedRead>) -> Option<StateBits<'_>> {
 /// The popup menus that show in a subtree, or `None` when a menu's states
 /// could not be read or the walk stopped short of a node's children: an
 /// uncounted popup would make a later whole read look like a popup the action
-/// opened. A list, table or tree cut at its row limit hides only rows.
+/// opened. A list, table or tree cut at its row limit hides only rows. A node
+/// whose menu items show without a menu node around them is one popup: a
+/// toolkit that attaches the items straight to the opener has no wrapper to
+/// count.
 fn showing_popups(node: &WalkedNode<ObservedRead>) -> Option<u32> {
     let role = node.payload.node.traits.role.present().copied();
     if node.truncated && !is_bulk_container(role) {
@@ -56,18 +63,52 @@ fn showing_popups(node: &WalkedNode<ObservedRead>) -> Option<u32> {
         Some(MENU | POPUP_MENU) => u32::from(bits(node)?.has(SHOWING)),
         _ => 0,
     };
+    let bare_items = match role {
+        Some(MENU | POPUP_MENU) => 0,
+        _ => u32::from(shows_bare_item(node)?),
+    };
     node.children
         .iter()
         .map(showing_popups)
         .sum::<Option<u32>>()
-        .map(|below| own + below)
+        .map(|below| own + bare_items + below)
 }
 
-/// Whether a target can own a popup below it: a combo box, or an element that
-/// reports the popup or expanded state. Any other element has none, so the
-/// subtree below it is not read.
-pub(crate) fn may_own_popup(role: Option<u32>, bits: &StateBits<'_>) -> bool {
-    role == Some(COMBO_BOX) || bits.has(HAS_POPUP) || bits.has(EXPANDED)
+fn shows_bare_item(node: &WalkedNode<ObservedRead>) -> Option<bool> {
+    let mut shown = false;
+    for child in &node.children {
+        let role = child.payload.node.traits.role.present().copied();
+        if matches!(role, Some(MENU_ITEM)) {
+            shown |= bits(child)?.has(SHOWING);
+        }
+    }
+    Some(shown)
+}
+
+/// Whether a child list says the target has something below it: `None` when
+/// the read failed.
+pub(crate) fn has_children(children: &Field<Vec<ChildAddress>>) -> Option<bool> {
+    match children {
+        Field::Present(list) => Some(!list.is_empty()),
+        Field::Absent => Some(false),
+        Field::Failed(_) => None,
+    }
+}
+
+/// Whether a target can own a popup below it: a combo box, an element that
+/// reports the popup or expanded state, or a button that has children, since
+/// a toolkit can hang the menu items straight below the opener. Any other
+/// element has none, so the subtree below it is not read.
+pub(crate) fn may_own_popup(
+    role: Option<u32>,
+    bits: &StateBits<'_>,
+    children: Option<bool>,
+) -> bool {
+    let button = matches!(role, Some(PUSH_BUTTON | TOGGLE_BUTTON | PUSH_BUTTON_MENU));
+    role == Some(COMBO_BOX)
+        || bits.has(HAS_POPUP)
+        || bits.has(EXPANDED)
+        || (button && children != Some(false))
 }
 
 /// The popups open below the target: the popup menus that show in its
@@ -136,16 +177,18 @@ fn target_witness(
     .map_err(gone)?;
     let role = read.node.traits.role.present().copied();
     let surfaces = match bits_of(&read) {
-        Some(bits) if may_own_popup(role, &bits) => scan_walk_structure(
-            bus,
-            &rooted(element),
-            TARGET_NODES,
-            Some(POPUP_CONTAINER_CHILDREN),
-            deadline,
-        )
-        .map_err(gone)
-        .ok()
-        .and_then(|walk| surfaces_of(&walk)),
+        Some(bits) if may_own_popup(role, &bits, has_children(&read.node.children)) => {
+            scan_walk_structure(
+                bus,
+                &rooted(element),
+                TARGET_NODES,
+                Some(POPUP_CONTAINER_CHILDREN),
+                deadline,
+            )
+            .map_err(gone)
+            .ok()
+            .and_then(|walk| surfaces_of(&walk))
+        }
         Some(_) => Some(0),
         None => None,
     };

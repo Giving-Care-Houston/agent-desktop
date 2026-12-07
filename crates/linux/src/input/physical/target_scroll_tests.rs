@@ -1,7 +1,7 @@
 use agent_desktop_core::{Direction, ErrorCode, InteractionPolicy};
 
 use super::{scroll_steps, wheel_deltas};
-use crate::actions::physical_target::tests::fake::{FakeWorld, check_of, deadline, element};
+use crate::actions::dispatch::tests::fake::{FakeWorld, check_of, deadline, element};
 
 #[test]
 fn every_wheel_burst_revalidates_and_a_late_refusal_preserves_sent_clicks() {

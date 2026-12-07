@@ -5,7 +5,7 @@ use crate::tree::vocabulary::role_numbers::{
     CHECK_MENU_ITEM, FILLER, FRAME, MENU, MENU_BAR, PANEL, POPUP_MENU, PUSH_BUTTON,
     RADIO_MENU_ITEM, TOGGLE_BUTTON, WINDOW,
 };
-use crate::tree::vocabulary::state_bits::{
+use crate::tree::vocabulary::states::{
     CHECKED, EXPANDED, HAS_POPUP, MODAL, PRESSED, SHOWING, StateBits,
 };
 use crate::tree::{ObservedRead, WalkedNode};

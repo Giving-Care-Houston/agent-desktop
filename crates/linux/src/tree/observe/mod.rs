@@ -1,26 +1,36 @@
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use agent_desktop_core::{
     AdapterError, Deadline, ErrorCode, ObservationRequest, ObservationRoot, ObservationSource,
     ObservedTree, SnapshotSurface,
 };
 
-use self::refuse_stopped::refuse_stopped;
 use super::element::ancestry;
 use super::menu::observe_menu::observe_menu;
 use super::observe::projection::project_with;
-use super::observe::readiness::{Readiness, has_web_document};
-use super::observe::readiness_step::Step;
 use super::placement::node_position::place_nodes;
-use super::properties::read_purpose::ReadPurpose;
-use super::surfaces::nested_dialog::{
-    find_surface as find_nested, is_incomplete_surface as is_incomplete,
-};
+use super::properties::toolkit_trust::{ToolkitKind, kind, read_toolkit};
 use super::walk::walker::walk_tree_for;
-use super::{AtspiElement, ObservedRead, Walk, WalkLimits, atspi_element};
+use super::{AtspiElement, WalkLimits, atspi_element};
 use crate::system::display::session_capabilities::SessionCapabilities;
-use crate::system::{SharedBus, bus::window_id, process::proc_stat, shell, x11::MonitorReader};
+use crate::system::{
+    REGISTRY_ROOT_PATH, SharedBus, bus::window_id, process::proc_stat, shell, within,
+    x11::MonitorReader,
+};
+use readiness::{SettleHost, settled_walk};
+
+/// A window of a stopped process cannot be read, so observing it is
+/// `APP_UNRESPONSIVE` at once instead of a walk that waits out its budget.
+fn refuse_stopped(
+    window: &agent_desktop_core::WindowInfo,
+    is_stopped: impl Fn(u32) -> bool,
+) -> Result<(), AdapterError> {
+    if is_stopped(window.pid.get()) {
+        return Err(AdapterError::app_unresponsive(&window.app));
+    }
+    Ok(())
+}
 
 fn root_element(root: &ObservationRoot<'_>) -> Result<AtspiElement, AdapterError> {
     match root {
@@ -63,181 +73,6 @@ fn require_surface(surface: SnapshotSurface) -> Result<(), AdapterError> {
         SnapshotSurface::Window | SnapshotSurface::Sheet | SnapshotSurface::Alert => Ok(()),
         _ => Err(AdapterError::not_supported("observe_tree for this surface")),
     }
-}
-
-fn dialog_absent(surface: SnapshotSurface) -> AdapterError {
-    AdapterError::new(
-        ErrorCode::ElementNotFound,
-        format!("The window does not present a {} surface", surface.as_str()),
-    )
-    .with_suggestion("Open a dialog of the requested kind, or snapshot the window surface")
-}
-
-type Walker<'a> = dyn FnMut(
-        &AtspiElement,
-        &WalkLimits,
-        Deadline,
-        ReadPurpose,
-    ) -> Result<Walk<ObservedRead>, AdapterError>
-    + 'a;
-
-/// Walks until the tree has stopped growing when the window of a web engine
-/// is observed, otherwise once. A read that only resolves a saved ref is
-/// never waited for: the ref was captured from a settled tree, and one
-/// complete read of the live window is what it is judged by. The second value
-/// is false when the wait ended on its budget with the tree still changing.
-/// A later read that fails because the budget ran
-/// out returns the walk before it; any other failure is the failure of the
-/// observation.
-fn settled_walk(
-    root: &ObservationRoot<'_>,
-    element: &AtspiElement,
-    limits: &WalkLimits,
-    request: &ObservationRequest,
-    host: &mut SettleHost<'_>,
-) -> Result<(Walk<ObservedRead>, bool), AdapterError> {
-    let settles = !request.observation_mode.identity_only;
-    let web_process =
-        settles && matches!(root, ObservationRoot::Window(_)) && (host.is_web_process)(element)?;
-    let mut tracker: Option<(Readiness, Instant)> = None;
-    let mut previous: Option<Walk<ObservedRead>> = None;
-    let mut sampling_deadline = request.deadline;
-    let full = full_read(request);
-    loop {
-        let purpose = if full == ReadPurpose::Snapshot
-            && tracker
-                .as_ref()
-                .is_some_and(|(readiness, _)| !readiness.needs_payload())
-        {
-            ReadPurpose::Sampling
-        } else {
-            full
-        };
-        let walk = match (host.walker)(element, limits, sampling_deadline, purpose) {
-            Ok(walk) => walk,
-            Err(error) if error.code == ErrorCode::Timeout && previous.is_some() => {
-                return previous.map(|walk| (walk, false)).ok_or(error);
-            }
-            Err(error) => return Err(window_gone(root, error)),
-        };
-        if matches!(
-            request.surface,
-            SnapshotSurface::Sheet | SnapshotSurface::Alert
-        ) && matches!(root, ObservationRoot::Window(_))
-            && !super::surfaces::is_surface(&walk.root.payload.node, request.surface)
-        {
-            return nested_surface(element, walk, limits, request, host);
-        }
-        let waits = settles
-            && matches!(root, ObservationRoot::Window(_))
-            && (web_process || has_web_document(&walk.root));
-        if !walk.complete || !waits {
-            return Ok(if purpose == ReadPurpose::Sampling {
-                (
-                    previous.ok_or_else(|| request.deadline.timeout_error())?,
-                    false,
-                )
-            } else {
-                (walk, true)
-            });
-        }
-        if tracker.is_none() {
-            sampling_deadline = request
-                .deadline
-                .capped(request.deadline.remaining() * 80 / 100);
-        }
-        let (settle, since) = tracker
-            .get_or_insert_with(|| (Readiness::new(request.deadline.remaining()), Instant::now()));
-        match settle.after_walk(
-            walk.node_count,
-            since.elapsed(),
-            super::observe::readiness::ready(&walk.root),
-        ) {
-            Step::Settled => return Ok((walk, true)),
-            Step::GiveUp => {
-                return Ok((
-                    if purpose == ReadPurpose::Sampling {
-                        previous.unwrap_or(walk)
-                    } else {
-                        walk
-                    },
-                    false,
-                ));
-            }
-            Step::Wait(gap) => {
-                (host.pause)(gap);
-                if purpose == full {
-                    previous = Some(walk);
-                }
-            }
-        }
-    }
-}
-
-/// The walk of a dialog drawn inside the window that was walked, rooted at
-/// the dialog, or the absence of the requested surface. The refs resolve
-/// against the dialog and not against the window. The request's depth limit
-/// bounds the surface and not the search for it: a window that limit cut short
-/// is walked again without it, because a dialog may sit below the cut.
-fn nested_surface(
-    window: &AtspiElement,
-    mut window_walk: Walk<ObservedRead>,
-    limits: &WalkLimits,
-    request: &ObservationRequest,
-    host: &mut SettleHost<'_>,
-) -> Result<(Walk<ObservedRead>, bool), AdapterError> {
-    if window_walk.complete && is_incomplete(&window_walk.root, request.surface) {
-        let whole = WalkLimits::default();
-        let uncut = WalkLimits {
-            max_raw_depth: whole.max_raw_depth,
-            max_logical_depth: whole.max_logical_depth,
-            ..*limits
-        };
-        window_walk = (host.walker)(window, &uncut, request.deadline, full_read(request))?;
-    }
-    if !window_walk.complete || is_incomplete(&window_walk.root, request.surface) {
-        return Err(AdapterError::timeout(
-            "Dialog discovery did not read the complete window",
-        ));
-    }
-    let dialogs = find_nested(&window_walk.root, request.surface);
-    let dialog = match dialogs.as_slice() {
-        [dialog] => dialog.element.clone(),
-        [] => return Err(dialog_absent(request.surface)),
-        _ => {
-            return Err(AdapterError::new(
-                ErrorCode::AmbiguousTarget,
-                format!(
-                    "The window presents multiple {} surfaces",
-                    request.surface.as_str()
-                ),
-            )
-            .with_suggestion("Snapshot the window and select a dialog by ref"));
-        }
-    };
-    let walk = (host.walker)(&dialog, limits, request.deadline, full_read(request))?;
-    Ok((walk, true))
-}
-
-/// The walk's own read: identity evidence alone when the request only
-/// resolves a saved ref, the full snapshot read otherwise.
-fn full_read(request: &ObservationRequest) -> ReadPurpose {
-    if request.observation_mode.identity_only {
-        ReadPurpose::Count
-    } else {
-        ReadPurpose::Snapshot
-    }
-}
-
-/// What the settle loop needs from outside the tree: the walk itself, whether
-/// a process is a web engine or has stopped, and how to wait.
-struct SettleHost<'a> {
-    walker: &'a mut Walker<'a>,
-    guid: &'a str,
-    is_web_process: &'a dyn Fn(&AtspiElement) -> Result<bool, AdapterError>,
-    stopped: &'a dyn Fn(u32) -> bool,
-    pause: &'a mut dyn FnMut(Duration),
-    place: &'a mut dyn FnMut(&mut Walk<ObservedRead>) -> Result<(), AdapterError>,
 }
 
 #[cfg(test)]
@@ -326,7 +161,7 @@ fn observe_tree_with(
     request: &ObservationRequest,
     menu: Option<&super::menu::menu_context::MenuContext>,
 ) -> Result<ObservedTree, AdapterError> {
-    let guid = token_scope::guid_for(bus, &root, request.deadline);
+    let guid = guid_for(bus, &root, request.deadline);
     let mut walker = |element: &AtspiElement, limits: &WalkLimits, deadline: Deadline, purpose| {
         walk_tree_for(&bus.get(deadline)?, element, limits, deadline, purpose)
     };
@@ -363,17 +198,50 @@ fn observe_tree_with(
     )
 }
 
+/// The bus guid the refs of an observation are tokened under, or empty for
+/// none. A token is issued only for a toolkit whose objects keep their path
+/// for one record and whose death can be proved: GTK4, whose dead objects stop
+/// answering `GetRole` (P5-5), and GTK3, whose destroyed object still answers
+/// `GetRole` for about 16 s (P5-4) but reads an empty name and state set (P5-19).
+/// Qt gave a dead path to a new object (L17-15) and a Chromium page can move a
+/// node (L42-7), so their refs keep the capture proof.
+pub(crate) fn guid_for(bus: &SharedBus, root: &ObservationRoot<'_>, deadline: Deadline) -> String {
+    let app = match root {
+        ObservationRoot::Window(window) => window_id::decode(&window.id)
+            .ok()
+            .map(|(bus_name, _)| AtspiElement::new(bus_name, REGISTRY_ROOT_PATH, window.pid.get())),
+        ObservationRoot::Element { handle, .. } => atspi_element(handle).ok().map(|element| {
+            AtspiElement::new(element.bus_name(), REGISTRY_ROOT_PATH, element.pid())
+        }),
+        ObservationRoot::Application { .. } => None,
+    };
+    let Some(app) = app else {
+        return String::new();
+    };
+    let Ok(connection) = bus.get(deadline) else {
+        return String::new();
+    };
+    let connection = connection.inner();
+    match within(deadline, read_toolkit(connection, &app)) {
+        Ok(toolkit) if issues_tokens(kind(&toolkit)) => connection.server_guid().to_string(),
+        _ => String::new(),
+    }
+}
+
+fn issues_tokens(toolkit: ToolkitKind) -> bool {
+    matches!(toolkit, ToolkitKind::Gtk3 | ToolkitKind::Gtk4)
+}
+
 pub(super) mod node_evidence;
-pub(super) mod observation;
-pub(super) mod observed_read;
 pub(crate) mod projection;
 pub(super) mod readiness;
-pub(super) mod readiness_step;
-mod refuse_stopped;
 #[cfg(test)]
 #[path = "observe_tests.rs"]
 mod tests;
-mod token_scope;
+
+#[cfg(test)]
+#[path = "token_scope_tests.rs"]
+mod token_scope_tests;
 
 #[cfg(test)]
 #[path = "observe_nested_tests.rs"]

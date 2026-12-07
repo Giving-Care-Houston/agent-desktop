@@ -36,7 +36,7 @@ fn press_key_element_steps(
         deadline,
     )
 }
-use crate::actions::physical_target::tests::fake::{
+use crate::actions::dispatch::tests::fake::{
     FakeWorld, check_of, deadline, element, expired, not_delivered,
 };
 
@@ -51,7 +51,7 @@ fn combo() -> KeyCombo {
 fn empty_typing_is_satisfied_without_delivery_or_focus_changes() {
     use agent_desktop_core::{Action, ActionRequest, DeliverySemantics};
     for world in [FakeWorld::x11(), FakeWorld::wayland()] {
-        let result = crate::actions::physical_target::deliver_in(
+        let result = crate::actions::dispatch::deliver_in(
             &world,
             &Action::TypeText(String::new()),
             Some(&element()),

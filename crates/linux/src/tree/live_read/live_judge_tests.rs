@@ -9,7 +9,7 @@ use crate::tree::resolve::resolve_errors::stopped_aware;
 use crate::tree::surfaces::window_tie::WindowTie;
 use crate::tree::test_support::helpers::{read_of, words};
 use crate::tree::vocabulary::role_numbers::PUSH_BUTTON;
-use crate::tree::vocabulary::state_bits::{ENABLED, FOCUSED, SHOWING};
+use crate::tree::vocabulary::states::{ENABLED, FOCUSED, SHOWING};
 use crate::tree::{AtspiElement, Field, atspi_element};
 
 fn node(liveness: Liveness) -> NodeEvidence {

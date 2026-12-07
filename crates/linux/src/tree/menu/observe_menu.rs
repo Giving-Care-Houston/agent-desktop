@@ -10,7 +10,7 @@ use crate::system::display::session_capabilities::SessionCapabilities;
 use crate::system::menu::menu_surface::{MenuPopup, popups_of};
 use crate::tree::element::ancestry;
 use crate::tree::placement::node_position::place_nodes;
-use crate::tree::properties::read_purpose::ReadPurpose;
+use crate::tree::properties::field::ReadPurpose;
 use crate::tree::vocabulary::role_numbers::is_bulk_container;
 use crate::tree::walk::walker::{walk_structure, walk_tree};
 use crate::tree::{AtspiElement, ObservedRead, WalkLimits, WalkedNode};

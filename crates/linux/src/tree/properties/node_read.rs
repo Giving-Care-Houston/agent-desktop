@@ -7,11 +7,12 @@ use zbus::export::serde::Serialize;
 use zbus::zvariant::{DynamicDeserialize, DynamicType, OwnedValue};
 use zbus::{Connection, Message};
 
+use super::absence::Liveness;
 use super::absence::gone_error;
-use super::grid_read::{GridRead, read_grid_facts};
+use super::cell_place::{GridRead, read_grid_facts};
+use super::field::ReadPurpose;
+use super::interface_reads::get_interfaces;
 use super::interface_reads::{read_actions, read_extents};
-use super::liveness::Liveness;
-use super::read_purpose::ReadPurpose;
 use crate::system::{ACCESSIBLE_INTERFACE, PROPERTIES_INTERFACE};
 use crate::tree::element::child_view::{ChildView, child_count_of, read_child_view};
 use crate::tree::{AtspiElement, ChildAddress, Field, NodeProperties, NodeTraits, RawNode};
@@ -228,13 +229,16 @@ pub(crate) async fn read_node_limited(
             accessible("GetState", purpose != ReadPurpose::Shape),
         ),
         join(
-            accessible(
-                "GetInterfaces",
-                !matches!(
+            async {
+                if matches!(
                     purpose,
                     ReadPurpose::Structure | ReadPurpose::Shape | ReadPurpose::Gate
-                ),
-            ),
+                ) {
+                    None
+                } else {
+                    Some(get_interfaces(connection, element).await)
+                }
+            },
             accessible("GetAttributes", purpose.vocabulary()),
         ),
     )
@@ -260,7 +264,10 @@ pub(crate) async fn read_node_limited(
             properties
         }
     };
-    let interfaces = selected(interfaces, liveness)?;
+    let interfaces = match interfaces {
+        Some(read) => field(read, liveness)?,
+        None => Field::Failed("field not requested".to_owned()),
+    };
     let (extents, actions, view, facts) = join4(
         async {
             if purpose.bounds() {

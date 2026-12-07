@@ -7,7 +7,7 @@ use crate::tree::observe::node_evidence::evidence_for;
 use crate::tree::properties::toolkit_id::ToolkitId;
 use crate::tree::test_support::helpers::{read_of, rect, words};
 use crate::tree::vocabulary::role_numbers::PUSH_BUTTON;
-use crate::tree::vocabulary::state_bits::{ENABLED, SHOWING, VISIBLE};
+use crate::tree::vocabulary::states::{ENABLED, SHOWING, VISIBLE};
 use crate::tree::{AtspiElement, Extents, Field};
 
 fn read_with(bits: &[u32], at: Option<Extents>) -> ObservedRead {

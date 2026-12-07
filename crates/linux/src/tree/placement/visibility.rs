@@ -5,7 +5,7 @@ use super::offscreen::{OffscreenInput, offscreen};
 use super::placed_states::PlacedStates;
 use super::transform::{Quarter, Transform};
 use crate::tree::properties::toolkit_trust::reports_global_position;
-use crate::tree::vocabulary::state_bits::{SHOWING, StateBits, VISIBLE};
+use crate::tree::vocabulary::states::{SHOWING, StateBits, VISIBLE};
 use crate::tree::{Extents, Field, ObservedRead};
 use agent_desktop_core::adapter::live_element::incomplete_live_evidence;
 use agent_desktop_core::{AdapterError, LocatorEvidence, tree::state};

@@ -5,7 +5,7 @@ use crate::tree::element::ancestry::Ancestry;
 use crate::tree::properties::toolkit_id::ToolkitId;
 use crate::tree::properties::toolkit_trust::{ToolkitKind, kind};
 use crate::tree::vocabulary::role_numbers::is_menu_item;
-use crate::tree::vocabulary::state_bits::{SHOWING, StateBits, VISIBLE};
+use crate::tree::vocabulary::states::{SHOWING, StateBits, VISIBLE};
 use crate::tree::{AtspiElement, ObservedRead};
 
 fn bits(read: &ObservedRead) -> Option<StateBits<'_>> {

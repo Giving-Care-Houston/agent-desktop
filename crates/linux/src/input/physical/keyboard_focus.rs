@@ -1,13 +1,14 @@
 use std::time::Duration;
 
-use agent_desktop_core::{AdapterError, Deadline, DeliverySemantics, ErrorCode};
+use agent_desktop_core::{AdapterError, Deadline, DeliverySemantics, ErrorCode, InteractionPolicy};
 use serde_json::json;
 use zbus::zvariant::{OwnedObjectPath, OwnedValue};
 
 use crate::input::deliver::ensure_budget;
+use crate::input::physical::target_pointer::{ClickSpec, click_steps};
 use crate::input::physical::target_world::PhysicalWorld;
 use crate::system::{ACCESSIBLE_INTERFACE, PROPERTIES_INTERFACE, SharedBus, within};
-use crate::tree::vocabulary::state_bits::{EDITABLE, FOCUSED, StateBits};
+use crate::tree::vocabulary::states::{EDITABLE, FOCUSED, READ_ONLY, StateBits};
 use crate::tree::{AtspiElement, COMPONENT_INTERFACE, call};
 
 pub(in crate::input) fn refused() -> AdapterError {
@@ -118,13 +119,9 @@ async fn internal_editor_focused(
     element: &AtspiElement,
 ) -> Result<bool, AdapterError> {
     const PARENT_COORDINATES: u32 = 2;
-    if !crate::tree::properties::interface_support::supports(
-        connection,
-        element,
-        COMPONENT_INTERFACE,
-    )
-    .await
-    .map_err(bus_error)?
+    if !crate::tree::properties::interface_reads::supports(connection, element, COMPONENT_INTERFACE)
+        .await
+        .map_err(bus_error)?
     {
         return Ok(false);
     }
@@ -181,23 +178,58 @@ async fn internal_editor_focused(
     Ok(false)
 }
 
+fn settle_focus(
+    world: &impl PhysicalWorld,
+    element: &AtspiElement,
+    deadline: Deadline,
+) -> Result<bool, AdapterError> {
+    for attempt in 0..=10 {
+        ensure_budget(deadline)?;
+        if world.target_focused(element, deadline)? {
+            return Ok(true);
+        }
+        if attempt < 10 {
+            world.pause(Duration::from_millis(50));
+        }
+    }
+    Ok(false)
+}
+
+pub(crate) fn is_editable(
+    bus: &SharedBus,
+    element: &AtspiElement,
+    deadline: Deadline,
+) -> Result<bool, AdapterError> {
+    let connection = bus.get(deadline)?;
+    let words = within(deadline, states(connection.inner(), element))?;
+    let bits = StateBits::new(&words);
+    Ok(bits.has(EDITABLE) && !bits.has(READ_ONLY))
+}
+
+/// Gives the keyboard to `element`: `Component.GrabFocus` first, and, when a
+/// toolkit rejects it, one pointer click inside an editable field, which
+/// places the caret and takes the focus a pointer takes. Only a live focused
+/// read proves either; a click is never aimed at an element that is not an
+/// editable field, because it would press it.
 pub(in crate::input) fn prepare(
     world: &impl PhysicalWorld,
     element: &AtspiElement,
+    policy: InteractionPolicy,
     deadline: Deadline,
 ) -> Result<(), AdapterError> {
     if world.target_focused(element, deadline)? {
         return Ok(());
     }
     world.focus_target(element, deadline)?;
-    for attempt in 0..=10 {
-        ensure_budget(deadline)?;
-        if world.target_focused(element, deadline)? {
-            return Ok(());
-        }
-        if attempt < 10 {
-            world.pause(Duration::from_millis(50));
-        }
+    if settle_focus(world, element, deadline)? {
+        return Ok(());
+    }
+    if !world.pointer_can_focus(element, deadline)? {
+        return Err(refused());
+    }
+    click_steps(world, element, ClickSpec::left(1, None), policy, deadline)?;
+    if settle_focus(world, element, deadline)? {
+        return Ok(());
     }
     Err(refused())
 }
@@ -205,3 +237,7 @@ pub(in crate::input) fn prepare(
 #[cfg(test)]
 #[path = "keyboard_focus_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "keyboard_focus_pointer_tests.rs"]
+mod pointer_tests;

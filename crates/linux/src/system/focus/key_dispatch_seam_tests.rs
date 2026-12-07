@@ -5,7 +5,7 @@ use agent_desktop_core::{Deadline, ErrorCode, ProcessIdentity};
 use super::*;
 use crate::system::focus::focus_window::seam_world::{Initial, Spec, with_frame};
 use crate::system::process::process_facts;
-use crate::tree::vocabulary::state_bits::{SHOWING, VISIBLE};
+use crate::tree::vocabulary::states::{SHOWING, VISIBLE};
 
 const PREFIX: &str = "system::focus::key_dispatch::seam_tests::";
 

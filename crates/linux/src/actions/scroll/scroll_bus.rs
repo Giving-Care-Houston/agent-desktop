@@ -1,18 +1,17 @@
 use std::sync::Arc;
 
-use crate::system::display::session_capabilities::SessionCapabilities;
 use agent_desktop_core::{AdapterError, Deadline, ErrorCode, NativeHandle, tree::state};
 use futures_util::future::join3;
 use zbus::Connection;
 use zbus::zvariant::{OwnedValue, Value};
 
-use super::scroll_crawl::{Crawl, orientation_of, role_of};
-use super::scroll_find_bar::{Orientation, Site, choose_bar};
-use super::scroll_into_view::{BarFound, Geometry, ScrollPort, View};
-use super::scroll_plan::{Axis, BarRange};
-use crate::actions::context::Target;
+use super::scroll_plan::{Axis, BarRange, Crawl, orientation_of, role_of};
+use super::scroll_ref::{BarFound, Geometry, View};
+use super::scroll_wrap::{Orientation, Site, choose_bar};
+use crate::actions::call::Target;
 use crate::actions::write::mutation::{WriteKind, WriteReply};
 use crate::actions::write::write_call::{Call, invoke};
+use crate::system::display::session_capabilities::SessionCapabilities;
 use crate::system::window::surface_state::frame_state;
 use crate::system::x11::stacking::types::StackingSource;
 use crate::system::x11::{ClientList, DisplayReader, X11Client, X11Read};
@@ -221,12 +220,16 @@ async fn number(connection: &Connection, bar: &AtspiElement, name: &str) -> Opti
         .filter(|number| number.is_finite())
 }
 
-impl ScrollPort for BusPort<'_> {
-    fn toolkit(&mut self) -> ToolkitId {
+impl BusPort<'_> {
+    pub(crate) fn remaining(&self) -> std::time::Duration {
+        self.deadline.remaining()
+    }
+
+    pub(crate) fn toolkit(&mut self) -> ToolkitId {
         toolkit_of(self.bus, self.element, self.deadline)
     }
 
-    fn view(&mut self) -> Result<View, AdapterError> {
+    pub(crate) fn view(&mut self) -> Result<View, AdapterError> {
         let Some(read) = get_live_state(self.bus, self.caps, self.handle, self.deadline)? else {
             return Ok(View {
                 offscreen: None,
@@ -261,7 +264,7 @@ impl ScrollPort for BusPort<'_> {
         })
     }
 
-    fn observe(&mut self) -> Result<Option<bool>, AdapterError> {
+    pub(crate) fn observe(&mut self) -> Result<Option<bool>, AdapterError> {
         match get_live_state(self.bus, self.caps, self.handle, self.deadline) {
             Ok(read) => Ok(read.and_then(|read| read.offscreen)),
             Err(error) if error.code == ErrorCode::Timeout => Ok(None),
@@ -269,16 +272,19 @@ impl ScrollPort for BusPort<'_> {
         }
     }
 
-    fn scroll_to(&mut self) -> Result<bool, AdapterError> {
-        let target = Target {
+    fn target<'t>(&'t self, handle: &'t NativeHandle, element: &'t AtspiElement) -> Target<'t> {
+        Target {
             bus: self.bus,
             caps: self.caps,
-            handle: self.handle,
-            element: self.element,
+            handle,
+            element,
             deadline: self.deadline,
-        };
+        }
+    }
+
+    pub(crate) fn scroll_to(&mut self) -> Result<bool, AdapterError> {
         invoke(
-            &target,
+            &self.target(self.handle, self.element),
             Call {
                 interface: COMPONENT_INTERFACE,
                 method: "ScrollTo",
@@ -289,7 +295,7 @@ impl ScrollPort for BusPort<'_> {
         .map(|reply| reply == WriteReply::Done)
     }
 
-    fn geometry(&mut self) -> Result<Geometry, AdapterError> {
+    pub(crate) fn geometry(&mut self) -> Result<Geometry, AdapterError> {
         let (bus, deadline) = (self.bus, self.deadline);
         let target = read_window_extents(bus, self.element, deadline);
         let positioned = target.is_some_and(positive);
@@ -307,7 +313,7 @@ impl ScrollPort for BusPort<'_> {
         })
     }
 
-    fn find_bar(&mut self, axis: Axis) -> Result<BarFound, AdapterError> {
+    pub(crate) fn find_bar(&mut self, axis: Axis) -> Result<BarFound, AdapterError> {
         let has_container = self.element.scroll_container().is_some();
         let mut found = self.bar_in_container(axis)?;
         if found.is_none() {
@@ -328,13 +334,13 @@ impl ScrollPort for BusPort<'_> {
         Ok(BarFound::Found { extents })
     }
 
-    fn range(&mut self) -> Result<Option<BarRange>, AdapterError> {
+    pub(crate) fn range(&mut self) -> Result<Option<BarRange>, AdapterError> {
         let Some(bar) = self.bar.as_ref() else {
             return Ok(None);
         };
         let connection = self.connection()?;
         let (min, max, current) = within(self.deadline, async {
-            if !crate::tree::properties::interface_support::supports(
+            if !crate::tree::properties::interface_reads::supports(
                 connection.inner(),
                 bar,
                 VALUE_INTERFACE,
@@ -359,7 +365,7 @@ impl ScrollPort for BusPort<'_> {
         })
     }
 
-    fn write(&mut self, value: f64) -> Result<(), AdapterError> {
+    pub(crate) fn write(&mut self, value: f64) -> Result<(), AdapterError> {
         let Some(bar) = self.bar.as_ref() else {
             return Err(AdapterError::new(
                 ErrorCode::Internal,
@@ -367,15 +373,8 @@ impl ScrollPort for BusPort<'_> {
             ));
         };
         let handle = bar.clone().into_native_handle();
-        let target = Target {
-            bus: self.bus,
-            caps: self.caps,
-            handle: &handle,
-            element: bar,
-            deadline: self.deadline,
-        };
         match invoke(
-            &target,
+            &self.target(&handle, bar),
             Call {
                 interface: PROPERTIES_INTERFACE,
                 method: "Set",

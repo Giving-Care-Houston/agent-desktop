@@ -249,7 +249,7 @@ impl Bench {
     }
 
     pub(in crate::actions) fn has_state(&self, handle: &NativeHandle, bit: u32) -> bool {
-        crate::tree::vocabulary::state_bits::StateBits::new(&self.raw_states(handle)).has(bit)
+        crate::tree::vocabulary::states::StateBits::new(&self.raw_states(handle)).has(bit)
     }
 
     pub(in crate::actions) fn action_names(&self, handle: &NativeHandle) -> Vec<String> {

@@ -19,7 +19,7 @@ use super::menu::menu_context::MenuContext;
 use super::observe::node_evidence::{NodeEvidence, read_evidence};
 use super::placement::Placement;
 use super::placement::visibility::settled_by_read;
-use super::properties::read_purpose::ReadPurpose;
+use super::properties::field::ReadPurpose;
 use super::resolve::resolve_errors::{stopped_app, stopped_aware};
 use super::{AtspiElement, atspi_element};
 use crate::system::{SharedBus, within};

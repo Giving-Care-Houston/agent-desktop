@@ -115,7 +115,7 @@ fn a_frame_that_neither_shows_nor_is_iconified_is_unshown_and_the_others_are_not
 
 #[test]
 fn component_children_are_listed_with_their_dialog_and_sheet_evidence() {
-    use crate::tree::vocabulary::state_bits::{ACTIVE, MODAL, SHOWING, VISIBLE};
+    use crate::tree::vocabulary::states::{ACTIVE, MODAL, SHOWING, VISIBLE};
     let app = app(Some(("gtk", "3.24")));
     let nodes = vec![
         frame(
@@ -148,7 +148,7 @@ fn component_children_are_listed_with_their_dialog_and_sheet_evidence() {
 
 #[test]
 fn popup_menu_children_are_excluded_but_buttons_and_unread_children_stay_listed() {
-    use crate::tree::vocabulary::state_bits::{ACTIVE, SHOWING, VISIBLE};
+    use crate::tree::vocabulary::states::{ACTIVE, SHOWING, VISIBLE};
     let app = app(Some(("gtk", "3.24")));
     let mut nodes = vec![
         frame(69, "", "/gtk", &[ACTIVE, SHOWING, VISIBLE]),

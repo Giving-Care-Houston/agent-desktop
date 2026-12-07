@@ -1,6 +1,6 @@
 use super::top_level::is_dialog_role;
 use crate::tree::vocabulary::role_numbers::is_web_document;
-use crate::tree::vocabulary::state_bits::{SHOWING, StateBits};
+use crate::tree::vocabulary::states::{SHOWING, StateBits};
 use crate::tree::{AtspiElement, ObservedRead, WalkedNode};
 
 pub(crate) type Node = WalkedNode<ObservedRead>;

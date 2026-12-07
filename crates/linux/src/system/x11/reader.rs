@@ -132,6 +132,37 @@ fn atoms(connection: &RustConnection) -> Option<Atoms> {
     })
 }
 
+/// The values of a property of the root window. An absent property is an
+/// empty list, not an unreadable one: a window manager publishes no active
+/// window and no client list until its first window maps.
+pub(super) fn root_cardinals(reply: Option<GetPropertyReply>) -> Option<Vec<u32>> {
+    let reply = reply?;
+    if reply.type_ == 0 && reply.value.is_empty() {
+        return Some(Vec::new());
+    }
+    decode_cardinals(reply.format, &reply.value)
+}
+
+/// What the root window says: the active window, none when absent or zero,
+/// and the listed windows. A window manager that publishes no check window is
+/// `NoManager`; a property that could not be read is `Unavailable`.
+pub(super) fn root_state(
+    manager: Option<Vec<u32>>,
+    active: Option<Vec<u32>>,
+    listed: Option<Vec<u32>>,
+) -> Result<(Option<u32>, Vec<u32>), X11Read<ClientList>> {
+    if manager.is_none_or(|values| values.is_empty()) {
+        return Err(X11Read::NoManager);
+    }
+    let (Some(active), Some(listed)) = (active, listed) else {
+        return Err(X11Read::Unavailable);
+    };
+    Ok((
+        active.first().copied().filter(|window| *window != 0),
+        listed,
+    ))
+}
+
 pub(super) fn cardinals(reply: Option<GetPropertyReply>) -> Option<Vec<u32>> {
     let reply = reply?;
     decode_cardinals(reply.format, &reply.value)
@@ -225,30 +256,16 @@ fn read_display(display: &str) -> X11Read<ClientList> {
     let Some(atoms) = atoms(&connection) else {
         return X11Read::Unavailable;
     };
-    let manager = cardinals(property(
-        &connection,
-        root,
-        atoms.wm_check,
-        AtomEnum::WINDOW,
-        1,
-    ));
-    if manager.is_none_or(|values| values.is_empty()) {
-        return X11Read::NoManager;
-    }
-    let Some(active) = property(&connection, root, atoms.active, AtomEnum::WINDOW, 1) else {
-        return X11Read::Unavailable;
+    let reading = |name: Atom, kind: AtomEnum, longs: u32| {
+        root_cardinals(property(&connection, root, name, kind, longs))
     };
-    let active = cardinals(Some(active))
-        .and_then(|values| values.first().copied())
-        .filter(|window| *window != 0);
-    let Some(listed) = cardinals(property(
-        &connection,
-        root,
-        atoms.client_list,
-        AtomEnum::WINDOW,
-        MAX_LIST_LONGS,
-    )) else {
-        return X11Read::Unavailable;
+    let (active, listed) = match root_state(
+        reading(atoms.wm_check, AtomEnum::WINDOW, 1),
+        reading(atoms.active, AtomEnum::WINDOW, 1),
+        reading(atoms.client_list, AtomEnum::WINDOW, MAX_LIST_LONGS),
+    ) {
+        Ok(read) => read,
+        Err(state) => return state,
     };
     let clients = listed
         .into_iter()
@@ -276,3 +293,7 @@ impl<T> X11Read<T> {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "reader_tests.rs"]
+mod reader_tests;

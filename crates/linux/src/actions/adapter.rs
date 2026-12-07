@@ -1,11 +1,10 @@
 use agent_desktop_core::{
-    ActionOps, ActionRequest, ActionResult, AdapterError, Deadline, DeliverySemantics,
+    ActionOps, ActionRequest, ActionResult, AdapterError, Deadline, DeliverySemantics, HeadedFocus,
     InteractionLease, NativeHandle,
 };
 
-use crate::actions::headed_focus::headed_focus_on;
 use crate::adapter::LinuxAdapter;
-use crate::system::display::session_capabilities::SessionCapabilities;
+use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
 use crate::system::target::Target;
 
 impl LinuxAdapter {
@@ -60,7 +59,7 @@ impl LinuxAdapter {
     }
 }
 
-fn session_headed_focus(request: &ActionRequest) -> Option<agent_desktop_core::HeadedFocus> {
+fn session_headed_focus(request: &ActionRequest) -> Option<HeadedFocus> {
     headed_focus_on(&SessionCapabilities::current(), request)
 }
 
@@ -70,7 +69,7 @@ impl ActionOps for LinuxAdapter {
         _entry: &agent_desktop_core::RefEntry,
         request: &ActionRequest,
         _deadline: Deadline,
-    ) -> Result<Option<agent_desktop_core::HeadedFocus>, AdapterError> {
+    ) -> Result<Option<HeadedFocus>, AdapterError> {
         Ok(session_headed_focus(request))
     }
 
@@ -79,7 +78,7 @@ impl ActionOps for LinuxAdapter {
         _handle: &NativeHandle,
         request: &ActionRequest,
         _deadline: Deadline,
-    ) -> Result<Option<agent_desktop_core::HeadedFocus>, AdapterError> {
+    ) -> Result<Option<HeadedFocus>, AdapterError> {
         Ok(session_headed_focus(request))
     }
 
@@ -89,7 +88,7 @@ impl ActionOps for LinuxAdapter {
         request: &ActionRequest,
         deadline: Deadline,
     ) -> Result<Option<agent_desktop_core::DeclaredEffect>, AdapterError> {
-        crate::actions::foreground::foreground_effect(
+        crate::actions::focus::foreground_effect(
             self.bus(),
             &SessionCapabilities::current(),
             handle,
@@ -152,3 +151,19 @@ impl ActionOps for LinuxAdapter {
         ))
     }
 }
+
+/// A Wayland session lets no client activate a window, so a headed action
+/// there focuses nothing and reaches the element through its own route.
+pub(crate) fn headed_focus_on(
+    session: &SessionCapabilities,
+    request: &ActionRequest,
+) -> Option<HeadedFocus> {
+    match session.desktop() {
+        DesktopTransport::Wayland(_) => None,
+        _ => request.headed_focus(),
+    }
+}
+
+#[cfg(test)]
+#[path = "headed_focus_tests.rs"]
+mod headed_focus_tests;

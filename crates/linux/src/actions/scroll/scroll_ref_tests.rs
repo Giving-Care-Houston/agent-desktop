@@ -152,7 +152,7 @@ fn a_row_gone_stale_after_a_delivered_scroll_lets_the_caller_resolve_the_ref_aga
                 .with_disposition(DeliverySemantics::uncertain()))
         };
     let recovered = recover(
-        (&bus, crate::actions::context::test_caps()),
+        (&bus, crate::actions::call::test_caps()),
         &entry,
         &handle,
         &lease,

@@ -21,7 +21,7 @@ use crate::system::x11::stacking::types::StackingSource;
 use crate::system::x11::{ClientList, DisplayReader, X11Read};
 use crate::system::{SharedBus, bus::window_id};
 use crate::tree::surfaces::top_level::is_dialog_role;
-use crate::tree::vocabulary::state_bits::{ACTIVE, MODAL, StateBits};
+use crate::tree::vocabulary::states::{ACTIVE, MODAL, StateBits};
 use crate::tree::{AtspiElement, list_children, read_node};
 
 #[path = "focus_send.rs"]

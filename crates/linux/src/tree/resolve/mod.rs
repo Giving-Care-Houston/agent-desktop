@@ -3,7 +3,7 @@ use agent_desktop_core::refs::resolve_errors::{element_token_required, element_t
 use agent_desktop_core::{AdapterError, Deadline, ErrorCode, LocatorEvidence, RefEntry};
 
 use super::AtspiElement;
-use super::element::element_token::decode;
+use super::element::ancestry::decode;
 use super::resolve::resolve_errors::{
     descendant_owner_gone, is_incomplete, settle_gone, stopped_aware,
 };

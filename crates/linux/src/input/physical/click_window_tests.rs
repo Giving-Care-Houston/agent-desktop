@@ -1,7 +1,7 @@
 use agent_desktop_core::Point;
 
 use super::send_bursts;
-use crate::actions::physical_target::tests::fake::{FakeWorld, deadline, element};
+use crate::actions::dispatch::tests::fake::{FakeWorld, deadline, element};
 
 fn two_clicks_within(budget: std::time::Duration) -> crate::input::mouse::gesture::Gesture {
     use crate::input::keyboard::keymap::Keymap;

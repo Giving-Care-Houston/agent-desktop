@@ -21,7 +21,7 @@ use crate::tree::properties::toolkit_id::ToolkitId;
 use crate::tree::properties::toolkit_trust::{read_toolkit, reports_global_position};
 use crate::tree::surfaces::window_extents::read_window_extents;
 use crate::tree::surfaces::window_tie::WindowTie;
-use crate::tree::vocabulary::state_bits::{ICONIFIED, StateBits};
+use crate::tree::vocabulary::states::{ICONIFIED, StateBits};
 use crate::tree::{AtspiElement, Extents};
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
