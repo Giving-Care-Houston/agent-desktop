@@ -73,13 +73,81 @@ pub(crate) fn embedded() -> &'static KeyTable {
     TABLE.get_or_init(|| KeyTable::parse(KEYMAP_TEXT))
 }
 
+fn names_extra_group(text: &str) -> bool {
+    ["Group2", "group2", "Group3", "group3", "Group4", "group4"]
+        .iter()
+        .any(|tag| text.contains(tag))
+}
+
+fn value_bracket_lists(body: &str) -> Vec<&str> {
+    let bytes = body.as_bytes();
+    let mut lists = Vec::new();
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'[' {
+            let preceded_by_ident = index > 0 && bytes[index - 1].is_ascii_alphanumeric();
+            if !preceded_by_ident && let Some(end) = body[index + 1..].find(']') {
+                lists.push(&body[index + 1..index + 1 + end]);
+                index += end + 2;
+                continue;
+            }
+        }
+        index += 1;
+    }
+    lists
+}
+
+fn first_group_symbols(body: &str) -> Option<Vec<String>> {
+    let explicit = body
+        .find("symbols[Group1]")
+        .or_else(|| body.find("symbols[group1]"))
+        .and_then(|pos| value_bracket_lists(&body[pos..]).into_iter().next());
+    let list = explicit.or_else(|| value_bracket_lists(body).into_iter().next())?;
+    Some(list.split(',').map(|s| s.trim().to_owned()).collect())
+}
+
+fn finish_key(
+    name: &str,
+    body: &str,
+    codes: &[(&str, u32)],
+    keys: &mut Vec<MapKey>,
+    single_group: &mut bool,
+) {
+    if names_extra_group(body) || value_bracket_lists(body).len() > 1 {
+        *single_group = false;
+    }
+    let Some(symbols) = first_group_symbols(body) else {
+        return;
+    };
+    if let Some((_, code)) = codes.iter().find(|(n, _)| *n == name.trim()) {
+        keys.push(MapKey {
+            code: *code,
+            symbols,
+        });
+    }
+}
+
 impl KeyTable {
     pub(crate) fn parse(text: &str) -> Self {
         let mut codes: Vec<(&str, u32)> = Vec::new();
         let mut keys = Vec::new();
         let mut single_group = true;
+        let mut pending: Option<(String, String)> = None;
         for line in text.lines().map(str::trim) {
-            if let Some((name, rest)) = line.strip_prefix('<').and_then(|l| l.split_once('>')) {
+            if names_extra_group(line) {
+                single_group = false;
+            }
+            if let Some((name, mut body)) = pending.take() {
+                body.push(' ');
+                body.push_str(line);
+                if line.contains('}') {
+                    finish_key(&name, &body, &codes, &mut keys, &mut single_group);
+                } else {
+                    pending = Some((name, body));
+                }
+            } else if let Some((name, rest)) =
+                line.strip_prefix('<').and_then(|l| l.split_once('>'))
+            {
                 let number = rest.trim().trim_start_matches('=').trim_end_matches(';');
                 if let Ok(code) = number.trim().parse::<u32>() {
                     codes.push((name, code));
@@ -88,17 +156,10 @@ impl KeyTable {
                 let Some((name, body)) = rest.split_once('>') else {
                     continue;
                 };
-                single_group &= !body.contains("Group2");
-                let Some((_, list)) = body.rsplit_once('[') else {
-                    continue;
-                };
-                let list = list.split(']').next().unwrap_or_default();
-                let symbols = list.split(',').map(|s| s.trim().to_owned()).collect();
-                if let Some((_, code)) = codes.iter().find(|(n, _)| *n == name.trim()) {
-                    keys.push(MapKey {
-                        code: *code,
-                        symbols,
-                    });
+                if body.contains('}') {
+                    finish_key(name, body, &codes, &mut keys, &mut single_group);
+                } else {
+                    pending = Some((name.to_owned(), body.to_owned()));
                 }
             }
         }

@@ -103,3 +103,45 @@ fn modifier_keysyms_are_modifier_state_and_never_keys() {
 fn the_embedded_map_keeps_every_keycode_inside_one_byte() {
     assert!(embedded().keys.iter().all(|key| key.code <= 255));
 }
+
+#[test]
+fn multiline_xkbcommon_key_blocks_detect_multi_group_and_parse_group1() {
+    let multi = r#"
+xkb_keymap {
+xkb_keycodes "evdev" {
+    <AD01> = 24;
+};
+xkb_symbols "pc+us+ru:2" {
+    key <AD01> {
+        type[group1]= "ALPHABETIC",
+        type[group2]= "ALPHABETIC",
+        symbols[Group1]= [ 0x71, 0x51 ],
+        symbols[Group2]= [ Cyrillic_shorti, Cyrillic_SHORTI ]
+    };
+};
+};
+"#;
+    let parsed = KeyTable::parse(multi);
+    assert!(!parsed.single_group());
+    assert_eq!(parsed.stroke_for_keysym(0x71).map(|s| s.code), Some(16));
+
+    let single = r#"
+xkb_keymap {
+xkb_keycodes "evdev" {
+    <AD01> = 24;
+};
+xkb_symbols "pc+us" {
+    key <AD01> {
+        type[group1]= "ALPHABETIC",
+        symbols[Group1]= [ 0x71, 0x51 ]
+    };
+};
+};
+"#;
+    let parsed_single = KeyTable::parse(single);
+    assert!(parsed_single.single_group());
+    assert_eq!(
+        parsed_single.stroke_for_keysym(0x71).map(|s| s.code),
+        Some(16)
+    );
+}
