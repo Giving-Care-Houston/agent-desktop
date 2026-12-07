@@ -23,9 +23,13 @@ impl ScratchDir {
     /// never accepted, so a directory another account pre-created cannot be
     /// taken over.
     pub(crate) fn new(label: &str) -> Self {
+        Self::new_under(&std::env::temp_dir(), label)
+    }
+
+    pub(crate) fn new_under(base: &Path, label: &str) -> Self {
         let mut collisions = 0;
         loop {
-            let path = scratch_path(label);
+            let path = scratch_path(base, label);
             match DirBuilder::new().mode(0o700).create(&path) {
                 Ok(()) => return Self { path },
                 Err(error)
@@ -80,10 +84,10 @@ impl Drop for ScratchDir {
     }
 }
 
-fn scratch_path(label: &str) -> PathBuf {
+fn scratch_path(base: &Path, label: &str) -> PathBuf {
     let mut hasher = RandomState::new().build_hasher();
     hasher.write_u64(u64::from(std::process::id()));
     hasher.write_u64(NEXT_SCRATCH.fetch_add(1, Ordering::Relaxed));
     let pid = std::process::id();
-    std::env::temp_dir().join(format!("ad-{label}-{pid}-{:016x}", hasher.finish()))
+    base.join(format!("ad-{label}-{pid}-{:016x}", hasher.finish()))
 }

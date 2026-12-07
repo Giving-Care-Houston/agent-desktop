@@ -152,6 +152,9 @@ pub(crate) fn start(dir: &Path) -> Result<(), AdapterError> {
             command.env(name, value);
         }
     }
+    crate::system::display::session_capabilities::SessionCapabilities::inherit_wayland(
+        &mut command,
+    );
     command
         .env(MARKER_ENV, "1")
         .env(BUILD_IDENTITY_ENV, build_identity())

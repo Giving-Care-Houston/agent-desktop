@@ -148,17 +148,20 @@ fn every_native_copy_manager_is_a_capture_fact() {
 
 #[test]
 fn every_native_data_control_manager_is_a_clipboard_fact() {
-    for interface in [
-        "ext_data_control_manager_v1",
-        "zwlr_data_control_manager_v1",
-    ] {
-        let (_scratch, desktop, _server) = globals_session(interface, &[(3, interface, 2)]);
-        assert_eq!(
-            read_live(Service::NativeClipboard, &desktop, deadline(2_000)),
-            ServiceFact::Present,
-            "{interface}"
-        );
-    }
+    let (_scratch, desktop, _server) =
+        globals_session("ext-data-control", &[(3, "ext_data_control_manager_v1", 1)]);
+    assert_eq!(
+        read_live(Service::NativeClipboard, &desktop, deadline(2_000)),
+        ServiceFact::Present
+    );
+    let (_scratch, desktop, _server) = globals_session(
+        "wlr-only-data-control",
+        &[(3, "zwlr_data_control_manager_v1", 2)],
+    );
+    assert_eq!(
+        read_live(Service::NativeClipboard, &desktop, deadline(2_000)),
+        ServiceFact::Absent
+    );
     let (_scratch, desktop, _server) = globals_session("no-data-control", &[(3, "wl_seat", 9)]);
     assert_eq!(
         read_live(Service::NativeClipboard, &desktop, deadline(2_000)),

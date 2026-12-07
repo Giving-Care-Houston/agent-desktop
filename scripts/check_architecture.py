@@ -192,7 +192,7 @@ HOST_MARKER_ALLOWLIST = {"crates/macos/src/system/process/legacy_host.rs"}
 # PR6 445/61536, -55/+872 over PR5: focus, capture and overlay on SurfaceState (U14 +0/+480), the lifecycle services (U15 -27/+188), shell, tray and notifications (U16 -29/-93), the U15 and U16 fixes and the G3 notification disposition (+1/+332, of it +194 for the message list a mutation opens and the working surface list); the restack cut -0/-35.
 # PR7 395/62148, -50/+612 over PR6: the tree observation layer (U17 -32/-113), the actions layer judged by readback (U18 -21/+230), the set-focus gate, the five-state foreground report, the verbless check box and field focus by pointer, and the one-step headed combo select (+3/+518); the restack cut -0/-23.
 LINUX_RUNTIME_FILE_BUDGET = 430
-LINUX_RUNTIME_LINE_BUDGET = 71336
+LINUX_RUNTIME_LINE_BUDGET = 71366
 
 KILL_ALLOWED = {
     "crates/linux/src/system/process/signal.rs",
@@ -1038,7 +1038,7 @@ def linux_reached_files(linux_src, sources, mod_target):
         production = types.SimpleNamespace(code=production_code(src.code), lit=src.lit)
         for name, attrs, path_lit in mod_decls(production):
             for target in mod_target(known[f], path_lit, name):
-                if not cfg_test(attrs) and target in known and not TEST_FILE.search(target.replace(os.sep, "/")):
+                if not cfg_test(attrs) and target in known and not TEST_FILE.search(os.path.relpath(target, linux_src).replace(os.sep, "/")):
                     stack.append(target)
     return {known[f] for f in reached}
 

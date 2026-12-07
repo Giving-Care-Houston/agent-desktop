@@ -19,7 +19,11 @@ pub(crate) fn x11_answers(
     caps: &SessionCapabilities,
     deadline: agent_desktop_core::Deadline,
 ) -> bool {
-    caps.x11_control().is_some() && caps.require_x11(deadline).is_ok()
+    if caps.x11_control().is_none() {
+        return false;
+    }
+    caps.forget_x11_answer();
+    caps.require_x11(deadline).is_ok()
 }
 
 pub(crate) fn display_name(caps: &SessionCapabilities, x11_answers: bool) -> &'static str {

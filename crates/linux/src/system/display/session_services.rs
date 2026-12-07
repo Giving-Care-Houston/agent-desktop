@@ -18,10 +18,7 @@ const NATIVE_CAPTURE_MANAGERS: [&str; 2] = [
     "ext_image_copy_capture_manager_v1",
     "zwlr_screencopy_manager_v1",
 ];
-const NATIVE_CLIPBOARD_MANAGERS: [&str; 2] = [
-    "ext_data_control_manager_v1",
-    "zwlr_data_control_manager_v1",
-];
+const NATIVE_CLIPBOARD_MANAGERS: [&str; 1] = ["ext_data_control_manager_v1"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ServiceFact {

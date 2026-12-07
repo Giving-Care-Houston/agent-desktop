@@ -179,7 +179,9 @@ impl Memo {
         reach: &dyn Fn(Endpoint<'_>) -> Reach,
     ) -> Arc<SessionCapabilities> {
         let mut slot = self.0.lock().unwrap_or_else(|error| error.into_inner());
-        if let Some(held) = slot.as_ref().filter(|held| held.scope == scope) {
+        if let Some(held) = slot.as_ref().filter(|held| held.scope == scope)
+            && !matches!(&held.desktop, DesktopTransport::Wayland(p) if reach(Endpoint::Wayland(p)) != Reach::Connected)
+        {
             return Arc::clone(held);
         }
         let built = Arc::new(SessionCapabilities::build(scope, reach));
@@ -301,6 +303,12 @@ impl SessionCapabilities {
     /// Drops the proof that the X server answered, so the next use proves it again.
     pub(crate) fn forget_x11_answer(&self) {
         self.x11_answer.store(false, Ordering::Release);
+    }
+    /// Forwards `WAYLAND_DISPLAY` onto a spawned helper command when present.
+    pub(crate) fn inherit_wayland(command: &mut std::process::Command) {
+        if let Some(value) = std::env::var_os("WAYLAND_DISPLAY") {
+            command.env("WAYLAND_DISPLAY", value);
+        }
     }
 
     /// The facts of the wanted services only, each read once it is settled.
