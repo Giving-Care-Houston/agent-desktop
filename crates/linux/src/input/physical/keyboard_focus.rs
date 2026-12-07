@@ -23,6 +23,18 @@ pub(in crate::input) fn refused() -> AdapterError {
     .with_disposition(DeliverySemantics::not_delivered())
 }
 
+fn refused_after_click() -> AdapterError {
+    AdapterError::new(
+        ErrorCode::ActionFailed,
+        "Keyboard focus on the target could not be proven after the focus click; keyboard delivery was refused",
+    )
+    .with_details(json!({
+        "check": "target_focus",
+        "physical_delivery_started": true,
+    }))
+    .with_disposition(DeliverySemantics::uncertain())
+}
+
 fn bus_error(error: zbus::Error) -> AdapterError {
     if crate::actions::write::mutation::fault_of(&error)
         == crate::actions::write::mutation::Fault::TimedOut
@@ -231,7 +243,7 @@ pub(in crate::input) fn prepare(
     if settle_focus(world, element, deadline)? {
         return Ok(());
     }
-    Err(refused())
+    Err(refused_after_click())
 }
 
 #[cfg(test)]
