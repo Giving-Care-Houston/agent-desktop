@@ -70,7 +70,7 @@ fn a_wayland_clipboard_without_both_tools_is_refused_by_the_route_before_any_too
     let empty =
         crate::system::test_support::scratch_dir::ScratchDir::new("ad-clip-none").into_path();
     std::fs::create_dir_all(&empty).expect("scratch dir");
-    let routed = routed(&wayland(), &tools_on(&empty));
+    let routed = routed(&wayland(), &tools_on(&empty), "wl-paste");
     std::fs::remove_dir_all(&empty).expect("cleanup");
     let error = routed.err().expect("refused");
     assert_refused_before_any_change(error);
@@ -86,7 +86,7 @@ fn a_wayland_clipboard_with_both_tools_goes_to_the_tools() {
         std::fs::write(&file, "#!/bin/sh\n").expect("write tool");
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).expect("chmod");
     }
-    let routed = routed(&wayland(), &tools_on(&dir));
+    let routed = routed(&wayland(), &tools_on(&dir), "wl-paste");
     std::fs::remove_dir_all(&dir).expect("cleanup");
     assert!(matches!(routed, Ok(Target::Tools)));
 }
