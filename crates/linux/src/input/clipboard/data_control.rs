@@ -28,14 +28,56 @@ pub(crate) const OWNER_MARKER_PREFIX: &str = "application/x-agent-desktop-owner-
 const SEAT_INTERFACE: &str = "wl_seat";
 const SEAT_VERSION: u32 = 1;
 const MANAGER_VERSION: u32 = 1;
+const MAX_PENDING_OFFERS: usize = 16;
+const MAX_OFFER_MIMES: usize = 256;
+const MAX_MIME_BYTES: usize = 256;
 
 #[derive(Default)]
 pub(crate) struct State {
     record: RegistryRecord,
     offers: HashMap<ObjectId, Vec<String>>,
     selection: Option<ExtDataControlOfferV1>,
+    ignore_offers: bool,
     pub(crate) cancelled: bool,
     pub(crate) sends: Vec<(String, OwnedFd)>,
+}
+
+/// Whether one more offer may be tracked: a reader keeps at most
+/// `MAX_PENDING_OFFERS`, and an owner that sets its own selection keeps none.
+pub(crate) fn admits_offer(ignore_offers: bool, pending: usize) -> bool {
+    !ignore_offers && pending < MAX_PENDING_OFFERS
+}
+
+/// Whether an offer may record `mime_type`: bounded count and bounded length.
+pub(crate) fn admits_mime(mimes: usize, mime_type: &str) -> bool {
+    mimes < MAX_OFFER_MIMES && mime_type.len() <= MAX_MIME_BYTES
+}
+
+impl State {
+    fn replace_selection(&mut self, id: Option<ExtDataControlOfferV1>) {
+        if let Some(previous) = self.selection.take() {
+            self.offers.remove(&previous.id());
+            previous.destroy();
+        }
+        match &id {
+            Some(offer) => {
+                let active = offer.id();
+                self.offers.retain(|key, _| key == &active);
+            }
+            None => self.offers.clear(),
+        }
+        self.selection = id;
+    }
+
+    /// Drops every tracked offer and the selection an owner was reading, so the
+    /// next offer the compositor sends is destroyed instead of retained.
+    pub(crate) fn ignore_offers(&mut self) {
+        self.ignore_offers = true;
+        self.offers.clear();
+        if let Some(previous) = self.selection.take() {
+            previous.destroy();
+        }
+    }
 }
 
 pub(crate) struct Session {
@@ -117,10 +159,22 @@ impl Dispatch<ExtDataControlDeviceV1, ()> for State {
     ) {
         match event {
             ext_data_control_device_v1::Event::DataOffer { id } => {
-                state.offers.insert(id.id(), Vec::new());
+                if admits_offer(state.ignore_offers, state.offers.len()) {
+                    state.offers.insert(id.id(), Vec::new());
+                } else {
+                    id.destroy();
+                }
             }
             ext_data_control_device_v1::Event::Selection { id } => {
-                state.selection = id;
+                if !state.ignore_offers {
+                    state.replace_selection(id);
+                } else if let Some(offer) = id {
+                    offer.destroy();
+                }
+            }
+            ext_data_control_device_v1::Event::PrimarySelection { id: Some(offer) } => {
+                state.offers.remove(&offer.id());
+                offer.destroy();
             }
             _ => {}
         }
@@ -140,8 +194,11 @@ impl Dispatch<ExtDataControlOfferV1, ()> for State {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let ext_data_control_offer_v1::Event::Offer { mime_type } = event {
-            state.offers.entry(offer.id()).or_default().push(mime_type);
+        if let ext_data_control_offer_v1::Event::Offer { mime_type } = event
+            && let Some(formats) = state.offers.get_mut(&offer.id())
+            && admits_mime(formats.len(), &mime_type)
+        {
+            formats.push(mime_type);
         }
     }
 }
@@ -231,6 +288,10 @@ impl Session {
 
     pub(crate) fn connection_fd(&self) -> BorrowedFd<'_> {
         self.link.connection_fd()
+    }
+
+    pub(crate) fn ignore_offers(&mut self) {
+        self.state.ignore_offers();
     }
 
     pub(crate) fn create_source(&self) -> ExtDataControlSourceV1 {
