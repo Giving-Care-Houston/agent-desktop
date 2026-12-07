@@ -15,8 +15,8 @@ use crate::actions::call::run_semantic_chain;
 use crate::system::within;
 use crate::tree::capabilities::action_names::{click_verbs, toggle_verbs, verbs_for};
 use crate::tree::capabilities::action_read::{NodeView, read_node_view};
-use crate::tree::vocabulary::role_numbers::TABLE_CELL;
 use crate::tree::vocabulary::role_numbers::carries_checked;
+use crate::tree::vocabulary::role_numbers::{PUSH_BUTTON, TABLE_CELL};
 use crate::tree::vocabulary::states::{HAS_POPUP, SELECTABLE};
 use crate::tree::{AtspiElement, element::ancestry, list_children};
 
@@ -223,7 +223,8 @@ pub(crate) fn activate(target: &Target<'_>, action: &Action) -> Result<ActionRes
         Action::Click => click_verbs(view.role()),
         _ => verbs_for(action),
     };
-    let (budget, step) = if opens_popup(&view) {
+    let container = view.role() == Some(PUSH_BUTTON);
+    let (budget, step) = if opens_popup(&view) || container {
         (POPUP_SETTLE, POLL_STEP)
     } else {
         (CLICK_SETTLE, POLL_STEP)
@@ -242,7 +243,7 @@ pub(crate) fn activate(target: &Target<'_>, action: &Action) -> Result<ActionRes
             None => Err(no_semantic_verb(action)),
         };
     }
-    let inner = if own_verb || !opens_popup(&view) {
+    let inner = if own_verb || !(opens_popup(&view) || container) {
         None
     } else {
         popup_inner(target, verbs)?

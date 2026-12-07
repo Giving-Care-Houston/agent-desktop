@@ -132,7 +132,7 @@ fn right_click_dispatch(
     physical: impl FnOnce() -> Result<ActionResult, AdapterError>,
     semantic: impl FnOnce() -> Result<ActionResult, AdapterError>,
 ) -> Result<ActionResult, AdapterError> {
-    if policy.is_headed() {
+    if policy.is_headed() && policy.allow_cursor_move {
         physical_first(physical, semantic)
     } else {
         semantic()
@@ -199,10 +199,12 @@ fn run_action(
         deadline,
     };
     let semantic = match &request.action {
-        Action::Click if request.policy.is_headed() => physical_first(
-            || deliver(bus, &request.action, Some(element), &request, lease),
-            || activate(&target, &Action::Click),
-        ),
+        Action::Click if request.policy.is_headed() && request.policy.allow_cursor_move => {
+            physical_first(
+                || deliver(bus, &request.action, Some(element), &request, lease),
+                || activate(&target, &Action::Click),
+            )
+        }
         Action::Click => activate(&target, &Action::Click),
         Action::RightClick => right_click_dispatch(
             request.policy,
