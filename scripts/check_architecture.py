@@ -220,8 +220,8 @@ HOST_MARKER_ALLOWLIST = {"crates/macos/src/system/process/legacy_host.rs"}
 # Ratchet history: 554/57216 measured after U1. U3 +2/+416: bounded provider runner (KTD20).
 # U4 +0/+83: sandbox guests refuse launch overrides of their private endpoints and take their interaction lease in their own runtime dir.
 # PR2 557/57873, +3/+657 over PR1: the bounded provider runner and the X11 sandbox provider (U3, U4); the restack cut -0/-2.
-LINUX_RUNTIME_FILE_BUDGET = 554
-LINUX_RUNTIME_LINE_BUDGET = 57303
+LINUX_RUNTIME_FILE_BUDGET = 556
+LINUX_RUNTIME_LINE_BUDGET = 57793
 
 KILL_ALLOWED = {
     "crates/linux/src/system/process/signal.rs",
