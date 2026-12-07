@@ -80,8 +80,16 @@ impl VirtualDevices {
     }
 
     fn now(&self) -> u32 {
-        self.started
-            .map_or(0, |started| started.elapsed().as_millis() as u32)
+        let mut ts = libc::timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        let ok = unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts) } == 0;
+        if !ok {
+            return 0;
+        }
+        let ms = (ts.tv_sec as u64).wrapping_mul(1_000) + (ts.tv_nsec as u64 / 1_000_000);
+        ms as u32
     }
 
     fn create_keyboard(&mut self, deadline: Deadline) -> Result<(), AdapterError> {
