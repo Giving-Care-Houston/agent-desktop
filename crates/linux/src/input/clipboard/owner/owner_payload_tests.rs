@@ -23,8 +23,8 @@ fn descriptor_holding(bytes: &[u8]) -> i32 {
 }
 
 fn tempfile_in_memory() -> File {
-    let path =
-        crate::system::test_support::scratch_dir::ScratchDir::new("owner-payload").into_path();
+    let workspace = crate::system::test_support::scratch_dir::ScratchDir::new("owner-payload");
+    let path = workspace.join("payload");
     let file = std::fs::OpenOptions::new()
         .read(true)
         .write(true)
