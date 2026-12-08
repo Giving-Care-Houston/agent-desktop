@@ -250,6 +250,19 @@ is `true`. Refs from an early-stopped find are not proven unique over the whole
 window; each carries its element token, which re-identifies the element.
 Windows and Linux read the whole window.
 
+## Typing details
+
+`type` echo-paces by default: it sends the text in chunks and reads the field back after each one, then reports what it observed under `details.typing`.
+
+| Field | Meaning |
+| --- | --- |
+| `chunks` | Initial chunks sent (excluding tail retries). |
+| `confirmed_units` | How much of the text the field confirmed, in UTF-16 code units. |
+| `echo` | The echo status: `confirmed`, `contradicted`, `dropped`, or `unavailable`. |
+| `p50_echo_ms` | The median echo latency in milliseconds across initial-send confirmations; omitted when no chunk confirmed on its initial send. |
+
+`confirmed` means the field echoed the text as sent. `contradicted` means it holds different text, as autocorrect, autocomplete, or an input-method rewrite produces; the command does not retype, because the application changed the text on purpose, and the result stays `delivered_unverified`. When a chunk leaves an observed prefix with a collapsed caret at its end, the command retypes the unmatched tail once. `dropped` means text was still missing after that retype: the command fails with `TEXT_DROPPED` (`delivered_unverified`), and its `details` carry `typing`, `confirmed_units` (the confirmed UTF-16 length) and `requested_units`; read the field first (late queued input can still land) and retype only what is still missing instead of repeating from the start. `unavailable` means echo readback was not used or the field could not be read back, as for a password, canvas, terminal, or one-shot semantic write; unreadable fields stay `delivered_unverified`, while one-shot semantic writes still run standard postcondition readback and can return `delivered_verified`. `--interval-ms` skips echo pacing and omits `details.typing`.
+
 ## Ref re-identification details
 
 Every ref is re-identified from its stored entry or refused, and `details.kind` names which. The core resolver refuses a saved ref with one of these five kinds:
