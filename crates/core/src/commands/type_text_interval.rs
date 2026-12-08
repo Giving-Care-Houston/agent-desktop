@@ -49,7 +49,9 @@ pub(crate) fn execute(
     let mut burst: Option<Burst> = None;
     for (index, unit) in units.iter().enumerate() {
         let slot = clock.wait();
-        let request = context.request_base(Action::TypeText(unit.clone()));
+        let request = context
+            .request_base(Action::TypeText(unit.clone()))
+            .with_typing_mode(crate::actions::TypingMode::FixedIntervalUnit);
         let mut landed = None;
         let delivered = match &burst {
             Some(burst) => deliver(adapter, burst, request, budget(unit)).map(|_| {
