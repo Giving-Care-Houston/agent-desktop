@@ -115,17 +115,33 @@ pub(crate) fn refused_before_delivery(mut error: AdapterError) -> AdapterError {
     error.with_disposition(DeliverySemantics::not_delivered())
 }
 
-fn refusal_error(refusal: Refusal) -> AdapterError {
+fn refusal_error(intent: Intent, refusal: Refusal) -> AdapterError {
     refused_before_delivery(match refusal {
         Refusal::NoDisplay(cause) => display_cause_error(&cause),
         Refusal::WaylandSession => crate::system::focus::focus_cause::refusal(
             crate::system::focus::focus_cause::Cause::WaylandSession,
         ),
-        Refusal::ServiceAbsent => crate::input::wayland::desktop_error::unsupported_backend(
+        Refusal::ServiceAbsent => service_absent_error(intent),
+    })
+}
+
+fn service_absent_error(intent: Intent) -> AdapterError {
+    match intent {
+        Intent::Capture => AdapterError::new(
+            agent_desktop_core::ErrorCode::PlatformNotSupported,
+            "No Wayland screenshot portal or compositor screen-copy protocol is available in this session",
+        )
+        .with_details(serde_json::json!({ "backend": "wayland_screen_copy" })),
+        Intent::Clipboard => AdapterError::new(
+            agent_desktop_core::ErrorCode::PlatformNotSupported,
+            "No Wayland clipboard tool or compositor data-control protocol is available in this session",
+        )
+        .with_details(serde_json::json!({ "backend": "wayland_clipboard" })),
+        _ => crate::input::wayland::desktop_error::unsupported_backend(
             "org.gnome.Mutter.RemoteDesktop has no owner on the session bus",
         )
         .with_details(serde_json::json!({ "backend": "org.gnome.Mutter.RemoteDesktop" })),
-    })
+    }
 }
 
 fn unread_error() -> AdapterError {
@@ -147,7 +163,7 @@ pub(crate) fn input_route_with(
         Route::Unavailable(Refusal::WaylandSession) if intent == Intent::Pointer => {
             Ok(Route::Unavailable(Refusal::WaylandSession))
         }
-        Route::Unavailable(refusal) => Err(refusal_error(refusal)),
+        Route::Unavailable(refusal) => Err(refusal_error(intent, refusal)),
         Route::Unknown => Err(unread_error()),
         route => Ok(route),
     }
@@ -220,7 +236,7 @@ pub(crate) fn capture_route_with(
 ) -> Result<Route, AdapterError> {
     match route_for(caps, facts, Intent::Capture) {
         Route::Unknown => Ok(Route::PortalScreenshot),
-        Route::Unavailable(refusal) => Err(refusal_error(refusal)),
+        Route::Unavailable(refusal) => Err(refusal_error(Intent::Capture, refusal)),
         route => Ok(route),
     }
 }
