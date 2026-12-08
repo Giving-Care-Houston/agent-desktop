@@ -9,7 +9,7 @@ use super::list::{Entry, matches_app, read_listing};
 use super::session::{Session, Shell, finish_opened, first_read, require_headed};
 use super::target::{
     REMOVAL_SETTLE, Wanted, bystanders, holds, locate, missing_control, pressed_without_effect,
-    reconfirm, settle_read, unconfirmed_read,
+    reconfirm, settle_read,
 };
 use crate::system::SharedBus;
 use crate::system::shell::light::same_object;
@@ -246,13 +246,8 @@ fn close_each(
             }
         }
     }
-    let after = read_listing(shell, lease.deadline()).map_err(|error| {
-        if progress.pressed {
-            progress.stopped(error, total)
-        } else {
-            unconfirmed_read(error)
-        }
-    })?;
+    let after =
+        read_listing(shell, lease.deadline()).map_err(|error| progress.stopped(error, total))?;
     let (gone, left): (Vec<&Entry>, Vec<&Entry>) = captured
         .iter()
         .partition(|entry| !holds(&after, &entry.node));

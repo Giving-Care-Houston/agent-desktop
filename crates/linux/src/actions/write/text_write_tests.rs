@@ -124,7 +124,7 @@ fn clear_by_deleting_issues_no_insert() {
         }
     );
     assert_eq!(
-        emptied_outcome(true, Some("")).unwrap(),
+        emptied_outcome(true, Some("old"), Some("")).unwrap(),
         DeliveryOutcome::Delivered(DeliveryObservation::Verified)
     );
 }
@@ -142,9 +142,10 @@ fn clearing_an_already_empty_field_whose_set_is_absent_is_satisfied() {
         }
     );
     assert_eq!(
-        emptied_outcome(false, None).unwrap(),
+        emptied_outcome(false, Some(""), None).unwrap(),
         DeliveryOutcome::Satisfied
     );
+    assert_ignored(&emptied_outcome(true, Some("old"), Some("old")).unwrap_err());
 }
 
 #[test]

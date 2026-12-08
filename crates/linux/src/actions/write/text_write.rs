@@ -266,10 +266,11 @@ pub(crate) fn rewrite_plan(
 
 pub(crate) fn emptied_outcome(
     removed: bool,
+    before: Option<&str>,
     after: Option<&str>,
 ) -> Result<DeliveryOutcome, AdapterError> {
     if removed {
-        Ok(DeliveryOutcome::Delivered(observe(None, after, "")?))
+        Ok(DeliveryOutcome::Delivered(observe(before, after, "")?))
     } else {
         Ok(DeliveryOutcome::Satisfied)
     }
@@ -287,7 +288,7 @@ fn rewrite(live: &LiveText<'_>, text: &str, secure: bool) -> Result<DeliveryOutc
         return done;
     }
     let Some(at) = plan.insert else {
-        return emptied_outcome(removed, live.read(secure).as_deref());
+        return emptied_outcome(removed, old.as_deref(), live.read(secure).as_deref());
     };
     match insert_step(live.insert(at, text), removed, text, secure) {
         Step::Stopped(done) => done,
