@@ -120,14 +120,17 @@ pub(crate) fn read_live(
         Service::WlClipboardTools => tools_fact(std::env::var_os("PATH").as_deref()),
         Service::VirtualKeyboard => match desktop {
             super::session_capabilities::DesktopTransport::Wayland(path) => {
-                global_fact(path, VIRTUAL_KEYBOARD_MANAGER, deadline)
+                global_fact(path, VIRTUAL_KEYBOARD_MANAGER, 1, deadline)
             }
             _ => ServiceFact::Absent,
         },
         Service::VirtualPointer => match desktop {
-            super::session_capabilities::DesktopTransport::Wayland(path) => {
-                global_fact(path, VIRTUAL_POINTER_MANAGER, deadline)
-            }
+            super::session_capabilities::DesktopTransport::Wayland(path) => global_fact(
+                path,
+                VIRTUAL_POINTER_MANAGER,
+                VIRTUAL_POINTER_MIN_VERSION,
+                deadline,
+            ),
             _ => ServiceFact::Absent,
         },
     }
@@ -154,13 +157,23 @@ pub(crate) fn tools_fact(search_path: Option<&std::ffi::OsStr>) -> ServiceFact {
 
 const VIRTUAL_KEYBOARD_MANAGER: &str = "zwp_virtual_keyboard_manager_v1";
 const VIRTUAL_POINTER_MANAGER: &str = "zwlr_virtual_pointer_manager_v1";
+const VIRTUAL_POINTER_MIN_VERSION: u32 = 2;
 
-/// Whether the compositor on `path` advertises `interface`, read from the
-/// registry of the session. A compositor that answers nothing usable is unread.
-fn global_fact(path: &std::path::Path, interface: &str, deadline: Deadline) -> ServiceFact {
+/// Whether the compositor on `path` advertises `interface` at or above
+/// `min_version`, read from the registry of the session. A compositor that
+/// answers nothing usable is unread.
+fn global_fact(
+    path: &std::path::Path,
+    interface: &str,
+    min_version: u32,
+    deadline: Deadline,
+) -> ServiceFact {
     match super::wayland_registry::SessionGlobals::new(path.to_path_buf()).read(deadline) {
         Ok(Some(record)) if record.is_valid() => {
-            if record.version_of(interface).is_some() {
+            if record
+                .version_of(interface)
+                .is_some_and(|version| version >= min_version)
+            {
                 ServiceFact::Present
             } else {
                 ServiceFact::Absent

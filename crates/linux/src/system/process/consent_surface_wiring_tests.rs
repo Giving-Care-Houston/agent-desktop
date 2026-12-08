@@ -6,7 +6,46 @@ use agent_desktop_core::{
     Point, ProcessIdentity, WindowInfo, WindowState,
 };
 
-use super::tests::{dialog, own_backend_name, refused};
+use super::introspection_has_children;
+use super::tests::{BACKEND, dialog, own_backend_name, refused};
+
+struct ActivePortalRequest;
+
+#[zbus::interface(name = "org.freedesktop.impl.portal.Request")]
+impl ActivePortalRequest {
+    fn close(&self) {}
+}
+
+fn own_active_portal_request(seam: &AtspiSeam) -> (zbus::Connection, Vec<(String, String)>) {
+    let owner = zbus::block_on(
+        zbus::connection::Builder::address(seam.session_address())
+            .expect("the session address parses")
+            .name(BACKEND)
+            .expect("the backend name is valid")
+            .serve_at(
+                "/org/freedesktop/portal/desktop/request/1_1/tok",
+                ActivePortalRequest,
+            )
+            .expect("active request object")
+            .build(),
+    )
+    .expect("this process owns the portal backend with an active request");
+    (owner, Vec::new())
+}
+
+fn own_idle_backend_and_store(seam: &AtspiSeam) -> (zbus::Connection, Vec<(String, String)>) {
+    let owner = zbus::block_on(
+        zbus::connection::Builder::address(seam.session_address())
+            .expect("the session address parses")
+            .name(BACKEND)
+            .expect("the backend name is valid")
+            .name("org.freedesktop.impl.portal.PermissionStore")
+            .expect("permission store name is valid")
+            .build(),
+    )
+    .expect("idle backend and permission store");
+    (owner, Vec::new())
+}
 use super::x11_tests::{consent_window, lease, x11};
 use super::{refuse_consent_surface_at, refuse_focused_consent_surface};
 use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
@@ -59,7 +98,7 @@ fn wayland_pointer_and_drag_and_global_keys_are_refused_while_a_backend_runs() {
     drive(
         &format!("{TEST}wayland_pointer_and_drag_and_global_keys_are_refused_while_a_backend_runs"),
         &[],
-        own_backend_name,
+        own_active_portal_request,
         |scene: &Scene| {
             let caps = wayland();
             let interaction = lease(scene);
@@ -188,7 +227,7 @@ fn a_wayland_desktop_with_a_live_xwayland_still_refuses_a_portal_backend() {
     drive(
         &format!("{TEST}a_wayland_desktop_with_a_live_xwayland_still_refuses_a_portal_backend"),
         &[],
-        own_backend_name,
+        own_active_portal_request,
         |scene: &Scene| {
             let display = scene.variable("DISPLAY");
             let caps = SessionCapabilities::for_test(
@@ -203,6 +242,30 @@ fn a_wayland_desktop_with_a_live_xwayland_still_refuses_a_portal_backend() {
                 refuse_focused_consent_surface(&caps, scene.deadline())
                     .expect_err("a targetless key stays refused over a portal backend"),
             );
+        },
+    );
+}
+
+#[test]
+fn idle_portal_backend_and_permission_store_do_not_block_wayland_input() {
+    assert!(!introspection_has_children("<node/>"));
+    assert!(!introspection_has_children("<node>\n</node>"));
+    assert!(!introspection_has_children(
+        "<node name=\"/org/freedesktop/portal/desktop/request\">\n</node>"
+    ));
+    assert!(introspection_has_children(
+        "<node name=\"/org/freedesktop/portal/desktop/request\"><node name=\"1_42\"/></node>"
+    ));
+    drive(
+        &format!("{TEST}idle_portal_backend_and_permission_store_do_not_block_wayland_input"),
+        &[],
+        own_idle_backend_and_store,
+        |scene: &Scene| {
+            let caps = wayland();
+            refuse_focused_consent_surface(&caps, scene.deadline())
+                .expect("idle backend and PermissionStore allow Wayland keyboard input");
+            refuse_consent_surface_at(&caps, &[&ON_DIALOG], scene.deadline())
+                .expect("idle backend and PermissionStore allow Wayland pointer input");
         },
     );
 }
