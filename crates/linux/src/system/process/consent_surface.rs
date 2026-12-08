@@ -18,7 +18,11 @@ use crate::system::x11::stacking::types::StackingSource;
 use crate::system::x11::{ClientList, DisplayReader, X11Client, X11Read};
 use crate::system::{NAME_HAS_NO_OWNER, owner_process_id, within};
 
-const PORTAL_BACKEND_PREFIX: &str = "org.freedesktop.impl.portal.";
+const PORTAL_BACKEND_PREFIX: &str = "org.freedesktop.impl.portal.desktop.";
+const PORTAL_FRONTEND: &str = "org.freedesktop.portal.Desktop";
+const PORTAL_REQUEST_PATH: &str = "/org/freedesktop/portal/desktop/request";
+const INTROSPECTABLE: &str = "org.freedesktop.DBus.Introspectable";
+const UNKNOWN_OBJECT: &str = "org.freedesktop.DBus.Error.UnknownObject";
 const BUS_DAEMON: &str = "org.freedesktop.DBus";
 
 async fn backend_names(connection: &zbus::Connection) -> Result<Vec<String>, zbus::Error> {
@@ -58,6 +62,71 @@ async fn backend_name_of(
 /// names that have an owner, so any name it returns is owned.
 async fn any_backend_name(connection: &zbus::Connection) -> Result<Option<String>, zbus::Error> {
     Ok(backend_names(connection).await?.into_iter().next())
+}
+
+/// Whether D-Bus introspection XML at a parent path lists any child `<node>`.
+fn introspection_has_children(xml: &str) -> bool {
+    let Some(root_start) = xml.find("<node") else {
+        return false;
+    };
+    let rest = &xml[root_start + 5..];
+    let Some(tag_end) = rest.find('>') else {
+        return false;
+    };
+    if rest[..tag_end].trim_end().ends_with('/') {
+        return false;
+    }
+    let body = &rest[tag_end + 1..];
+    body.contains("<node ")
+        || body.contains("<node	")
+        || body.contains(
+            "<node
+",
+        )
+}
+
+/// Whether `service` currently exports any active request object under
+/// `/org/freedesktop/portal/desktop/request`.
+async fn has_pending_request(
+    connection: &zbus::Connection,
+    service: &str,
+) -> Result<bool, zbus::Error> {
+    match connection
+        .call_method(
+            Some(service),
+            PORTAL_REQUEST_PATH,
+            Some(INTROSPECTABLE),
+            "Introspect",
+            &(),
+        )
+        .await
+    {
+        Ok(reply) => {
+            let xml: String = reply.body().deserialize()?;
+            Ok(introspection_has_children(&xml))
+        }
+        Err(zbus::Error::MethodError(error, _, _))
+            if error.as_str() == NAME_HAS_NO_OWNER || error.as_str() == UNKNOWN_OBJECT =>
+        {
+            Ok(false)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+async fn active_portal_request(
+    connection: &zbus::Connection,
+) -> Result<Option<String>, zbus::Error> {
+    let backends = backend_names(connection).await?;
+    for name in backends {
+        if has_pending_request(connection, &name).await? {
+            return Ok(Some(name));
+        }
+    }
+    if has_pending_request(connection, PORTAL_FRONTEND).await? {
+        return Ok(Some(PORTAL_FRONTEND.to_owned()));
+    }
+    Ok(None)
 }
 
 fn unread(error: impl std::fmt::Display) -> AdapterError {
@@ -118,14 +187,41 @@ pub(crate) fn refuse_consent_surface(pid: u32, deadline: Deadline) -> Result<(),
     }
 }
 
-/// Refuses input while any portal backend name is owned on the session bus.
-/// It returns `Ok` only when the bus confirms that none is owned.
+/// Refuses input while any portal dialog backend name is owned on the
+/// session bus (used when an X11 grab or unowned window leaves the recipient
+/// unproven).
 fn refuse_if_portal_active(deadline: Deadline) -> Result<(), AdapterError> {
     let connection = SessionBus::get(deadline).map_err(unread)?;
     let backend = within(deadline, async {
         any_backend_name(&connection).await.map_err(unread)
     })?;
     match backend {
+        Some(name) => Err(unproven_refusal(&name)),
+        None => Ok(()),
+    }
+}
+
+/// Refuses Wayland input when the portal frontend or any portal dialog backend
+/// has an active request object under `/org/freedesktop/portal/desktop/request`
+/// (or when the bus/service fails to answer). Resident idle backends and
+/// `PermissionStore` do not block delivery.
+fn refuse_if_portal_request_active(deadline: Deadline) -> Result<(), AdapterError> {
+    if crate::system::permissions::grant_token::token_dir()
+        .as_deref()
+        .is_some_and(|dir| {
+            crate::system::permissions::consent_record::pending_alive(
+                dir,
+                crate::system::permissions::consent_record::now_ms(),
+            )
+        })
+    {
+        return Err(unproven_refusal(PORTAL_FRONTEND));
+    }
+    let connection = SessionBus::get(deadline).map_err(unread)?;
+    let active = within(deadline, async {
+        active_portal_request(&connection).await.map_err(unread)
+    })?;
+    match active {
         Some(name) => Err(unproven_refusal(&name)),
         None => Ok(()),
     }
@@ -212,6 +308,9 @@ pub(crate) fn refuse_focused_consent_surface(
     caps: &SessionCapabilities,
     deadline: Deadline,
 ) -> Result<(), AdapterError> {
+    if caps.wayland_desktop() {
+        return refuse_if_portal_request_active(deadline);
+    }
     match focus_of(caps, deadline) {
         Focus::Owner(pid) => refuse_consent_surface(pid, deadline),
         Focus::Unproven => refuse_if_portal_active(deadline),
@@ -230,6 +329,9 @@ pub(crate) fn refuse_consent_surface_at(
     points: &[&Point],
     deadline: Deadline,
 ) -> Result<(), AdapterError> {
+    if caps.wayland_desktop() {
+        return refuse_if_portal_request_active(deadline);
+    }
     let Some(list) = client_list(caps, deadline) else {
         return refuse_if_portal_active(deadline);
     };

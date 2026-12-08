@@ -6,7 +6,7 @@ use agent_desktop_core::{AdapterError, Deadline, DeliverySemantics, ErrorCode};
 use serde_json::json;
 
 use super::eis::{Emit, KEYBOARD};
-use super::eis_keymap::{is_shift_level, shift_code, stroke_of};
+use super::eis_keymap::{altgr_code, is_altgr_level, is_shift_level, shift_code, stroke_of};
 use super::eis_session::{EisConnection, EisSession};
 use super::eis_transport::EisWire;
 use super::eis_wire::restore_stored;
@@ -19,6 +19,7 @@ use crate::input::keyboard::key_names::{KEYSYM_SHIFT_L, KEYSYM_SHIFT_R};
 pub(crate) struct EisSink<W: EisConnection = EisWire> {
     session: EisSession<W>,
     shift_held: bool,
+    altgr_held: bool,
     table: Option<KeyTable>,
     sole_output_size: Option<(u32, u32)>,
 }
@@ -43,6 +44,7 @@ impl<W: EisConnection> EisSink<W> {
         Self {
             session,
             shift_held: false,
+            altgr_held: false,
             table: None,
             sole_output_size: None,
         }
@@ -73,61 +75,64 @@ impl<W: EisConnection> EisSink<W> {
             .as_ref()
             .ok_or_else(|| layout_unproven("the keymap was not read"))?;
         let stroke = stroke_of(table, keysym).ok_or_else(outside_layout_error)?;
-        let shift_code = shift_code(table);
-        let needs_shift = is_shift_level(&stroke);
         if keysym == KEYSYM_SHIFT_L || keysym == KEYSYM_SHIFT_R {
             self.shift_held = down;
+        } else if keysym == 0xfe03 {
+            self.altgr_held = down;
+        }
+        let mut mods = Vec::new();
+        if is_shift_level(&stroke) && !self.shift_held {
+            mods.push(
+                shift_code(table).ok_or_else(|| layout_unproven("the keymap has no Shift key"))?,
+            );
+        }
+        if is_altgr_level(&stroke) && !self.altgr_held {
+            mods.push(
+                altgr_code(table).ok_or_else(|| layout_unproven("the keymap has no AltGr key"))?,
+            );
         }
         let key = Emit::Key {
             code: stroke.code,
             down,
         };
-        let wrap = needs_shift && !self.shift_held;
-        let Some(shift_code) = shift_code.filter(|_| wrap) else {
-            return if wrap {
-                Err(layout_unproven("the keymap has no Shift key"))
-            } else {
-                Ok(vec![key])
-            };
-        };
-        let shift = |down| Emit::Key {
-            code: shift_code,
-            down,
-        };
-        Ok(if down {
-            vec![shift(true), key]
+        let mut emits = Vec::with_capacity(mods.len() + 1);
+        if down {
+            for code in mods {
+                emits.push(Emit::Key { code, down: true });
+            }
+            emits.push(key);
         } else {
-            vec![key, shift(false)]
-        })
-    }
-
-    fn emits_of(&mut self, batch: &[Edge]) -> Result<Vec<Emit>, AdapterError> {
-        let mut emits = Vec::new();
-        for edge in batch {
-            match edge {
-                Edge::Key { keysym, down } => emits.extend(self.key_emits(*keysym, *down)?),
-                Edge::Button { code, down } => emits.push(Emit::Button {
-                    code: *code,
-                    down: *down,
-                }),
-                Edge::MotionRelative { dx, dy } => emits.push(Emit::Motion {
-                    dx: *dx as f32,
-                    dy: *dy as f32,
-                }),
-                Edge::MotionAbsolute { output, x, y } => emits.push(Emit::Absolute {
-                    output: output.clone(),
-                    sole: self.sole_output_size,
-                    x: *x as f32,
-                    y: *y as f32,
-                }),
-                Edge::Axis { dx, dy } => emits.push(Emit::Scroll {
-                    dx: (*dx as f32) * 15.0,
-                    dy: (*dy as f32) * 15.0,
-                }),
-                Edge::Frame | Edge::Sync => {}
+            emits.push(key);
+            for code in mods.into_iter().rev() {
+                emits.push(Emit::Key { code, down: false });
             }
         }
         Ok(emits)
+    }
+
+    fn edge_emits(&mut self, edge: &Edge) -> Result<Vec<Emit>, AdapterError> {
+        match edge {
+            Edge::Key { keysym, down } => self.key_emits(*keysym, *down),
+            Edge::Button { code, down } => Ok(vec![Emit::Button {
+                code: *code,
+                down: *down,
+            }]),
+            Edge::MotionRelative { dx, dy } => Ok(vec![Emit::Motion {
+                dx: *dx as f32,
+                dy: *dy as f32,
+            }]),
+            Edge::MotionAbsolute { output, x, y } => Ok(vec![Emit::Absolute {
+                output: output.clone(),
+                sole: self.sole_output_size,
+                x: *x as f32,
+                y: *y as f32,
+            }]),
+            Edge::Axis { dx, dy } => Ok(vec![Emit::Scroll {
+                dx: (*dx as f32) * 15.0,
+                dy: (*dy as f32) * 15.0,
+            }]),
+            Edge::Frame | Edge::Sync => Ok(Vec::new()),
+        }
     }
 }
 
@@ -151,17 +156,25 @@ impl<W: EisConnection> WaylandSink for EisSink<W> {
         if batch.iter().any(|edge| matches!(edge, Edge::Key { .. })) {
             self.table(deadline)?;
         }
-        for input in self.emits_of(batch)? {
-            self.session.send(input, deadline)?;
+        for edge in batch {
+            if matches!(edge, Edge::Sync) {
+                self.session.sync(deadline)?;
+                continue;
+            }
+            for input in self.edge_emits(edge)? {
+                self.session.send(input, deadline)?;
+            }
         }
         Ok(Emitted::Sent)
     }
 
-    fn finish(&mut self, keep: bool, _deadline: Deadline) -> Result<(), AdapterError> {
+    fn finish(&mut self, keep: bool, deadline: Deadline) -> Result<(), AdapterError> {
         if keep {
             return Ok(());
         }
-        self.session.close()
+        let synced = self.session.sync(deadline);
+        let closed = self.session.close();
+        synced.and(closed)
     }
 }
 

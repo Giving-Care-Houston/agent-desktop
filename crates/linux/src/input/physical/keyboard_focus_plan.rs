@@ -24,6 +24,7 @@ pub(crate) fn grab_verdict(reply: GrabReply) -> Result<bool, AdapterError> {
         {
             Ok(false)
         }
+        Some((Fault::TimedOut, _)) => Err(reply_lost()),
         Some((_, true)) => Err(refused()),
         Some((_, false)) => Err(reply_lost()),
     }

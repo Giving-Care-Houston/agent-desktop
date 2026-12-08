@@ -130,8 +130,12 @@ fn a_copy_that_made_no_image_and_a_stopped_output_fall_to_the_portal() {
         height: 1,
         scale_factor: 1.0,
     };
-    assert!(prefer_copy(Ok(Some(Ok(image()))), false).unwrap().is_some());
-    assert!(prefer_copy(Ok(None), false).unwrap().is_none());
+    assert!(
+        prefer_copy(Ok(Some(Ok(image()))), false, true)
+            .unwrap()
+            .is_some()
+    );
+    assert!(prefer_copy(Ok(None), false, true).unwrap().is_none());
     for failure in [
         CopyFailure::Unsupported("x".into()),
         CopyFailure::failed("x"),
@@ -139,17 +143,27 @@ fn a_copy_that_made_no_image_and_a_stopped_output_fall_to_the_portal() {
         CopyFailure::Failed(AdapterError::new(ErrorCode::Timeout, "half-budget")),
     ] {
         assert!(
-            prefer_copy(Ok(Some(Err(failure))), false)
+            prefer_copy(Ok(Some(Err(failure))), false, true)
                 .unwrap()
                 .is_none()
         );
     }
-    assert!(prefer_copy(Err(AdapterError::new(ErrorCode::Timeout, "t")), false).is_err());
+    assert!(prefer_copy(Err(AdapterError::new(ErrorCode::Timeout, "t")), false, true).is_err());
+    let real_err = prefer_copy(Ok(Some(Err(CopyFailure::failed("bad shm")))), false, false)
+        .expect_err("portal-less session surfaces copy failure");
+    assert_eq!(real_err.code, ErrorCode::ActionFailed);
+    let stopped = prefer_copy(
+        Ok(Some(Err(CopyFailure::Stopped("gone".into())))),
+        false,
+        false,
+    )
+    .expect_err("portal-less session surfaces stopped output");
+    assert_eq!(stopped.code, ErrorCode::ActionFailed);
 }
 
 #[test]
 fn a_copy_that_spent_the_deadline_ends_the_capture_instead_of_opening_the_portal() {
     let timed_out = CopyFailure::Failed(AdapterError::new(ErrorCode::Timeout, "deadline"));
-    let ended = prefer_copy(Ok(Some(Err(timed_out))), true).expect_err("timeout is terminal");
+    let ended = prefer_copy(Ok(Some(Err(timed_out))), true, true).expect_err("timeout is terminal");
     assert_eq!(ended.code, ErrorCode::Timeout);
 }

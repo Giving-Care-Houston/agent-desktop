@@ -120,3 +120,90 @@ fn a_device_with_one_unnamed_region_refuses_a_layout_of_several_outputs() {
     assert_eq!(details(&error)["cause"], "display_mapping");
     assert_eq!(script.calls(), ["Close"]);
 }
+
+#[test]
+fn a_partial_grant_is_refused_and_never_connects() {
+    use crate::input::wayland::eis::{KEYBOARD, StartAnswer};
+    use crate::input::wayland::eis_session::{Opening, Reply, Request};
+    let (mut opening, mut req) = Opening::restoring(Some("tok_1"));
+    let mut replies = vec![
+        Reply::Looked(true),
+        Reply::Created,
+        Reply::Selected,
+        Reply::Started(StartAnswer::Granted {
+            devices: KEYBOARD,
+            restore_token: Some("tok_1".into()),
+        }),
+        Reply::Closed,
+    ]
+    .into_iter();
+    let mut connected = false;
+    loop {
+        match req {
+            Request::Finish(done) => {
+                assert!(!connected);
+                let error = done.expect_err("partial grant is refused");
+                assert_eq!(error.code, ErrorCode::PermDenied);
+                assert_eq!(
+                    error.details.unwrap()["kind"],
+                    "remote_desktop_device_omitted"
+                );
+                break;
+            }
+            Request::Connect => {
+                connected = true;
+                req = opening.step(replies.next().unwrap());
+            }
+            _ => req = opening.step(replies.next().unwrap()),
+        }
+    }
+}
+
+#[test]
+fn pointer_capabilities_track_readiness_independently() {
+    use crate::input::wayland::eis::{
+        CAP_ALL, CAP_BUTTON, CAP_POINTER, CAP_POINTER_ABSOLUTE, Emit, LinkEvent, WANTED,
+    };
+    use crate::input::wayland::eis_session::{Delivery, Reply, Request};
+    let mut delivery = Delivery::new(WANTED);
+    let abs = Emit::Absolute {
+        output: "DP-1".into(),
+        sole: None,
+        x: 10.0,
+        y: 20.0,
+    };
+    let mut req = delivery.send(abs);
+    assert!(matches!(req, Request::Poll { blocking: true }));
+    req = delivery.step(Reply::Events(vec![LinkEvent::Resumed(
+        CAP_BUTTON | CAP_POINTER,
+    )]));
+    assert!(matches!(req, Request::Poll { blocking: true }));
+    req = delivery.step(Reply::Events(vec![LinkEvent::Resumed(
+        CAP_POINTER_ABSOLUTE,
+    )]));
+    assert!(matches!(req, Request::Emit(_)));
+    assert!(matches!(
+        delivery.step(Reply::Emitted),
+        Request::Finish(Ok(_))
+    ));
+
+    let mut d2 = Delivery::new(WANTED);
+    let _ = d2.send(Emit::Button {
+        code: 272,
+        down: true,
+    });
+    assert!(matches!(
+        d2.step(Reply::Events(vec![LinkEvent::Resumed(CAP_ALL)])),
+        Request::Emit(_)
+    ));
+    assert!(matches!(d2.step(Reply::Emitted), Request::Finish(Ok(_))));
+    let _ = d2.send(Emit::Button {
+        code: 272,
+        down: false,
+    });
+    assert!(matches!(
+        d2.step(Reply::Events(vec![LinkEvent::Paused(CAP_POINTER)])),
+        Request::Emit(_)
+    ));
+    assert!(matches!(d2.step(Reply::Emitted), Request::Finish(Ok(_))));
+}

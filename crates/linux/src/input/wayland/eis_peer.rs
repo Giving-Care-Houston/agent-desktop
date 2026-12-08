@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use agent_desktop_core::{AdapterError, Deadline};
 
 use super::edge_send::Route;
-use super::eis::{Area, Emit, KEYBOARD, LinkEvent, POINTER, StartAnswer, resolve};
+use super::eis::{Area, CAP_ALL, Emit, KEYBOARD, LinkEvent, POINTER, StartAnswer, resolve};
 use super::eis_session::{EisConnection, EisSession, Reply, Request};
 use super::eis_sink::EisSink;
 use super::eis_transport::Budget;
@@ -37,6 +37,8 @@ pub(crate) struct Script {
     journal: Mutex<Vec<(String, String)>>,
     lose: Mutex<Option<String>>,
     close_fails: std::sync::atomic::AtomicBool,
+    sync_count: std::sync::atomic::AtomicUsize,
+    synced_before_close: std::sync::atomic::AtomicBool,
     areas: Mutex<Option<Vec<Area>>>,
     start: Mutex<Option<StartAnswer>>,
     pending_at_start: std::sync::atomic::AtomicBool,
@@ -96,6 +98,11 @@ impl Script {
 
     pub(crate) fn directory(&self) -> &Path {
         &self.dir
+    }
+
+    pub(crate) fn synced_before_close(&self) -> bool {
+        self.synced_before_close
+            .load(std::sync::atomic::Ordering::SeqCst)
     }
 
     pub(crate) fn calls(&self) -> Vec<String> {
@@ -174,7 +181,7 @@ impl EisConnection for ScriptedWire {
             Request::Poll { .. } => {
                 let first = !std::mem::replace(&mut self.resumed, true);
                 Reply::Events(if first {
-                    vec![LinkEvent::Resumed(KEYBOARD | POINTER)]
+                    vec![LinkEvent::Resumed(CAP_ALL)]
                 } else {
                     Vec::new()
                 })
@@ -212,7 +219,24 @@ impl EisConnection for ScriptedWire {
         }
     }
 
+    fn sync(&mut self, _deadline: Deadline) -> Result<Vec<LinkEvent>, AdapterError> {
+        self.script
+            .sync_count
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Ok(Vec::new())
+    }
+
     fn close(&mut self) -> Result<(), AdapterError> {
+        if self
+            .script
+            .sync_count
+            .load(std::sync::atomic::Ordering::SeqCst)
+            > 0
+        {
+            self.script
+                .synced_before_close
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+        }
         self.script.note("Close".to_owned());
         if self
             .script

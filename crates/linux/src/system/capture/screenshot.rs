@@ -47,6 +47,7 @@ pub(crate) fn capture_with(
         && let Some(image) = prefer_copy(
             copy_screen(cx.caps(), &target, deadline),
             deadline.is_expired(),
+            matches!(route, Route::PortalScreenshot),
         )?
     {
         return Ok(image);
@@ -98,20 +99,27 @@ fn copy_screen(
     )))
 }
 
-/// The shared-memory capture of the display, when one was made. An
-/// unsupported, failed or stopped copy falls through to the portal, which can
-/// still capture the desktop (P8-10); a spent deadline leaves none for it
-/// (P8-11, P8-12).
+/// The shared-memory capture of the display, when one was made. When a portal
+/// fallback exists, a non-terminal copy failure falls through to it; without
+/// a portal, the real copy failure is surfaced instead of `wayland_screen_copy`.
 fn prefer_copy(
     copied: Result<Option<Result<ImageBuffer, CopyFailure>>, AdapterError>,
     deadline_spent: bool,
+    has_portal: bool,
 ) -> Result<Option<ImageBuffer>, AdapterError> {
     match copied? {
         Some(Ok(image)) => Ok(Some(image)),
         Some(Err(CopyFailure::Failed(error)))
-            if error.code == ErrorCode::Timeout && deadline_spent =>
+            if !has_portal || (error.code == ErrorCode::Timeout && deadline_spent) =>
         {
             Err(error)
+        }
+        Some(Err(CopyFailure::Stopped(why))) if !has_portal => Err(AdapterError::new(
+            ErrorCode::ActionFailed,
+            format!("The display stopped during screen copy: {why}"),
+        )),
+        Some(Err(CopyFailure::Unsupported(why))) if !has_portal => {
+            Err(AdapterError::not_supported("wayland_screen_copy").with_platform_detail(why))
         }
         Some(Err(_)) | None => Ok(None),
     }

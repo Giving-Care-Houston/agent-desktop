@@ -47,6 +47,8 @@ impl ModifierMask {
     pub(crate) const CONTROL: Self = Self(4);
     pub(crate) const ALT: Self = Self(8);
     pub(crate) const SUPER: Self = Self(64);
+    pub(crate) const ALTGR: Self = Self(128);
+    pub(crate) const SHIFT_ALTGR: Self = Self(1 | 128);
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -198,8 +200,8 @@ fn matches_keysym(symbol: &str, name: &str, keysym: u32) -> bool {
             == Some(keysym)
 }
 
-fn evdev_code(map_code: u32) -> u32 {
-    map_code - KEYCODE_OFFSET
+fn evdev_code(map_code: u32) -> Option<u32> {
+    map_code.checked_sub(KEYCODE_OFFSET)
 }
 
 const NAMED_KEYS: [(u32, &str); 13] = [
@@ -239,10 +241,12 @@ impl KeyTable {
             let modifiers = match level {
                 0 => ModifierMask::NONE,
                 1 => ModifierMask::SHIFT,
+                2 => ModifierMask::ALTGR,
+                3 => ModifierMask::SHIFT_ALTGR,
                 _ => return None,
             };
             Some(Stroke {
-                code: evdev_code(key.code),
+                code: evdev_code(key.code)?,
                 modifiers,
             })
         })
@@ -251,12 +255,13 @@ impl KeyTable {
     /// The key whose unshifted symbol is `wanted`.
     pub(crate) fn stroke_for_named(&self, wanted: &str, keysym: u32) -> Option<Stroke> {
         self.keys.iter().find_map(|map_key| {
+            let code = evdev_code(map_key.code)?;
             map_key
                 .symbols
                 .first()
                 .is_some_and(|s| matches_keysym(s, wanted, keysym))
                 .then_some(Stroke {
-                    code: evdev_code(map_key.code),
+                    code,
                     modifiers: ModifierMask::NONE,
                 })
         })

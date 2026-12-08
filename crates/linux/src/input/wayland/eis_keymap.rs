@@ -4,7 +4,8 @@
 
 use super::virtual_keymap::{KeyTable, ModifierMask, Stroke};
 
-const MODIFIER_NAMES: [(u32, &str); 8] = [
+const LEVEL3_SHIFT: u32 = 0xfe03;
+const MODIFIER_NAMES: [(u32, &str); 9] = [
     (0xffe1, "Shift_L"),
     (0xffe2, "Shift_R"),
     (0xffe3, "Control_L"),
@@ -13,6 +14,7 @@ const MODIFIER_NAMES: [(u32, &str); 8] = [
     (0xffea, "Alt_R"),
     (0xffeb, "Super_L"),
     (0xffec, "Super_R"),
+    (LEVEL3_SHIFT, "ISO_Level3_Shift"),
 ];
 const INSERT: u32 = 0xff63;
 const FIRST_FUNCTION: u32 = 0xffbe;
@@ -38,9 +40,17 @@ pub(crate) fn stroke_of(table: &KeyTable, keysym: u32) -> Option<Stroke> {
 }
 
 pub(crate) fn is_shift_level(stroke: &Stroke) -> bool {
-    stroke.modifiers == ModifierMask::SHIFT
+    stroke.modifiers.0 & ModifierMask::SHIFT.0 != 0
+}
+
+pub(crate) fn is_altgr_level(stroke: &Stroke) -> bool {
+    stroke.modifiers.0 & ModifierMask::ALTGR.0 != 0
 }
 
 pub(crate) fn shift_code(table: &KeyTable) -> Option<u32> {
     stroke_of(table, MODIFIER_NAMES[0].0).map(|stroke| stroke.code)
+}
+
+pub(crate) fn altgr_code(table: &KeyTable) -> Option<u32> {
+    stroke_of(table, LEVEL3_SHIFT).map(|stroke| stroke.code)
 }

@@ -167,3 +167,21 @@ xkb_symbols "pc+us+ctrl(nocaps)" {
     assert!(parsed.single_group());
     assert_eq!(parsed.stroke_for_keysym(0x71).map(|s| s.code), Some(16));
 }
+
+#[test]
+fn level_two_altgr_keysym_and_sub_offset_keycode_are_handled_safely() {
+    let map = r#"xkb_keymap {
+xkb_keycodes { <BAD> = 4; <AD01> = 24; };
+xkb_symbols {
+    key <BAD>  { [ 0x61 ] };
+    key <AD01> { [ 0x71, 0x51, 0x40 ] };
+};
+};"#;
+    let table = KeyTable::parse(map);
+    assert_eq!(table.stroke_for_keysym(0x61), None);
+    let at = table
+        .stroke_for_keysym(0x40)
+        .expect("level-2 @ maps to AltGr");
+    assert_eq!(at.code, 16);
+    assert_eq!(at.modifiers, ModifierMask::ALTGR);
+}

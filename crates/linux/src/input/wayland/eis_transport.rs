@@ -165,6 +165,13 @@ impl EisConnection for EisWire {
         self.perform_request(request, budget)
     }
 
+    fn sync(&mut self, deadline: Deadline) -> Result<Vec<super::eis::LinkEvent>, AdapterError> {
+        match self.link.as_mut() {
+            Some(link) => link.sync(deadline),
+            None => Ok(Vec::new()),
+        }
+    }
+
     fn close(&mut self) -> Result<(), AdapterError> {
         self.shut()
     }

@@ -68,6 +68,7 @@ fn keys_are_sent_in_order_with_no_bootstrap_key_and_the_session_ends_with_the_ca
         |_| {},
     );
     assert_eq!(result.unwrap().delivered_events, 4);
+    assert!(script.synced_before_close());
     assert_eq!(
         script.calls(),
         [

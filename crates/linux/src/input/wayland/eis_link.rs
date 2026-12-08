@@ -10,10 +10,17 @@ use reis::event::{Device, DeviceCapability, EiEvent, EiEventConverter};
 use reis::handshake::EiHandshaker;
 use rustix::event::{PollFd, PollFlags};
 
-use super::eis::{Area, Emit, KEYBOARD, LinkEvent, POINTER, resolve};
+use std::cell::Cell;
+use std::rc::Rc;
+
+use super::eis::{
+    Area, CAP_BUTTON, CAP_KEYBOARD, CAP_POINTER, CAP_POINTER_ABSOLUTE, CAP_SCROLL, Emit, LinkEvent,
+    resolve,
+};
 
 const CLIENT_NAME: &str = "agent-desktop";
 const HANDSHAKE_SLICE: Duration = Duration::from_millis(100);
+const MAX_KEYMAP_BYTES: usize = 1024 * 1024;
 
 /// Why one input was not written: refused before any byte, or the link is lost.
 pub(crate) enum Failure {
@@ -102,18 +109,32 @@ impl ReisLink {
                     self.resumed.push(resumed.device);
                 }
                 EiEvent::DevicePaused(paused) => {
+                    let gone = bits_of(&paused.device);
                     self.resumed.retain(|device| *device != paused.device);
-                    out.push(LinkEvent::Paused(bits_of(&paused.device)));
+                    let lost = gone & !self.resumed_bits();
+                    if lost != 0 {
+                        out.push(LinkEvent::Paused(lost));
+                    }
                 }
                 EiEvent::DeviceRemoved(removed) => {
+                    let gone = bits_of(&removed.device);
                     self.resumed.retain(|device| *device != removed.device);
-                    out.push(LinkEvent::Removed(bits_of(&removed.device)));
+                    let lost = gone & !self.resumed_bits();
+                    if lost != 0 {
+                        out.push(LinkEvent::Removed(lost));
+                    }
                 }
                 EiEvent::Disconnected(_) => out.push(LinkEvent::Disconnected),
                 _ => {}
             }
         }
         Ok(())
+    }
+
+    fn resumed_bits(&self) -> u32 {
+        self.resumed
+            .iter()
+            .fold(0, |bits, device| bits | bits_of(device))
     }
 
     fn count(&mut self, down: bool) {
@@ -197,6 +218,33 @@ impl ReisLink {
         Ok(out)
     }
 
+    /// Completes an EIS sync round-trip so the server processes all prior frames.
+    pub(crate) fn sync(&mut self, deadline: Deadline) -> Result<Vec<LinkEvent>, AdapterError> {
+        let done = Rc::new(Cell::new(false));
+        let flag = Rc::clone(&done);
+        let callback = self.converter.connection().connection().sync(1);
+        self.converter
+            .add_callback_handler(callback, move |_| flag.set(true));
+        self.context
+            .flush()
+            .map_err(|error| failed("flush", error))?;
+        let mut out = Vec::new();
+        while !done.get() {
+            let wait = deadline.remaining_slice(HANDSHAKE_SLICE)?;
+            if readable(&self.context, wait).map_err(|error| failed("poll", error))?
+                && !read_ready(&self.context).map_err(|error| failed("read", error))?
+            {
+                out.push(LinkEvent::Disconnected);
+                return Ok(out);
+            }
+            self.pump(&mut out).map_err(|why| failed("sync", why))?;
+            if out.contains(&LinkEvent::Disconnected) {
+                return Ok(out);
+            }
+        }
+        Ok(out)
+    }
+
     /// The xkb keymap text of the resumed keyboard device, when it offers one.
     pub(crate) fn keymap(&self) -> Option<String> {
         use std::os::unix::fs::FileExt;
@@ -208,8 +256,15 @@ impl ReisLink {
         if keymap.type_ != ei::keyboard::KeymapType::Xkb {
             return None;
         }
+        let size = usize::try_from(keymap.size).ok()?;
+        if size == 0 || size > MAX_KEYMAP_BYTES {
+            return None;
+        }
         let file = std::fs::File::from(keymap.fd.try_clone().ok()?);
-        let mut text = vec![0_u8; usize::try_from(keymap.size).ok()?];
+        if u64::try_from(size).ok()? > file.metadata().ok()?.len() {
+            return None;
+        }
+        let mut text = vec![0_u8; size];
         file.read_exact_at(&mut text, 0).ok()?;
         let text = String::from_utf8(text).ok()?;
         Some(text.trim_end_matches('\0').to_owned())
@@ -322,16 +377,19 @@ fn read_ready(context: &ei::Context) -> Result<bool, std::io::Error> {
 fn bits_of(device: &Device) -> u32 {
     let mut bits = 0;
     if device.has_capability(DeviceCapability::Keyboard) {
-        bits |= KEYBOARD;
+        bits |= CAP_KEYBOARD;
     }
-    let pointer = [
-        DeviceCapability::Pointer,
-        DeviceCapability::PointerAbsolute,
-        DeviceCapability::Button,
-        DeviceCapability::Scroll,
-    ];
-    if pointer.iter().any(|cap| device.has_capability(*cap)) {
-        bits |= POINTER;
+    if device.has_capability(DeviceCapability::Pointer) {
+        bits |= CAP_POINTER;
+    }
+    if device.has_capability(DeviceCapability::PointerAbsolute) {
+        bits |= CAP_POINTER_ABSOLUTE;
+    }
+    if device.has_capability(DeviceCapability::Button) {
+        bits |= CAP_BUTTON;
+    }
+    if device.has_capability(DeviceCapability::Scroll) {
+        bits |= CAP_SCROLL;
     }
     bits
 }

@@ -5,6 +5,16 @@ pub(crate) const KEYBOARD: u32 = 1;
 pub(crate) const POINTER: u32 = 2;
 pub(crate) const WANTED: u32 = KEYBOARD | POINTER;
 
+pub(crate) const CAP_KEYBOARD: u32 = 1 << 0;
+pub(crate) const CAP_POINTER: u32 = 1 << 1;
+pub(crate) const CAP_POINTER_ABSOLUTE: u32 = 1 << 2;
+pub(crate) const CAP_BUTTON: u32 = 1 << 3;
+pub(crate) const CAP_SCROLL: u32 = 1 << 4;
+pub(crate) const CAP_POINTER_ALL: u32 =
+    CAP_POINTER | CAP_POINTER_ABSOLUTE | CAP_BUTTON | CAP_SCROLL;
+#[cfg(test)]
+pub(crate) const CAP_ALL: u32 = CAP_KEYBOARD | CAP_POINTER_ALL;
+
 const TOKEN_LIMIT: usize = 128;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -43,6 +53,18 @@ impl Emit {
             Self::Key { .. } => KEYBOARD,
             Self::Await { class } => *class,
             _ => POINTER,
+        }
+    }
+
+    pub(crate) fn ready_bits(&self) -> u32 {
+        match self {
+            Self::Key { .. } => CAP_KEYBOARD,
+            Self::Button { .. } => CAP_BUTTON,
+            Self::Motion { .. } => CAP_POINTER,
+            Self::Absolute { .. } => CAP_POINTER_ABSOLUTE,
+            Self::Scroll { .. } => CAP_SCROLL,
+            Self::Await { class } if *class == KEYBOARD => CAP_KEYBOARD,
+            Self::Await { .. } => CAP_POINTER_ALL,
         }
     }
 }
@@ -253,6 +275,33 @@ pub(crate) fn out_of_order(violation: Violation) -> AdapterError {
     ))
 }
 
+pub(crate) fn session_closed_error() -> AdapterError {
+    AdapterError::new(
+        ErrorCode::ActionFailed,
+        "The RemoteDesktop session is closed",
+    )
+    .with_disposition(DeliverySemantics::not_delivered())
+}
+
+pub(crate) fn lost_error(why: &str, held: &Held) -> AdapterError {
+    let error = AdapterError::new(
+        ErrorCode::ActionFailed,
+        format!("The input connection to the desktop ended: {why}"),
+    )
+    .with_details(json!({
+        "kind": "eis_connection_lost",
+        "held": held.snapshot(),
+        "session_closed": true,
+    }));
+    if !held.is_empty() {
+        error
+            .with_suggestion("Some keys or buttons were pressed and not confirmed released; the session was asked to close to release them. Check the application state before retrying")
+            .with_disposition(DeliverySemantics::uncertain())
+    } else {
+        error.with_disposition(DeliverySemantics::not_delivered())
+    }
+}
+
 /// The keys and buttons pressed and not yet confirmed released.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(crate) struct Held {
@@ -283,12 +332,9 @@ impl Held {
         self.keys.is_empty() && self.buttons.is_empty()
     }
 
-    pub(crate) fn holds(&self, class: u32) -> bool {
-        match class {
-            KEYBOARD => !self.keys.is_empty(),
-            POINTER => !self.buttons.is_empty(),
-            _ => false,
-        }
+    pub(crate) fn holds(&self, bits: u32) -> bool {
+        (bits & CAP_KEYBOARD != 0 && !self.keys.is_empty())
+            || (bits & CAP_BUTTON != 0 && !self.buttons.is_empty())
     }
 
     pub(crate) fn snapshot(&self) -> Value {
@@ -304,7 +350,7 @@ pub(crate) fn absorb(events: &[LinkEvent], ready: &mut u32, held: &Held) -> Opti
             LinkEvent::Resumed(bits) => *ready |= bits,
             LinkEvent::Paused(bits) | LinkEvent::Removed(bits) => {
                 *ready &= !bits;
-                if held.holds(bits & KEYBOARD) || held.holds(bits & POINTER) {
+                if held.holds(bits) {
                     return Some("a device stopped while input was held");
                 }
             }

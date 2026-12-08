@@ -56,17 +56,28 @@ impl Default for LinuxAdapter {
 
 impl InputOps for LinuxAdapter {
     fn physical_pointer_refusal(&self) -> Option<AdapterError> {
-        let virtual_pointer = || {
-            Deadline::detached_after(VIRTUAL_POINTER_PROBE_MS).is_ok_and(|probe| {
-                crate::input::wayland::pointer_virtual::selected(
-                    &SessionCapabilities::current(),
-                    probe,
-                )
-                .is_some()
-            })
+        if !wayland_pointer_session() {
+            return None;
+        }
+        let Ok(probe) = Deadline::detached_after(VIRTUAL_POINTER_PROBE_MS) else {
+            return Some(crate::input::wayland::edge_send::pointer_refusal(
+                "physical pointer input",
+            ));
         };
-        (wayland_pointer_session() && !virtual_pointer())
-            .then(|| crate::input::wayland::edge_send::pointer_refusal("physical pointer input"))
+        match crate::system::display::session_route::input_route(
+            &SessionCapabilities::current(),
+            crate::system::display::session_route::Intent::Pointer,
+            probe,
+        ) {
+            Ok(
+                crate::system::display::session_route::Route::VirtualDevices
+                | crate::system::display::session_route::Route::PortalEis,
+            ) => None,
+            Err(error) => Some(error),
+            Ok(_) => Some(crate::input::wayland::edge_send::pointer_refusal(
+                "physical pointer input",
+            )),
+        }
     }
 
     fn keyboard_needs_window_activation(&self) -> bool {

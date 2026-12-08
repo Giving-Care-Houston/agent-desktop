@@ -136,7 +136,9 @@ fn every_focus_outcome_clicks_only_an_unfocused_editable_field_and_reports_a_wri
                     .as_ref()
                     .and_then(|details| details["physical_delivery_started"].as_bool());
                 assert_eq!(started.unwrap_or(false), click_sent, "{case:?}");
-                let lost = failed && !matches!(case.grab, Some((_, true)));
+                let lost = failed
+                    && (matches!(case.grab, Some((Fault::TimedOut, _)))
+                        || !matches!(case.grab, Some((_, true))));
                 if lost {
                     assert_eq!(
                         error.disposition,

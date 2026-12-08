@@ -41,9 +41,7 @@ pub(crate) enum Done {
     Sent,
 }
 
-/// The portal sequence from first call to a connected EIS session. It asks
-/// for Start only after the grant is proven, and closes the session on every
-/// failure after it was created.
+/// Portal opening sequence: requires proven grant before Start and closes on failure.
 pub(crate) struct Opening {
     phase: Phase,
     proven: bool,
@@ -72,8 +70,7 @@ impl Opening {
         }
     }
 
-    /// A restore from a stored token. The portal is asked nothing until the
-    /// permission store holds the token: that entry is the proof.
+    /// Restores from a stored token after permission-store proof.
     pub(crate) fn restoring(stored: Option<&str>) -> (Self, Request) {
         let mut opening = Self::blank(true, None);
         let Some(token) = stored.filter(|token| valid_token(token)) else {
@@ -140,10 +137,13 @@ impl Opening {
             Reply::Started(StartAnswer::Granted {
                 devices,
                 restore_token,
-            }) if devices & WANTED != 0 => {
+            }) if devices & WANTED == WANTED => {
                 self.granted = devices;
                 self.token = restore_token;
                 self.advance(Step::Connect, Request::Connect)
+            }
+            Reply::Started(StartAnswer::Granted { devices, .. }) if devices & WANTED != 0 => {
+                self.fail(omitted(WANTED & !devices))
             }
             Reply::Started(StartAnswer::Granted { .. }) => self.fail(refused(0)),
             Reply::Started(StartAnswer::Refused { code }) => self.fail(refused(code)),
@@ -159,8 +159,7 @@ impl Opening {
     }
 }
 
-/// One input delivery over a connected session: wait for the device, press
-/// or release, and on any loss close the session and say what was held.
+/// One input delivery over a connected EIS session.
 pub(crate) struct Delivery {
     granted: u32,
     ready: u32,
@@ -200,20 +199,16 @@ impl Delivery {
 
     pub(crate) fn send(&mut self, input: Emit) -> Request {
         if self.closed {
-            let error = AdapterError::new(
-                ErrorCode::ActionFailed,
-                "The RemoteDesktop session is closed",
-            )
-            .with_disposition(DeliverySemantics::not_delivered());
-            return Request::Finish(Err(error));
+            return Request::Finish(Err(session_closed_error()));
         }
         let class = input.class();
         if self.granted & class == 0 {
             return Request::Finish(Err(omitted(class)));
         }
+        let need = input.ready_bits();
         self.input = Some(input);
         Request::Poll {
-            blocking: self.ready & class != class,
+            blocking: self.ready & need != need,
         }
     }
 
@@ -236,23 +231,7 @@ impl Delivery {
     }
 
     fn lose(&mut self, why: &str) -> Request {
-        let uncertain = !self.held.is_empty();
-        let error = AdapterError::new(
-            ErrorCode::ActionFailed,
-            format!("The input connection to the desktop ended: {why}"),
-        )
-        .with_details(json!({
-            "kind": "eis_connection_lost",
-            "held": self.held.snapshot(),
-            "session_closed": true,
-        }));
-        self.failing = Some(if uncertain {
-            error
-                .with_suggestion("Some keys or buttons were pressed and not confirmed released; the session was asked to close to release them. Check the application state before retrying")
-                .with_disposition(DeliverySemantics::uncertain())
-        } else {
-            error.with_disposition(DeliverySemantics::not_delivered())
-        });
+        self.failing = Some(lost_error(why, &self.held));
         self.close()
     }
 
@@ -266,13 +245,13 @@ impl Delivery {
         let Some(input) = self.input.clone() else {
             return Request::Finish(Err(AdapterError::internal("No input is being delivered")));
         };
-        let class = input.class();
+        let need = input.ready_bits();
         match reply {
             Reply::Events(events) => {
                 if let Some(why) = absorb(&events, &mut self.ready, &self.held) {
                     return self.lose(why);
                 }
-                if self.ready & class != class {
+                if self.ready & need != need {
                     return Request::Poll { blocking: true };
                 }
                 self.held.arm(&input);
@@ -289,10 +268,10 @@ impl Delivery {
     }
 }
 
-/// What a session needs of its connection: perform one request, close, and
-/// name the endpoint a held record is about.
+/// Connection seam driven by `EisSession`.
 pub(crate) trait EisConnection {
     fn perform(&mut self, request: &Request, budget: &Budget) -> Reply;
+    fn sync(&mut self, deadline: Deadline) -> Result<Vec<LinkEvent>, AdapterError>;
     fn close(&mut self) -> Result<(), AdapterError>;
     fn scope(&self) -> Result<HeldScope, AdapterError>;
     fn keymap(&self) -> Option<String>;
@@ -374,8 +353,20 @@ impl<W: EisConnection> EisSession<W> {
         self.wire.scope()
     }
 
-    /// Closes the session. A close that the portal did not answer is an error,
-    /// also when the delivery closed it earlier after a loss.
+    pub(crate) fn sync(&mut self, deadline: Deadline) -> Result<(), AdapterError> {
+        if self.delivery.closed() {
+            return Ok(());
+        }
+        let events = self.wire.sync(deadline)?;
+        if let Some(why) = absorb(&events, &mut self.delivery.ready, &self.delivery.held) {
+            return Err(AdapterError::new(
+                ErrorCode::ActionFailed,
+                format!("The input connection to the desktop ended: {why}"),
+            ));
+        }
+        Ok(())
+    }
+
     pub(crate) fn close(&mut self) -> Result<(), AdapterError> {
         if self.delivery.closed() {
             return self.delivery.take_close_error().map_or(Ok(()), Err);

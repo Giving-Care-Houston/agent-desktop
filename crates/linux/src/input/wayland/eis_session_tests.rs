@@ -236,7 +236,7 @@ fn key(code: u32, down: bool) -> Emit {
 }
 
 fn ready() -> Reply {
-    Reply::Events(vec![LinkEvent::Resumed(WANTED)])
+    Reply::Events(vec![LinkEvent::Resumed(CAP_ALL)])
 }
 
 #[test]
