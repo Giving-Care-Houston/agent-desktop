@@ -66,7 +66,7 @@ fn a_secure_set_carries_no_verdict() {
 #[test]
 fn a_secure_clear_carries_no_verdict() {
     assert_eq!(
-        emptied_outcome(true, None).expect("delivered"),
+        emptied_outcome(true, None, None).expect("delivered"),
         DeliveryOutcome::Delivered(DeliveryObservation::Unread)
     );
 }

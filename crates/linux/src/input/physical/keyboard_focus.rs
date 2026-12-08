@@ -35,6 +35,11 @@ fn refused_after_click() -> AdapterError {
     .with_disposition(DeliverySemantics::uncertain())
 }
 
+fn uncertain_after_click(mut error: AdapterError) -> AdapterError {
+    error.details.get_or_insert_with(|| json!({}))["physical_delivery_started"] = true.into();
+    error.with_disposition(DeliverySemantics::uncertain())
+}
+
 fn bus_error(error: zbus::Error) -> AdapterError {
     if crate::actions::write::mutation::fault_of(&error)
         == crate::actions::write::mutation::Fault::TimedOut
@@ -240,7 +245,7 @@ pub(in crate::input) fn prepare(
         return Err(refused());
     }
     click_steps(world, element, ClickSpec::left(1, None), policy, deadline)?;
-    if settle_focus(world, element, deadline)? {
+    if settle_focus(world, element, deadline).map_err(uncertain_after_click)? {
         return Ok(());
     }
     Err(refused_after_click())
