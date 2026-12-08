@@ -171,7 +171,10 @@ xkb_symbols "pc+us+ctrl(nocaps)" {
 #[test]
 fn level_two_altgr_keysym_and_sub_offset_keycode_are_handled_safely() {
     let map = r#"xkb_keymap {
-xkb_keycodes { <BAD> = 4; <AD01> = 24; };
+xkb_keycodes {
+    <BAD> = 4;
+    <AD01> = 24;
+};
 xkb_symbols {
     key <BAD>  { [ 0x61 ] };
     key <AD01> { [ 0x71, 0x51, 0x40 ] };
