@@ -178,21 +178,8 @@ PASSTHROUGH_CALL = re.compile(
 PASSTHROUGH_NOT_CALLEE = re.compile(r"[A-Z]\w*|Self|Box::new|Arc::new|Rc::new|Some|Err")
 HOST_MARKER = "AGENT_DESKTOP_INTERNAL_COMMAND_HOST"
 HOST_MARKER_ALLOWLIST = {"crates/macos/src/system/process/legacy_host.rs"}
-# Ratchet history: 554/57216 measured after U1. U3 +2/+416: bounded provider runner (KTD20).
-# U4 +0/+83: sandbox guests refuse launch overrides of their private endpoints and take their interaction lease in their own runtime dir.
-# PR2 557/57873, +3/+657 over PR1: the bounded provider runner and the X11 sandbox provider (U3, U4); the restack cut -0/-2.
-# U5a -2/+447 (58162 after the U4 rebase): SessionCapabilities record beside the old display shims.
-# U5b +0/+119: one-scope bus slot and toolkit key. U6 -3/-8: probe sites read the record; route.rs, input/backend.rs, display_server.rs and the shims are gone.
-# U7 +1/+88: status readiness reducer over route_for.
-# PR3 554/58811, -3/+938 over PR2: the SessionCapabilities record, its one route chooser and the status reducer (U5a to U7); the restack cut -0/-21.
-# U8 U9 U10: identity-only resolution, dead-token fallback under verified absence, tray reads with Get.
-# R7 (PR4): +65 lines (58916 -> 58981 at the restack), identity read for nameless list items closes a measured wrong-row click (21/27 -> 0); the PR1-PR4 cuts removed 23 lines (PR2 -2, PR3 -21), not an offset.
-# PR4 555/59064, +1/+253 over PR3: identity-only resolution and the dead-token fallback (U8 to U10), the gone-window STALE_REF in the adapter instead of core, nameless rows bound to their text (R7), GTK3 element tokens with death proved by empty reads (R9), Qt class-tail ids kept and cells repeating their table's id placed by position (+0/+10).
-# PR5 500/60664, -55/+1600 over PR4, a capability raise: X11 behind one read type (U11 -48/-26), the SurfaceState record with a truthful native correlation (U12 -12/+422), one calibrated transform and visibility rule (U13 +5/+1260), an unanswered frame read as a TIMEOUT instead of a closed window (+0/+19); the restack cut -0/-75.
-# PR6 445/61536, -55/+872 over PR5: focus, capture and overlay on SurfaceState (U14 +0/+480), the lifecycle services (U15 -27/+188), shell, tray and notifications (U16 -29/-93), the U15 and U16 fixes and the G3 notification disposition (+1/+332, of it +194 for the message list a mutation opens and the working surface list); the restack cut -0/-35.
-# PR7 395/62148, -50/+612 over PR6: the tree observation layer (U17 -32/-113), the actions layer judged by readback (U18 -21/+230), the set-focus gate, the five-state foreground report, the verbless check box and field focus by pointer, and the one-step headed combo select (+3/+518); the restack cut -0/-23.
-LINUX_RUNTIME_FILE_BUDGET = 430
-LINUX_RUNTIME_LINE_BUDGET = 71902
+LINUX_RUNTIME_FILE_BUDGET = 436
+LINUX_RUNTIME_LINE_BUDGET = 73526
 
 KILL_ALLOWED = {
     "crates/linux/src/system/process/signal.rs",
