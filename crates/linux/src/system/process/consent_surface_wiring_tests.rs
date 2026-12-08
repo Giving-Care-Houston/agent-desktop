@@ -33,6 +33,11 @@ fn own_active_portal_request(seam: &AtspiSeam) -> (zbus::Connection, Vec<(String
     (owner, Vec::new())
 }
 
+struct IdlePortalBackend;
+
+#[zbus::interface(name = "org.freedesktop.impl.portal.RemoteDesktop")]
+impl IdlePortalBackend {}
+
 fn own_idle_backend_and_store(seam: &AtspiSeam) -> (zbus::Connection, Vec<(String, String)>) {
     let owner = zbus::block_on(
         zbus::connection::Builder::address(seam.session_address())
@@ -41,6 +46,8 @@ fn own_idle_backend_and_store(seam: &AtspiSeam) -> (zbus::Connection, Vec<(Strin
             .expect("the backend name is valid")
             .name("org.freedesktop.impl.portal.PermissionStore")
             .expect("permission store name is valid")
+            .serve_at("/org/freedesktop/portal/desktop", IdlePortalBackend)
+            .expect("idle portal object")
             .build(),
     )
     .expect("idle backend and permission store");
