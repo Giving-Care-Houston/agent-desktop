@@ -25,8 +25,8 @@ const INTROSPECTABLE: &str = "org.freedesktop.DBus.Introspectable";
 const UNKNOWN_OBJECT: &str = "org.freedesktop.DBus.Error.UnknownObject";
 const BUS_DAEMON: &str = "org.freedesktop.DBus";
 
-async fn backend_names(connection: &zbus::Connection) -> Result<Vec<String>, zbus::Error> {
-    let names: Vec<String> = connection
+async fn owned_names(connection: &zbus::Connection) -> Result<Vec<String>, zbus::Error> {
+    connection
         .call_method(
             Some(BUS_DAEMON),
             "/org/freedesktop/DBus",
@@ -36,8 +36,12 @@ async fn backend_names(connection: &zbus::Connection) -> Result<Vec<String>, zbu
         )
         .await?
         .body()
-        .deserialize()?;
-    Ok(names
+        .deserialize()
+}
+
+async fn backend_names(connection: &zbus::Connection) -> Result<Vec<String>, zbus::Error> {
+    Ok(owned_names(connection)
+        .await?
         .into_iter()
         .filter(|name| name.starts_with(PORTAL_BACKEND_PREFIX))
         .collect())
@@ -117,14 +121,14 @@ async fn has_pending_request(
 async fn active_portal_request(
     connection: &zbus::Connection,
 ) -> Result<Option<String>, zbus::Error> {
-    let backends = backend_names(connection).await?;
-    for name in backends {
+    for name in owned_names(connection)
+        .await?
+        .into_iter()
+        .filter(|name| name == PORTAL_FRONTEND || name.starts_with(PORTAL_BACKEND_PREFIX))
+    {
         if has_pending_request(connection, &name).await? {
             return Ok(Some(name));
         }
-    }
-    if has_pending_request(connection, PORTAL_FRONTEND).await? {
-        return Ok(Some(PORTAL_FRONTEND.to_owned()));
     }
     Ok(None)
 }
