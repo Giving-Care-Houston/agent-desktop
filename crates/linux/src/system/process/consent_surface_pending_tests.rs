@@ -36,7 +36,7 @@ fn focused_request(seam: &AtspiSeam) -> (zbus::Connection, Vec<(String, String)>
 #[test]
 fn a_focused_external_requester_does_not_exempt_shell_consent() {
     let mut requester = idle_backend();
-    requester.frames[0].states = crate::tree::test_support::helpers::words(&[FOCUSED]);
+    requester.frames[0].states = vec![FOCUSED];
     drive(
         &format!("{TEST}a_focused_external_requester_does_not_exempt_shell_consent"),
         &[requester],
