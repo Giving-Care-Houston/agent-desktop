@@ -5,8 +5,11 @@
     Lib.psm1 purely to keep that file under the 400-line cap (the same
     reason LibVerdict.psm1 exists) rather than because the concern differs:
     like Lib.psm1, this file reads .ok/.error/.details/.data on a raw
-    command envelope and calls `Invoke-AgentDesktop` for `batch` through
-    `Invoke-AgentDesktopBatch`. Doors: Assert-EnvelopeCheckOccluder reads a
+    command envelope, so it carries the same rule05 exemption
+    (scripts/lib/e2e-windows-contract-scan.psm1's rule05 ScopeFilter names
+    this file beside Lib.psm1) and the same rule10 exemption for the one
+    staged-binary call `Invoke-AgentDesktopBatch` makes through
+    Invoke-AgentDesktop. Doors: Assert-EnvelopeCheckOccluder reads a
     single action envelope's nested `error.details.checks[]` array (R21's
     exact field path - Assert-Envelope's own -Details only compares flat
     key/value pairs, so the occlusion leg needs a door of its own) and
@@ -14,8 +17,10 @@
     results as plain, non-banned-named fields - never a raw dictionary a
     caller could be tempted to index into. The two shell-surface doors
     (Invoke-ShellSurfaceOpen, Invoke-ShellSurfaceSnapshot) flatten the
-    open-system-surface / snapshot --surface envelopes the same way so
-    Lib.psm1 stays under the 400-line convention.
+    open-system-surface / snapshot --surface envelopes the same way - the
+    surface legs' home for envelope reads, since rule05's exemption names
+    this file beside Lib.psm1 and Lib.psm1 is at the cap Invoke-Snapshot
+    cannot grow a --surface parameter past.
 #>
 
 Set-StrictMode -Version 2.0

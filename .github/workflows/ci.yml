@@ -613,9 +613,9 @@ jobs:
       - name: Build stripped release binary
         run: cargo build --locked --release -p agent-desktop
 
-      - name: Windows E2E self-tests
+      - name: Windows E2E contract gate (scan and self-test halves)
         shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\e2e-windows\selftest\Invoke-U7SelfTests.ps1
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\check-e2e-windows-contract.ps1 -SelfTest
 
       - name: Seeded-failure run asserts a non-zero exit code
         shell: powershell
