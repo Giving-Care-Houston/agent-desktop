@@ -1,4 +1,5 @@
 use super::*;
+use clap::CommandFactory;
 
 /// Chromium switches all start with `--`, and `--arg` passthrough exists
 /// specifically to forward them; clap rejects a hyphen-leading value on a
@@ -96,6 +97,33 @@ fn wait_args_batch_json_rejects_unknown_field_across_three_flattened_groups() {
     .unwrap_err();
 
     assert!(err.to_string().contains("totally_bogus"));
+}
+
+/// macOS writes these dimensions straight to `AXSize` and reports the
+/// readback in points, while Windows and Linux use pixels. The help must name
+/// the platform unit instead of calling every platform's size pixels.
+#[test]
+fn resize_window_help_names_platform_size_units() {
+    let help = crate::cli::Cli::command()
+        .find_subcommand("resize-window")
+        .expect("resize-window is a CLI command")
+        .clone()
+        .render_long_help()
+        .to_string();
+
+    for dimension in ["width", "height"] {
+        let expected =
+            format!("New window {dimension} in points on macOS, pixels on Windows and Linux");
+        assert!(
+            help.contains(&expected),
+            "resize-window help is missing {expected:?}:\n{help}"
+        );
+    }
+    assert!(
+        !help.contains("New window width in pixels")
+            && !help.contains("New window height in pixels"),
+        "resize-window help still calls every platform's size pixels:\n{help}"
+    );
 }
 
 #[test]

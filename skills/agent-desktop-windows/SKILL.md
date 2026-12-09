@@ -28,6 +28,7 @@ PowerShell appends a line ending to piped text, so `--stdin` keeps it; use `cmd 
 
 ## Platform behavior
 
+- `resize-window --width` and `--height` are physical pixels, the same space as the window frame; a verified report names `details.units: "px"`.
 - A covered window can be driven headless. A snapshot of a minimized window marks every element `offscreen`, so none of its controls can take a ref action. Headless `restore` of a minimized window is refused with `POLICY_DENIED` and nothing is sent, because some applications (the Management Console, Character Map) activate themselves when restored whatever show command is used. Stop on that refusal; restoring a maximized window stays headless.
 - `mouse-click --window-id <id> --window-xy X,Y` is headless: the live window frame places the point, the element under it must belong to that process and top-level window, and it takes the same click as `click <ref>`; a click that would show a menu or open a dialog is refused with `POLICY_DENIED` without `--headed`. It never raises the window or moves the pointer. Side-specific modifiers such as `lwin`, `rwin`, `lsuper`, `lalt`, `ralt`, `lctrl` and `rshift` name one physical key.
 - UIPI (User Interface Privilege Isolation) blocks input into a higher-integrity process. Ask the user to run the CLI at the target's integrity level when needed; a working observation does not establish input permission.
