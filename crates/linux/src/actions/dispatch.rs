@@ -25,6 +25,7 @@ use crate::system::display::session_capabilities::SessionCapabilities;
 use crate::system::process::consent_surface::{
     refuse_consent_surface, refuse_focused_consent_surface,
 };
+use crate::tree::capabilities::action_names::toggle_verbs;
 use crate::tree::{AtspiElement, atspi_element};
 
 #[path = "dispatch_leg.rs"]
@@ -291,7 +292,7 @@ fn toggled(
     bus: &SharedBus,
     lease: &InteractionLease,
 ) -> Result<ActionResult, AdapterError> {
-    match toggle_reporting(target, desired, false) {
+    match toggle_reporting(target, desired, false, toggle_verbs(desired)) {
         Err(error) if request.policy.is_headed() && has_no_verb(&error) => {
             let pointer = LivePointer {
                 bus,
