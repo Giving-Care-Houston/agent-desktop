@@ -24,17 +24,14 @@
          from this process's live USERNAME/USERPROFILE and deleted
          afterward - committing a fixture that actually contains a real
          username would defeat the gate it exists to prove, and the value
-         is not portable to another box in any case (mirrors
-         check-e2e-windows-contract.ps1's own generated-not-committed
-         rule13 fixtures).
+         is not portable to another box in any case.
 
     The real scan (default mode, no -Path) derives its file set from
     tracked files rather than a hardcoded list of roots (finding #8):
     `git ls-files --cached --others --exclude-standard`, filtered to any
     path with a segment literally named "captures" or ending in
-    "-captures" - the same shape contract-gate rule 17 already uses to
-    prove a walk and a git listing agree, applied here to prove the scan
-    set is not two roots someone remembered to update. Before this fix the
+    "-captures", proving the scan set is not two roots someone remembered
+    to update. Before this fix the
     gate scanned exactly two hardcoded roots; broadening it surfaced 21
     pre-existing capture files elsewhere in the tree that had never been
     scanned by anything and do carry unredacted content - named exactly,
@@ -123,9 +120,8 @@ function Get-CaptureRedactionScanRelativePaths {
         Finding #8's derived scan set: every tracked-or-untracked-and-not-
         ignored file under a path segment literally named "captures" or
         ending in "-captures", repo-root-relative with forward slashes.
-        Mirrors check-e2e-windows-contract.ps1's rule 17 in method (git
-        ls-files as the ground truth, not a hand-maintained root list) - the
-        predicate excludes this gate's own fixtures under scripts/fixtures/
+        Using git ls-files as the ground truth (not a hand-maintained root
+        list), the predicate excludes this gate's own fixtures under scripts/fixtures/
         (they carry deliberately-unredacted MUST-CATCH content and are
         proven separately above) and a filename like
         "capture-clipboard-surface" or "Capture22.cs" (no path segment of

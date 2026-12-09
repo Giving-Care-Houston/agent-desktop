@@ -392,9 +392,19 @@ def balanced(code, i):
     return j
 
 
+INCLUDE_RE = re.compile(r"\b(include(?:_str|_bytes)?)\s*!\s*([\(\[\{])")
+ATTR_OPEN_RE = re.compile(r"#\s*\[")
+PATH_ATTR_RE = re.compile(r"(?<![A-Za-z0-9_])path\s*=\s*([^,\)\]]+)")
+MOD_DECL_RE = re.compile(r"(?<![A-Za-z0-9_])mod\s+([A-Za-z_][A-Za-z0-9_]*)\s*;")
+PATH_MOD_RE = re.compile(r"(?<![A-Za-z0-9_])path\s*=\s*(__S\d+__)")
+BANNED_CRATE_RE = {p: re.compile(rf"(?<![A-Za-z0-9_])agent_desktop_{p}(?![A-Za-z0-9_])") for p in PLATFORMS}
+
+
 def includes(src):
     """Yield (macro, literal-or-None, offset) for include!/include_str!/include_bytes! in any delimiter."""
-    for m in re.finditer(r"\b(include(?:_str|_bytes)?)\s*!\s*([\(\[\{])", src.code):
+    if "include" not in src.code:
+        return
+    for m in INCLUDE_RE.finditer(src.code):
         end = balanced(src.code, m.end(2) - 1)
         inner = src.code[m.end(2):end - 1].strip().rstrip(",").strip()
         yield m.group(1), src.lit(inner), m.start()
@@ -402,23 +412,30 @@ def includes(src):
 
 def path_attrs(src):
     """Yield (literal-or-None, attribute_start, attribute_end) for `path = ...` in any outer attribute."""
-    for m in re.finditer(r"#\s*\[", src.code):
+    if "path" not in src.code or "#" not in src.code:
+        return
+    for m in ATTR_OPEN_RE.finditer(src.code):
         end = balanced(src.code, m.end() - 1)
         body = src.code[m.end():end - 1]
-        for pm in re.finditer(r"(?<![A-Za-z0-9_])path\s*=\s*([^,\)\]]+)", body):
+        if "path" not in body:
+            continue
+        for pm in PATH_ATTR_RE.finditer(body):
             yield src.lit(pm.group(1)), m.start(), end
 
 
 def mod_decls(src):
     """Yield (name, attrs_text, path_literal) for every outline `mod name;` at any nesting."""
-    for m in re.finditer(r"(?<![A-Za-z0-9_])mod\s+([A-Za-z_][A-Za-z0-9_]*)\s*;", src.code):
+    if "mod" not in src.code:
+        return
+    for m in MOD_DECL_RE.finditer(src.code):
         before = src.code[:m.start()]
         cut = max(before.rfind(";"), before.rfind("}"), before.rfind("{"))
         head = before[cut + 1:]
         path_lit = None
-        pm = re.search(r"(?<![A-Za-z0-9_])path\s*=\s*(__S\d+__)", head)
-        if pm:
-            path_lit = src.lit(pm.group(1))
+        if "path" in head:
+            pm = PATH_MOD_RE.search(head)
+            if pm:
+                path_lit = src.lit(pm.group(1))
         yield m.group(1), head, path_lit
 
 
@@ -479,15 +496,18 @@ def check(repo):
             sources[f] = Source(f)
 
     crate_dir = {p: os.path.realpath(os.path.join(repo, "crates", p)) for p in PLATFORMS + ("core",)}
+    realpaths = {f: os.path.realpath(f) for f in sources}
     for owner in ("core",) + PLATFORMS:
         banned = PLATFORMS if owner == "core" else tuple(p for p in PLATFORMS if p != owner)
+        prefix = crate_dir[owner] + os.sep
         for f, src in sources.items():
-            if not os.path.realpath(f).startswith(crate_dir[owner] + os.sep):
+            if not realpaths[f].startswith(prefix):
                 continue
             rel = os.path.relpath(f, repo)
-            for b in banned:
-                if re.search(rf"(?<![A-Za-z0-9_])agent_desktop_{b}(?![A-Za-z0-9_])", src.code):
-                    err("G3", f"{rel} names agent_desktop_{b}")
+            if "agent_desktop_" in src.code:
+                for b in banned:
+                    if BANNED_CRATE_RE[b].search(src.code):
+                        err("G3", f"{rel} names agent_desktop_{b}")
             targets = [(m, lit) for m, lit, _ in includes(src)] + [("#[path]", lit) for lit, _, _ in path_attrs(src)]
             for macro, lit in targets:
                 if lit is None:
@@ -1232,30 +1252,73 @@ def self_test():
     global LINUX_RUNTIME_FILE_BUDGET, LINUX_RUNTIME_LINE_BUDGET
     global SESSION_ENV_ALLOWLIST, SESSION_BRANCH_ALLOWLIST, CONNECT_HOMES, G15_RESOLVE_IMPORT_BAN
     global SINGLE_IMPL_TRAIT_ALLOWLIST, PASSTHROUGH_ALLOWLIST
+    global cargo_packages
     saved_shape = (SINGLE_IMPL_TRAIT_ALLOWLIST, PASSTHROUGH_ALLOWLIST)
     saved_session = (SESSION_ENV_ALLOWLIST, SESSION_BRANCH_ALLOWLIST, CONNECT_HOMES, G15_RESOLVE_IMPORT_BAN)
     saved_budgets = (LINUX_RUNTIME_FILE_BUDGET, LINUX_RUNTIME_LINE_BUDGET)
     saved = CORE_OS_ALLOWLIST
     saved_listeners = LISTENER_ALLOWLIST
     saved_provider_sockets = PROVIDERS_SOCKET_ALLOWLIST
+    saved_cargo_packages = cargo_packages
     tmp = tempfile.mkdtemp(prefix="arch-selftest-")
+    meta_cache = {}
+    current_manifest_key = [None]
+    prev_touched = set()
     try:
+        def write_entry(path, text):
+            full = os.path.join(tmp, path)
+            if text is None:
+                if os.path.lexists(full):
+                    if os.path.isdir(full):
+                        shutil.rmtree(full)
+                    else:
+                        os.remove(full)
+                return
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            with open(full, "w", encoding="utf-8") as fh:
+                fh.write(text.replace("@ABS@", tmp))
+
+        def prune_empty_parents(path):
+            parent = os.path.dirname(os.path.join(tmp, path))
+            while parent != tmp and parent.startswith(tmp + os.sep):
+                try:
+                    os.rmdir(parent)
+                except OSError:
+                    break
+                parent = os.path.dirname(parent)
+
+        for path, text in CLEAN.items():
+            write_entry(path, text)
+
+        def cached_cargo_packages(repo):
+            if repo != tmp:
+                return saved_cargo_packages(repo)
+            key = current_manifest_key[0]
+            if key not in meta_cache:
+                meta_cache[key] = saved_cargo_packages(repo)
+            return meta_cache[key]
+
+        cargo_packages = cached_cargo_packages
+
         def build(overrides):
-            for e in os.listdir(tmp):
-                full = os.path.join(tmp, e)
-                if os.path.isdir(full):
-                    shutil.rmtree(full)
-                else:
-                    os.remove(full)
+            for path in list(prev_touched):
+                if path not in overrides:
+                    if path in CLEAN:
+                        write_entry(path, CLEAN[path])
+                    else:
+                        write_entry(path, None)
+                        prune_empty_parents(path)
+            for path, text in overrides.items():
+                write_entry(path, text)
+                if text is None:
+                    prune_empty_parents(path)
+            prev_touched.clear()
+            prev_touched.update(overrides.keys())
             files = dict(CLEAN)
             files.update(overrides)
-            for path, text in files.items():
-                if text is None:
-                    continue
-                full = os.path.join(tmp, path)
-                os.makedirs(os.path.dirname(full), exist_ok=True)
-                with open(full, "w", encoding="utf-8") as fh:
-                    fh.write(text.replace("@ABS@", tmp))
+            current_manifest_key[0] = tuple(
+                sorted((p, t) for p, t in files.items() if p.endswith("Cargo.toml") or p.endswith("build.rs"))
+            )
 
         CORE_OS_ALLOWLIST = set()
         LISTENER_ALLOWLIST = set()
@@ -1441,6 +1504,7 @@ def self_test():
             raise SystemExit("self-test: G24 fired for a dead-token arm that checks FullPredicate")
 
     finally:
+        cargo_packages = saved_cargo_packages
         SINGLE_IMPL_TRAIT_ALLOWLIST, PASSTHROUGH_ALLOWLIST = saved_shape
         CORE_OS_ALLOWLIST = saved
         LISTENER_ALLOWLIST = saved_listeners

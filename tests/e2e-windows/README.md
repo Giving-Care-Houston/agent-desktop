@@ -27,10 +27,10 @@ own `ok:true`.
 | `CursorOverlaySupport.psm1` | Support helpers for the cursor-overlay scenario. |
 | `Run-E2E.ps1` | The one process-terminating call in the whole tree. Scenario files (`scenarios/*.ps1`) return; only this script exits. |
 | `scenarios/*.ps1` | One scenario per file, dot-sourced and run by `Run-E2E.ps1` in this order: Preconditions, Observation, NonInterference, Interaction, Acceptance, Reliability, Surfaces, ShellSurfaces, TracePerformance, Chromium, SplitIntegrity, WindowOps, CursorOverlay. Nothing is auto-discovered: a scenario file that `Run-E2E.ps1` does not dot-source and list in `Invoke-ScenarioSequence` never runs. |
-| `AcceptanceContendedFocus.ps1`, `InteractionHeaded.ps1`, `InteractionPress.ps1`, `InteractionScroll.ps1` | Legs dot-sourced by `scenarios/Acceptance.ps1` and `scenarios/Interaction.ps1`. They sit outside `scenarios/` because the contract gate treats every file there as a top-level scenario entry point. |
+| `AcceptanceContendedFocus.ps1`, `InteractionHeaded.ps1`, `InteractionPress.ps1`, `InteractionScroll.ps1` | Legs dot-sourced by `scenarios/Acceptance.ps1` and `scenarios/Interaction.ps1`. They sit outside `scenarios/` because `scenarios/` holds only top-level scenario entry points. |
 | `selftest/` | Self-tests for the harness itself (see Running). |
 
-Every file stays under the 400-line cap that `scripts/check-e2e-windows-contract.ps1` enforces (rule 13), so large modules and self-tests are split by responsibility: each `selftest/Invoke-*SelfTests.ps1` entry point owns the process exit and dot-sources its `*SelfTestCases*.ps1` files.
+Keep every file under the repository's 400-line convention, splitting large modules and self-tests by responsibility: each `selftest/Invoke-*SelfTests.ps1` entry point owns the process exit and dot-sources its `*SelfTestCases*.ps1` files.
 
 ## Data files
 
@@ -54,7 +54,7 @@ Every file stays under the 400-line cap that `scripts/check-e2e-windows-contract
 ```powershell
 # Lib.psm1 self-tests (targets, assertions, lock ordering, verdict ledger), run
 # against Stub-AgentDesktop.ps1: no desktop, no fixture, no staged binary.
-# CI runs them through scripts\check-e2e-windows-contract.ps1 -SelfTest.
+# CI runs this script directly on every Windows PR lane.
 powershell -NoProfile -File tests\e2e-windows\selftest\Invoke-U7SelfTests.ps1
 
 # Harness-core self-tests (isolation, immutable staging, bounded spawn, lease

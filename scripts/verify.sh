@@ -51,14 +51,67 @@ run() {
     "$@"
 }
 
+VERIFY_LOG_DIR=""
+cleanup_verify_logs() {
+    if [ -n "${VERIFY_LOG_DIR:-}" ]; then
+        rm -rf "$VERIFY_LOG_DIR"
+        VERIFY_LOG_DIR=""
+    fi
+}
+trap cleanup_verify_logs EXIT
+
+run_parallel_gates() {
+    local python log_dir failed i pid status
+    python="$1"
+    log_dir="$(mktemp -d "${TMPDIR:-/tmp}/agent-desktop-verify.XXXXXX")"
+    VERIFY_LOG_DIR="$log_dir"
+
+    local -a labels=(
+        "Rust source rules"
+        "Architecture boundaries"
+        "Policy lane separation"
+        "No application names in runtime source"
+        "CI workflow and cache hygiene"
+    )
+    local -a pids=()
+
+    "$python" -I scripts/check_rust_source.py > "$log_dir/0.log" 2>&1 &
+    pids+=("$!")
+    "$python" -I scripts/check_architecture.py "$PWD" --skip-self-test > "$log_dir/1.log" 2>&1 &
+    pids+=("$!")
+    "$python" -I scripts/check_policy_separation.py "$PWD" > "$log_dir/2.log" 2>&1 &
+    pids+=("$!")
+    scripts/check-no-app-names.sh > "$log_dir/3.log" 2>&1 &
+    pids+=("$!")
+    "$python" -I scripts/check_ci_hygiene.py > "$log_dir/4.log" 2>&1 &
+    pids+=("$!")
+
+    failed=0
+    i=0
+    while [ "$i" -lt "${#labels[@]}" ]; do
+        pid="${pids[$i]}"
+        set +e
+        wait "$pid"
+        status=$?
+        set -e
+        printf '\n▶ %s\n' "${labels[$i]}"
+        if [ -s "$log_dir/$i.log" ]; then
+            cat "$log_dir/$i.log"
+        fi
+        if [ "$status" -ne 0 ]; then
+            failed=1
+        fi
+        i=$((i + 1))
+    done
+
+    cleanup_verify_logs
+    [ "$failed" -eq 0 ]
+}
+
 quick() {
     local python
     python="$(resolve_python)"
-    run "Rust source rules" "$python" -I scripts/check_rust_source.py
-    run "Architecture boundaries" "$python" -I scripts/check_architecture.py "$PWD"
-    run "Policy lane separation" "$python" -I scripts/check_policy_separation.py "$PWD"
-    run "No application names in runtime source" scripts/check-no-app-names.sh
-    run "CI workflow and cache hygiene" "$python" -I scripts/check_ci_hygiene.py
+    run_parallel_gates "$python"
     run "cargo fmt --all -- --check" cargo fmt --all -- --check
     run "cargo clippy ${HOST_PACKAGES[*]} --all-targets" cargo clippy "${HOST_PACKAGES[@]}" --all-targets -- -D warnings
     run "cargo test --lib" scripts/cargo-test-isolated-home.sh test "${HOST_PACKAGES[@]}" --lib
