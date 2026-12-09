@@ -1,7 +1,7 @@
 //! The portal request parent on the session bus: which requests are pending,
 //! and which of them this process started.
 
-use crate::system::{NAME_HAS_NO_OWNER, owner_process_id};
+use crate::system::NAME_HAS_NO_OWNER;
 
 pub(super) const PORTAL_REQUEST_PATH: &str = "/org/freedesktop/portal/desktop/request";
 const INTROSPECTABLE: &str = "org.freedesktop.DBus.Introspectable";
@@ -94,31 +94,4 @@ pub(super) async fn has_own_pending_request(
     Ok(introspection_child_names(&xml)
         .iter()
         .any(|name| name == own_sender))
-}
-
-/// The unique bus name a request sender segment came from.
-pub(super) fn sender_bus_name(sender: &str) -> String {
-    format!(":{}", sender.replace('_', "."))
-}
-
-/// Whether any frontend request belongs to a process other than
-/// `allowed_pid`. A sender that cannot be resolved counts as foreign, and an
-/// unknown focused process leaves no request allowed.
-pub(super) async fn has_foreign_pending_request(
-    connection: &zbus::Connection,
-    service: &str,
-    allowed_pid: Option<u32>,
-) -> Result<bool, zbus::Error> {
-    let Some(xml) = request_parent_xml(connection, service).await? else {
-        return Ok(false);
-    };
-    for sender in introspection_child_names(&xml) {
-        let pid = owner_process_id(connection, &sender_bus_name(&sender))
-            .await
-            .ok();
-        if allowed_pid.is_none() || pid != allowed_pid {
-            return Ok(true);
-        }
-    }
-    Ok(false)
 }

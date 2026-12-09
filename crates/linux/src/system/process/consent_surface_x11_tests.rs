@@ -144,7 +144,7 @@ fn a_drag_that_ends_on_a_consent_dialog_is_refused() {
 
 type Owner = fn(&AtspiSeam) -> (zbus::Connection, Vec<(String, String)>);
 
-fn focused_window_beside(
+pub(super) fn focused_window_beside(
     seam: &AtspiSeam,
     own: Owner,
 ) -> ((zbus::Connection, Seam), Vec<(String, String)>) {
@@ -272,20 +272,24 @@ fn a_held_grab_while_a_backend_off_the_accessibility_bus_has_a_request_refuses_i
 }
 
 #[test]
-fn a_held_grab_while_a_registered_backend_holds_a_request_without_a_window_allows_input() {
+fn a_held_grab_while_a_registered_backend_has_a_pending_request_refuses_input() {
     drive(
         &format!(
-            "{TEST}a_held_grab_while_a_registered_backend_holds_a_request_without_a_window_allows_input"
+            "{TEST}a_held_grab_while_a_registered_backend_has_a_pending_request_refuses_input"
         ),
         &[idle_backend()],
         focused_window_during_a_portal_request,
         |scene: &Scene| {
             let caps = x11(scene);
             let _grab = hold_grabs(scene);
-            refuse_focused_consent_surface(&caps, scene.deadline())
-                .expect("an inhibit-like request with no backend window is no consent dialog");
-            refuse_consent_surface_at(&caps, &[&ON_DIALOG], scene.deadline())
-                .expect("a pointer under a grab is allowed while no backend window shows");
+            refused(
+                refuse_focused_consent_surface(&caps, scene.deadline())
+                    .expect_err("a hidden backend frame does not rule out shell consent"),
+            );
+            refused(
+                refuse_consent_surface_at(&caps, &[&ON_DIALOG], scene.deadline())
+                    .expect_err("a pending request may own the pointer grab"),
+            );
         },
     );
 }

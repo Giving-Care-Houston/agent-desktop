@@ -29,8 +29,8 @@ pub(super) fn dialog() -> ScriptedApp {
     }
 }
 
-/// A registered portal backend that shows no window, as one holding an
-/// inhibit request does.
+/// A registered portal backend with a hidden frame. Consent may still be
+/// rendered by a separate shell process.
 pub(super) fn idle_backend() -> ScriptedApp {
     ScriptedApp {
         name: "backend".to_owned(),
@@ -124,11 +124,6 @@ fn a_window_click_on_a_window_of_a_portal_backend_is_refused_before_anything_is_
             );
         },
     );
-}
-
-#[test]
-fn a_request_sender_maps_back_to_its_bus_name() {
-    assert_eq!(super::requests::sender_bus_name("1_42"), ":1.42");
 }
 
 #[test]

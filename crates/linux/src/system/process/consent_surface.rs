@@ -3,13 +3,11 @@
 //! or another request. An agent that answered one would grant itself what the
 //! person was asked. A backend is known by the name it owns on the session
 //! bus, so the check reads bus ownership and pids, never an app or window name.
-//! A consent dialog is a window of a portal backend process, so where the
-//! owner of a target cannot be read (Wayland, a held X11 grab, an unreadable
-//! client list, a window with no pid), the check refuses while a backend
-//! process shows a frame on the accessibility bus, while a backend that is not
-//! on that bus has a pending request, or while a consent this tool started is
-//! pending. A pending request alone is no dialog: an app's inhibit request
-//! stays pending for as long as it holds the inhibition.
+//! Where the input recipient cannot be proven, delivery refuses while a
+//! backend process shows a frame, any frontend or backend request is pending,
+//! or consent this tool started is pending. The shell may draw consent without
+//! any backend frame. Request ownership and application focus do not identify
+//! the request type, so even a long-lived inhibit request blocks unproven input.
 
 use agent_desktop_core::{AdapterError, Deadline, DeliverySemantics, ErrorCode, Point};
 use serde_json::json;
@@ -27,16 +25,10 @@ use crate::system::{NAME_HAS_NO_OWNER, owner_process_id, within};
 use crate::tree::vocabulary::states::{SHOWING, StateBits};
 use crate::tree::{AtspiElement, Field, list_children, read_node};
 
-#[path = "consent_focus.rs"]
-mod focus;
-
 #[path = "consent_requests.rs"]
 mod requests;
 
-use focus::focused_app;
-use requests::{
-    has_foreign_pending_request, has_own_pending_request, has_pending_request, request_sender,
-};
+use requests::{has_own_pending_request, has_pending_request, request_sender};
 
 #[cfg(test)]
 use requests::{introspection_child_names, introspection_has_children};
@@ -183,11 +175,10 @@ fn shows_frame(pid: u32, deadline: Deadline) -> Result<Option<bool>, AdapterErro
     Ok(any_frame_showing(states.iter()))
 }
 
-/// Refuses input to an unproven recipient while a consent dialog may be up: a
-/// portal backend process shows a frame, a backend that is not on the
-/// accessibility bus has a pending request, a consent this tool started is
-/// pending, or a bus does not answer. An idle backend, `PermissionStore` and an
-/// app's long-lived request such as an inhibit do not block delivery.
+/// Refuses input to an unproven recipient while a backend shows a frame,
+/// any frontend or backend request is pending, consent this tool started is
+/// pending, or a bus does not answer. Idle backends and `PermissionStore` do
+/// not block delivery. No pending request is exempt without proof of its type.
 fn refuse_if_consent_may_show(deadline: Deadline) -> Result<(), AdapterError> {
     if crate::system::permissions::grant_token::token_dir()
         .as_deref()
@@ -218,23 +209,15 @@ fn refuse_if_consent_may_show(deadline: Deadline) -> Result<(), AdapterError> {
             .map_err(unread)
     })?;
     if any_frontend {
-        let focused = focused_app(deadline).map_err(|error| unread(error.message))?;
-        let foreign = within(deadline, async {
-            has_foreign_pending_request(&connection, PORTAL_FRONTEND, focused)
-                .await
-                .map_err(unread)
-        })?;
-        if foreign {
-            return Err(unproven_refusal(PORTAL_FRONTEND));
-        }
+        return Err(unproven_refusal(PORTAL_FRONTEND));
     }
     let owners = within(deadline, async {
         backend_owners(&connection).await.map_err(unread)
     })?;
     for (name, pid) in owners {
         let shown = match shows_frame(pid, deadline).map_err(|error| unread(error.message))? {
-            Some(shown) => shown,
-            None => within(deadline, async {
+            Some(true) => true,
+            Some(false) | None => within(deadline, async {
                 has_pending_request(&connection, &name)
                     .await
                     .map_err(unread)
@@ -383,3 +366,7 @@ mod x11_tests;
 #[cfg(test)]
 #[path = "consent_surface_wiring_tests.rs"]
 mod wiring_tests;
+
+#[cfg(test)]
+#[path = "consent_surface_pending_tests.rs"]
+mod pending_tests;

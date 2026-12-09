@@ -282,19 +282,21 @@ fn idle_portal_backend_and_permission_store_do_not_block_wayland_input() {
 }
 
 #[test]
-fn wayland_input_passes_while_a_registered_backend_holds_a_request_without_a_window() {
+fn wayland_input_is_refused_while_a_registered_backend_has_a_pending_request() {
     drive(
-        &format!(
-            "{TEST}wayland_input_passes_while_a_registered_backend_holds_a_request_without_a_window"
-        ),
+        &format!("{TEST}wayland_input_is_refused_while_a_registered_backend_has_a_pending_request"),
         &[idle_backend()],
         own_active_portal_request,
         |scene: &Scene| {
             let caps = wayland();
-            refuse_focused_consent_surface(&caps, scene.deadline())
-                .expect("an app's long-lived request with no backend window allows keys");
-            refuse_consent_surface_at(&caps, &[&ON_DIALOG], scene.deadline())
-                .expect("an app's long-lived request with no backend window allows pointers");
+            refused(
+                refuse_focused_consent_surface(&caps, scene.deadline())
+                    .expect_err("a hidden backend frame does not rule out shell consent"),
+            );
+            refused(
+                refuse_consent_surface_at(&caps, &[&ON_DIALOG, &BESIDE], scene.deadline())
+                    .expect_err("pending backend consent blocks pointer and drag input"),
+            );
         },
     );
 }
