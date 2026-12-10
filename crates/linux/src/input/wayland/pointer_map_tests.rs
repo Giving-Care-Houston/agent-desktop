@@ -79,6 +79,50 @@ fn a_point_outside_every_output_is_refused_unsent() {
 }
 
 #[test]
+fn a_fractional_point_maps_to_the_output_of_the_pixel_it_lands_on() {
+    let layout = OutputLayout {
+        outputs: vec![
+            output("DP-1", 0, 0, 1920, 1080),
+            output("HDMI-A-1", 1920, 0, 1280, 720),
+        ],
+        positioned: true,
+    };
+    let landed = aim_at(
+        &layout,
+        &Point {
+            x: 1919.5,
+            y: 400.0,
+        },
+    )
+    .unwrap();
+    let dispatched = aim_at(
+        &layout,
+        &Point {
+            x: 1920.0,
+            y: 400.0,
+        },
+    )
+    .unwrap();
+    assert_eq!(landed, dispatched);
+    assert_eq!(
+        (landed.output.as_str(), landed.local.x, landed.local.y),
+        ("HDMI-A-1", 0.0, 400.0)
+    );
+    let before = aim_at(
+        &layout,
+        &Point {
+            x: 1919.4,
+            y: 400.0,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        (before.output.as_str(), before.local.x, before.local.y),
+        ("DP-1", 1919.0, 400.0)
+    );
+}
+
+#[test]
 fn a_ref_click_on_an_uncalibrated_surface_names_the_sandbox() {
     let error = uncalibrated_surface("click", Uncalibrated::RatioUnmatched);
     assert_eq!(error.disposition, DeliverySemantics::not_delivered());

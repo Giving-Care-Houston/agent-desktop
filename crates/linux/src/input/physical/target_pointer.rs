@@ -180,21 +180,18 @@ pub(crate) fn aim_from(
     verified: Option<&Point>,
     bounds: Option<Rect>,
 ) -> Result<Point, AdapterError> {
-    if let Some(point) = verified {
-        point.validate()?;
-        return Ok(point.clone());
-    }
-    match bounds {
-        Some(rect) if rect.width > 0.0 && rect.height > 0.0 => {
-            let point = Point {
+    let point = match verified {
+        Some(point) => point.clone(),
+        None => match bounds {
+            Some(rect) if rect.width > 0.0 && rect.height > 0.0 => Point {
                 x: rect.x + rect.width / 2.0,
                 y: rect.y + rect.height / 2.0,
-            };
-            point.validate()?;
-            Ok(point)
-        }
-        _ => Err(geometry_refusal()),
-    }
+            },
+            _ => return Err(geometry_refusal()),
+        },
+    };
+    point.validate()?;
+    Ok(point.pixel())
 }
 
 fn geometry_refusal() -> AdapterError {
@@ -224,7 +221,7 @@ pub(crate) fn click_shell(
         .map(Rect::from)
         .ok_or_else(geometry_refusal)?;
     let displays = crate::system::list_displays(deadline)?;
-    let point = super::shell_aim::aim(extents, &displays)?;
+    let point = super::shell_aim::aim(extents, &displays)?.pixel();
     let world = LiveWorld::new(bus, lease);
     let request = Request {
         gesture: DeliveryGesture::ShellClick,

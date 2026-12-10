@@ -41,8 +41,9 @@ pub(crate) fn mapping_unavailable() -> AdapterError {
 
 pub(crate) fn aim_at(layout: &OutputLayout, point: &Point) -> Result<Aim, AdapterError> {
     point.validate()?;
+    let point = point.clone().pixel();
     let output = layout
-        .output_at(point.x.floor() as i32, point.y.floor() as i32)
+        .output_at(point.x as i32, point.y as i32)
         .map_err(|error| match error {
             PointError::MappingUnavailable => mapping_unavailable(),
             PointError::OutsideEveryOutput => refused(

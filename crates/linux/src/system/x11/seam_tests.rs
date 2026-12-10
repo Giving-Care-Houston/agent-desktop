@@ -122,18 +122,23 @@ impl Seam {
     }
 
     pub(crate) fn window(&self, pid: u32) -> u32 {
-        self.window_on(pid, 0x00_20_40_60)
+        self.window_at(pid, (0, 0), 0x00_20_40_60)
     }
 
     pub(crate) fn window_on(&self, pid: u32, background: u32) -> u32 {
+        self.window_at(pid, (0, 0), background)
+    }
+
+    /// A 200x150 window of `pid`, its client at `at` in root coordinates.
+    pub(crate) fn window_at(&self, pid: u32, (x, y): (i16, i16), background: u32) -> u32 {
         let id = self.connection.generate_id().expect("id");
         self.connection
             .create_window(
                 0,
                 id,
                 self.root,
-                0,
-                0,
+                x,
+                y,
                 200,
                 150,
                 0,

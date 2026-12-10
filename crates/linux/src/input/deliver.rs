@@ -244,6 +244,11 @@ pub(crate) fn mouse_event(
     event: &MouseEvent,
     lease: &InteractionLease,
 ) -> Result<OperationReport, AdapterError> {
+    event.point.validate()?;
+    let event = MouseEvent {
+        point: event.point.clone().pixel(),
+        ..event.clone()
+    };
     let gesture = match &event.kind {
         MouseEventKind::Down => Gesture::Standalone("mouse_event down"),
         MouseEventKind::Up => Gesture::Standalone("mouse_event up"),
@@ -257,7 +262,7 @@ pub(crate) fn mouse_event(
         && let Some(kind) = pointer_virtual::selected(caps, lease.deadline())
     {
         refuse_consent_surface_at(caps, &[&event.point], lease.deadline())?;
-        return pointer_virtual::mouse_event(caps, kind, event, lease);
+        return pointer_virtual::mouse_event(caps, kind, &event, lease);
     }
     let decision = decided(caps, &request, lease.deadline())?;
     if let Decision::Refused(error) = decision {
@@ -266,7 +271,7 @@ pub(crate) fn mouse_event(
     refuse_consent_surface_at(caps, &[&event.point], lease.deadline())?;
     match decision {
         Decision::X11 { display } => {
-            let plans = mouse_send::plans_for(&display, event, lease)?;
+            let plans = mouse_send::plans_for(&display, &event, lease)?;
             let delivery = session::run(
                 &display,
                 plans,
@@ -274,7 +279,7 @@ pub(crate) fn mouse_event(
                 lease,
             )?;
             Ok(with_event_count(
-                OperationReport::pointer_dispatched(event, false),
+                OperationReport::pointer_dispatched(&event, false),
                 &delivery,
             ))
         }
@@ -291,13 +296,20 @@ pub(crate) fn drag(
     lease: &InteractionLease,
 ) -> Result<OperationReport, AdapterError> {
     let deadline = lease.deadline();
+    params.from.validate()?;
+    params.to.validate()?;
+    let params = DragParams {
+        from: params.from.clone().pixel(),
+        to: params.to.clone().pixel(),
+        ..params.clone()
+    };
     let request = Request {
         gesture: Gesture::Pointer("drag"),
         scope: Scope::Seat,
     };
     if let Some(kind) = pointer_virtual::selected(caps, deadline) {
         refuse_consent_surface_at(caps, &[&params.from, &params.to], deadline)?;
-        return pointer_virtual::drag(caps, kind, params, lease);
+        return pointer_virtual::drag(caps, kind, &params, lease);
     }
     let decision = decided(caps, &request, deadline)?;
     if let Decision::Refused(error) = decision {
@@ -306,7 +318,7 @@ pub(crate) fn drag(
     refuse_consent_surface_at(caps, &[&params.from, &params.to], deadline)?;
     match decision {
         Decision::X11 { display } => {
-            let plan = plan_drag(params, deadline)?;
+            let plan = plan_drag(&params, deadline)?;
             let delivery = session::run(
                 &display,
                 vec![plan],
@@ -314,7 +326,7 @@ pub(crate) fn drag(
                 lease,
             )?;
             Ok(with_event_count(
-                OperationReport::drag_dispatched(params),
+                OperationReport::drag_dispatched(&params),
                 &delivery,
             ))
         }

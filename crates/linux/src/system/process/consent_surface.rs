@@ -331,12 +331,12 @@ fn proven_stack(caps: &SessionCapabilities, deadline: Deadline) -> Option<(Clien
     complete.then_some((list, stack))
 }
 
-/// Refuses pointer input at any of `points`. On X11 each point is checked
-/// against the window under it: a window of a portal backend refuses, a point
-/// on no window passes, and a window with no known pid refuses while a consent
-/// dialog may be up. When the window under a point cannot be proven (Wayland,
-/// an unreadable or incomplete X11 list, or a held pointer grab), input is
-/// refused while a consent dialog may be up.
+/// Refuses pointer input at any of `points`, each read at the pixel it lands on.
+/// On X11 each point is checked against the window under it: a window of a
+/// portal backend refuses, a point on no window passes, and a window with no
+/// known pid refuses while a consent dialog may be up. When the window under a
+/// point cannot be proven (Wayland, an unreadable or incomplete X11 list, or a
+/// held pointer grab), input is refused while a consent dialog may be up.
 pub(crate) fn refuse_consent_surface_at(
     caps: &SessionCapabilities,
     points: &[&Point],
@@ -348,7 +348,8 @@ pub(crate) fn refuse_consent_surface_at(
     deadline.ensure_remaining()?;
     points
         .iter()
-        .try_for_each(|point| match placement_at(&list, &stack, point) {
+        .map(|point| (*point).clone().pixel())
+        .try_for_each(|point| match placement_at(&list, &stack, &point) {
             Placement::Owner(pid) => refuse_consent_surface(pid, deadline),
             Placement::Unowned => refuse_if_consent_may_show(deadline),
             Placement::Empty => Ok(()),
@@ -370,3 +371,7 @@ mod wiring_tests;
 #[cfg(test)]
 #[path = "consent_surface_pending_tests.rs"]
 mod pending_tests;
+
+#[cfg(test)]
+#[path = "consent_surface_pixel_tests.rs"]
+mod pixel_tests;

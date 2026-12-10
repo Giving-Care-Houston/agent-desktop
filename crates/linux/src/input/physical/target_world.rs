@@ -25,10 +25,11 @@ pub(crate) fn validate_pointer_receiver(
     deadline: Deadline,
 ) -> Result<(), AdapterError> {
     let _scope = crate::system::window::surface_share::SurfaceScope::open();
+    let point = point.clone().pixel();
     let placed =
         crate::tree::live_read::live_offscreen::pointer_placement(bus, caps, element, deadline);
     crate::input::physical::physical_aim::validate(
-        point,
+        &point,
         &placed,
         element.scroll_container().is_some(),
     )?;
@@ -61,7 +62,7 @@ pub(crate) fn validate_pointer_receiver(
         };
     match verdict {
         HitTestResult::ReachesTarget => {
-            crate::system::process::consent_surface::refuse_consent_surface_at(caps, &[point], deadline)
+            crate::system::process::consent_surface::refuse_consent_surface_at(caps, &[&point], deadline)
         }
         HitTestResult::InterceptedBy { role, name, bounds } => Err(AdapterError::new(
             ErrorCode::ActionFailed,

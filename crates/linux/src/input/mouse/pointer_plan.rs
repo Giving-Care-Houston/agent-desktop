@@ -23,8 +23,9 @@ pub(crate) fn button_code(button: &MouseButton) -> u8 {
 }
 
 pub(crate) fn point_xy(point: &Point) -> Result<(i32, i32), AdapterError> {
+    let point = point.clone().pixel();
     point.validate()?;
-    Ok((point.x.round() as i32, point.y.round() as i32))
+    Ok((point.x as i32, point.y as i32))
 }
 
 pub(crate) fn pause(duration: Duration) -> Option<Step> {

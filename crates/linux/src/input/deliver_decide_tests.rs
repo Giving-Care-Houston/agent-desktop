@@ -2,8 +2,8 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use agent_desktop_core::{
-    DeliverySemantics, ErrorCode, InteractionLease, MouseButton, MouseEvent, MouseEventKind, Point,
-    WindowInfo,
+    DeliverySemantics, DragParams, ErrorCode, InteractionLease, MouseButton, MouseEvent,
+    MouseEventKind, Point, WindowInfo,
 };
 
 use super::*;
@@ -139,6 +139,42 @@ fn no_display_refuses_every_gesture_not_delivered() {
             &request(gesture, Scope::Seat),
         ));
         assert_eq!(error.disposition, DeliverySemantics::not_delivered());
+    }
+}
+
+#[test]
+fn a_point_outside_the_coordinate_range_is_refused_before_any_display_or_consent_read() {
+    let caps =
+        SessionCapabilities::for_test(DesktopTransport::BusOnly(DisplayCause::NotConfigured), None);
+    let lease = InteractionLease::guarded(Deadline::detached_after(2_000).unwrap(), ()).unwrap();
+    let click_at = |point: Point| MouseEvent {
+        kind: MouseEventKind::Click { count: 1 },
+        point,
+        button: MouseButton::Left,
+        modifiers: Vec::new(),
+    };
+    for point in [
+        Point {
+            x: f64::NAN,
+            y: 1.0,
+        },
+        Point {
+            x: 1.0,
+            y: 20_000_000.0,
+        },
+    ] {
+        let params = DragParams {
+            from: point.clone(),
+            to: Point { x: 1.0, y: 1.0 },
+            duration_ms: None,
+            drop_delay_ms: None,
+        };
+        for error in [
+            mouse_event(&caps, &click_at(point), &lease).unwrap_err(),
+            crate::input::deliver::drag(&caps, &params, &lease).unwrap_err(),
+        ] {
+            assert_eq!(error.code, ErrorCode::InvalidArgs, "{error:?}");
+        }
     }
 }
 

@@ -122,6 +122,12 @@ fn a_verified_point_is_used_and_the_bounds_are_not_read() {
 }
 
 #[test]
+fn a_verified_fractional_point_is_aimed_at_the_pixel_it_lands_on() {
+    let at = aim_from(Some(&Point { x: 99.75, y: 175.5 }), None).unwrap();
+    assert_eq!((at.x, at.y), (100.0, 176.0));
+}
+
+#[test]
 fn bounds_that_cannot_be_established_refuse_with_no_event() {
     for bounds in [
         None,
