@@ -17,6 +17,13 @@ typedef struct {
 typedef void (*AgentDesktopLaunchCompletion)(void *, const AgentDesktopLaunchResult *);
 typedef void (*AgentDesktopLaunchRelease)(void *);
 
+typedef uint8_t (*AgentDesktopLaunchTargetVerify)(
+    void *context,
+    int32_t pid,
+    const char *bundlePath,
+    const char *bundleId
+);
+
 typedef struct {
     void *context;
     AgentDesktopLaunchRelease releaseContext;
@@ -162,12 +169,91 @@ static BOOL isStringDictionary(id value) {
     return YES;
 }
 
+/// The bundle of an application instance the caller already chose.
+///
+/// Everything here happens before anything is sent: the instance is looked up
+/// by process id, its bundle URL is resolved through symlinks so the path the
+/// proof sees is the path Launch Services will use, and, through `verifyTarget`,
+/// it is proved against the kernel process generation, the bundle identifier the
+/// application advertises and the executable's place inside the bundle. Only
+/// then is that same resolved URL returned. No name or bundle-identifier
+/// resolution runs on this path, so no other application can answer for the
+/// instance that was addressed. A refusal completes as an error with delivery
+/// still not started.
+static NSURL *addressedApplicationURL(
+    NSDictionary *target,
+    AgentDesktopLaunchTargetVerify verifyTarget,
+    void *verifyContext,
+    AgentDesktopLaunchContext *holder
+) {
+    id pidValue = target[@"pid"];
+    if (![pidValue isKindOfClass:[NSNumber class]]) {
+        completeError(holder, @"Invalid launch target fields", 2, 0);
+        return nil;
+    }
+    int32_t pid = [pidValue intValue];
+    if (pid <= 0) {
+        completeError(holder, @"The addressed application instance is not a live process", 6, 0);
+        return nil;
+    }
+    NSRunningApplication *addressed =
+        [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
+    if (addressed == nil || addressed.terminated) {
+        completeError(holder, @"The addressed application instance is no longer running", 6, 0);
+        return nil;
+    }
+    NSURL *bundleURL = addressed.bundleURL;
+    if (bundleURL == nil) {
+        completeError(holder, @"The addressed application has no bundle", 8, 0);
+        return nil;
+    }
+    if (verifyTarget == NULL) {
+        completeError(holder, @"The addressed application instance could not be proved", 11, 0);
+        return nil;
+    }
+    NSURL *resolvedURL = [bundleURL URLByResolvingSymlinksInPath];
+    const char *bundlePath = resolvedURL.path.fileSystemRepresentation;
+    if (bundlePath == NULL) {
+        completeError(holder, @"The addressed application instance could not be proved", 11, 0);
+        return nil;
+    }
+    const char *bundleId = addressed.bundleIdentifier.UTF8String;
+    uint8_t status = verifyTarget(verifyContext, pid, bundlePath, bundleId);
+    switch (status) {
+        case 0:
+            return resolvedURL;
+        case 1:
+            completeError(holder, @"The addressed application instance changed", 7, 0);
+            return nil;
+        case 2:
+            completeError(
+                holder,
+                @"The addressed application is not running the bundle it would receive from",
+                10,
+                0
+            );
+            return nil;
+        case 4:
+            completeError(
+                holder,
+                @"The addressed application does not carry the requested bundle identifier",
+                9,
+                0
+            );
+            return nil;
+        default:
+            completeError(holder, @"The addressed application instance could not be proved", 11, 0);
+            return nil;
+    }
+}
+
 bool agent_desktop_open_application(
     const uint8_t *requestBytes,
     size_t requestLength,
     void *context,
     AgentDesktopLaunchCompletion completion,
-    AgentDesktopLaunchRelease releaseContext
+    AgentDesktopLaunchRelease releaseContext,
+    AgentDesktopLaunchTargetVerify verifyTarget
 ) {
     AgentDesktopLaunchReleaseBox *box = calloc(1, sizeof(*box));
     if (box == NULL) {
@@ -177,6 +263,7 @@ bool agent_desktop_open_application(
     box->context = context;
     box->releaseContext = releaseContext;
     AgentDesktopLaunchContext *holder = nil;
+    BOOL deliveryAttempted = NO;
     @try {
         holder = [AgentDesktopLaunchContext new];
         if (holder == nil) {
@@ -206,26 +293,39 @@ bool agent_desktop_open_application(
         }
         NSWorkspace *workspace = [NSWorkspace sharedWorkspace];
         NSURL *url = nil;
-        if ([request[@"bundle_id"] boolValue]) {
-            url = [workspace URLForApplicationWithBundleIdentifier:identifier];
-        } else {
-            NSString *path = [workspace fullPathForApplication:identifier]
-                ?: applicationPathForDisplayName(identifier);
-            if (path != nil) {
-                url = [NSURL fileURLWithPath:path];
+        id addressed = request[@"target"];
+        if ([addressed isKindOfClass:[NSDictionary class]]) {
+            url = addressedApplicationURL(
+                (NSDictionary *)addressed,
+                verifyTarget,
+                context,
+                holder
+            );
+            if (url == nil) {
+                return true;
             }
-        }
-        if (url == nil) {
-            completeError(holder, @"Application bundle was not found", 1, 0);
-            return true;
-        }
-        NSString *resolvedId = [NSBundle bundleWithURL:url].bundleIdentifier;
-        if ([request[@"require_fresh"] boolValue] && resolvedId.length > 0) {
-            for (NSRunningApplication *app in
-                 [NSRunningApplication runningApplicationsWithBundleIdentifier:resolvedId]) {
-                if (!app.terminated) {
-                    completeError(holder, @"Application bundle is already running", 5, 0);
-                    return true;
+        } else {
+            if ([request[@"bundle_id"] boolValue]) {
+                url = [workspace URLForApplicationWithBundleIdentifier:identifier];
+            } else {
+                NSString *path = [workspace fullPathForApplication:identifier]
+                    ?: applicationPathForDisplayName(identifier);
+                if (path != nil) {
+                    url = [NSURL fileURLWithPath:path];
+                }
+            }
+            if (url == nil) {
+                completeError(holder, @"Application bundle was not found", 1, 0);
+                return true;
+            }
+            NSString *resolvedId = [NSBundle bundleWithURL:url].bundleIdentifier;
+            if ([request[@"require_fresh"] boolValue] && resolvedId.length > 0) {
+                for (NSRunningApplication *app in
+                     [NSRunningApplication runningApplicationsWithBundleIdentifier:resolvedId]) {
+                    if (!app.terminated) {
+                        completeError(holder, @"Application bundle is already running", 5, 0);
+                        return true;
+                    }
                 }
             }
         }
@@ -235,6 +335,7 @@ bool agent_desktop_open_application(
         configuration.promptsUserIfNeeded = [request[@"prompts"] boolValue];
         configuration.allowsRunningApplicationSubstitution =
             [request[@"substitution"] boolValue];
+        configuration.createsNewApplicationInstance = NO;
         configuration.arguments = arguments;
         configuration.environment = environment;
         void (^completion)(NSRunningApplication *, NSError *) =
@@ -265,6 +366,7 @@ bool agent_desktop_open_application(
                 completeError(holder, exception.reason ?: @"Launch callback exception", 3, 1);
             }
         };
+        deliveryAttempted = YES;
         if (documents.count > 0) {
             NSMutableArray<NSURL *> *urls = [NSMutableArray arrayWithCapacity:documents.count];
             for (NSString *path in documents) {
@@ -282,7 +384,12 @@ bool agent_desktop_open_application(
     } @catch (NSException *exception) {
         if (holder != nil && holder->_releaseBox != NULL) {
             @try {
-                completeError(holder, exception.reason ?: @"Launch bridge exception", 3, 0);
+                completeError(
+                    holder,
+                    exception.reason ?: @"Launch bridge exception",
+                    3,
+                    deliveryAttempted ? 1 : 0
+                );
             } @catch (NSException *completionException) {
                 (void)completionException;
             }
@@ -301,5 +408,27 @@ uint8_t agent_desktop_running_application_is_live(void *application, int32_t exp
     } @catch (NSException *exception) {
         (void)exception;
         return 0;
+    }
+}
+
+/// Whether Launch Services resolves `identifier` to an installed application.
+/// This is the same question the addressed path answers when it decides that a
+/// request names a bundle rather than a display name.
+bool agent_desktop_has_installed_bundle_id(const char *identifier) {
+    @try {
+        @autoreleasepool {
+            if (identifier == NULL) {
+                return false;
+            }
+            NSString *bundleIdentifier = [NSString stringWithUTF8String:identifier];
+            if (bundleIdentifier == nil || bundleIdentifier.length == 0) {
+                return false;
+            }
+            return [[NSWorkspace sharedWorkspace]
+                       URLForApplicationWithBundleIdentifier:bundleIdentifier] != nil;
+        }
+    } @catch (NSException *exception) {
+        (void)exception;
+        return false;
     }
 }

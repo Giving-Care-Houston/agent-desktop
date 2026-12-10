@@ -11,6 +11,7 @@
 //! can receive.
 
 use agent_desktop_core::system::launch_options::LaunchOptions;
+use agent_desktop_core::{AdapterError, ErrorCode};
 
 pub(crate) struct LaunchArguments {
     pub(crate) documents: Vec<String>,
@@ -117,6 +118,68 @@ pub(crate) fn plan(
         (1, true) => LaunchPlan::Attach,
         (_, true) => LaunchPlan::Ambiguous,
     }
+}
+
+/// Rejects an identifier that is empty, path-like or, when it reads as a
+/// bundle identifier, outside the characters a bundle identifier may carry.
+#[cfg(target_os = "macos")]
+pub(crate) fn validate_app_identifier(id: &str) -> Result<(), AdapterError> {
+    let safe_bundle_id = !looks_like_bundle_id(id)
+        || id.chars().all(|character| {
+            character.is_ascii_alphanumeric() || matches!(character, '.' | '-' | '_')
+        });
+    if id.is_empty()
+        || id.contains("..")
+        || id.contains('/')
+        || id.chars().any(char::is_control)
+        || !safe_bundle_id
+    {
+        return Err(AdapterError::new(
+            ErrorCode::InvalidArgs,
+            "Invalid app identifier: use a bare app name or bundle identifier",
+        )
+        .with_details(serde_json::json!({ "app_name": id }))
+        .with_suggestion("Use an app name like 'Safari' or bundle ID like 'com.apple.Safari'."));
+    }
+    Ok(())
+}
+
+/// Whether `id` reads as a bundle identifier rather than a display name.
+#[cfg(target_os = "macos")]
+pub(crate) fn looks_like_bundle_id(id: &str) -> bool {
+    id.contains('.') && !id.ends_with(".app") && !id.contains(' ')
+}
+
+/// Whether `id` follows Apple's reverse-DNS `CFBundleIdentifier` convention of
+/// at least three dot-separated components. A display name that merely contains
+/// a dot has two, so it is not one.
+#[cfg(target_os = "macos")]
+pub(crate) fn is_reverse_dns_bundle_id(id: &str) -> bool {
+    id.split('.').count() >= 3
+}
+
+/// Whether a launch must match `id` as a bundle identifier rather than as a
+/// display name.
+///
+/// A launch that carries documents, an identifier Launch Services resolves, one
+/// a running application carries as its own bundle identifier, and one that
+/// reads as reverse-DNS all pin the identifier, so no application can claim
+/// that identity through its display name alone and take what was addressed to
+/// it. A dotted display name that is none of those still matches by name, which
+/// is how an application whose bundle identifier is unrelated to its display
+/// name is attached to.
+#[cfg(target_os = "macos")]
+pub(crate) fn requires_bundle_id_match(
+    id: &str,
+    has_documents: bool,
+    installed_bundle_id: bool,
+    running_has_bundle_id: bool,
+) -> bool {
+    looks_like_bundle_id(id)
+        && (has_documents
+            || installed_bundle_id
+            || running_has_bundle_id
+            || is_reverse_dns_bundle_id(id))
 }
 
 #[cfg(test)]

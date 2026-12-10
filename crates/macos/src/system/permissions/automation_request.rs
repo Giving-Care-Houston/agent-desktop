@@ -196,6 +196,7 @@ impl AutomationEnvironment for SystemAutomation {
             SYSTEM_EVENTS_BUNDLE_ID,
             &LaunchOptions::default(),
             &arguments,
+            None,
             deadline,
         )
         .map(|_| ())?;

@@ -5,8 +5,12 @@ use agent_desktop_core::{
 };
 use std::time::Duration;
 
-use super::launch_plan::{LaunchArguments, LaunchPlan, plan};
+use super::launch_plan::{
+    LaunchArguments, LaunchPlan, looks_like_bundle_id, plan, requires_bundle_id_match,
+    validate_app_identifier,
+};
 use super::launch_window::exact_window;
+use super::launch_workspace::{WorkspaceTarget, has_installed_bundle_id, holds_bundle_id};
 
 const MAX_ARGUMENT_COUNT: usize = 256;
 const MAX_ENVIRONMENT_COUNT: usize = 256;
@@ -32,8 +36,9 @@ pub(crate) fn launch_app_impl(
         parent_deadline.capped(Duration::from_millis(options.timeout_ms))
     };
     ensure_launch_budget(deadline, id).map_err(before_launch)?;
-    let initial = matching_apps(id, deadline).map_err(before_launch)?;
     let arguments = LaunchArguments::classify(&options.args);
+    let has_documents = !arguments.documents.is_empty();
+    let initial = matching_apps(id, has_documents, deadline).map_err(before_launch)?;
     let launch_plan = plan(initial.len(), options, &arguments);
     match launch_plan {
         LaunchPlan::RefuseRunning => {
@@ -55,10 +60,18 @@ pub(crate) fn launch_app_impl(
         }
         LaunchPlan::Fresh | LaunchPlan::Activate | LaunchPlan::Forward => {}
     }
-    let target = launch_target(launch_plan, initial).map_err(before_launch)?;
-
-    let launched = crate::system::launch_workspace::open(id, options, &arguments, deadline)?;
-    validate_launched_target(&target, &launched).map_err(after_launch)?;
+    let (target, workspace_target) =
+        launch_target(launch_plan, initial, id).map_err(before_launch)?;
+    let launched = crate::system::launch_workspace::open(
+        id,
+        options,
+        &arguments,
+        workspace_target.as_ref(),
+        deadline,
+    )?;
+    validate_launched_target(&target, &launched).map_err(|error| {
+        super::launch_workspace::after_dispatch(workspace_target.as_ref(), error)
+    })?;
     let window = super::launch_settled::settled_window(launched.0, &launched.1, options, deadline)
         .map_err(after_launch)?;
     let mut facts = target_facts(&target);
@@ -112,7 +125,7 @@ fn result_from_app(app: &AppInfo, window: Option<WindowInfo>) -> LaunchResult {
 }
 
 #[cfg(target_os = "macos")]
-fn result_from_launched(
+pub(super) fn result_from_launched(
     launched: &(i32, String),
     window: Option<WindowInfo>,
     id: &str,
@@ -146,21 +159,26 @@ pub(crate) fn launch_app_impl(
 fn launch_target(
     launch_plan: LaunchPlan,
     mut initial: Vec<AppInfo>,
-) -> Result<LaunchTarget, AdapterError> {
+    id: &str,
+) -> Result<(LaunchTarget, Option<WorkspaceTarget>), AdapterError> {
     if !matches!(launch_plan, LaunchPlan::Activate | LaunchPlan::Forward) {
-        return Ok(LaunchTarget::New {
-            baseline_instances: initial
-                .iter()
-                .map(required_instance)
-                .collect::<Result<Vec<_>, _>>()?,
-        });
+        return Ok((
+            LaunchTarget::New {
+                baseline_instances: initial
+                    .iter()
+                    .map(required_instance)
+                    .collect::<Result<Vec<_>, _>>()?,
+            },
+            None,
+        ));
     }
     let app = initial
         .pop()
         .ok_or_else(|| AdapterError::internal("An attach plan had no running application"))?;
     let process_instance = required_instance(&app)?;
     let pid = super::process::process_identity::to_pid_t(app.pid)?;
-    Ok(if launch_plan == LaunchPlan::Forward {
+    let workspace = WorkspaceTarget::for_instance(pid, &process_instance, id, &app);
+    let target = if launch_plan == LaunchPlan::Forward {
         LaunchTarget::Forwarded {
             pid,
             process_instance,
@@ -170,7 +188,8 @@ fn launch_target(
             pid,
             process_instance,
         }
-    })
+    };
+    Ok((target, Some(workspace)))
 }
 
 /// The refusal for plain arguments aimed at an instance that is already
@@ -230,7 +249,7 @@ fn validate_launched_target(
             } else {
                 Err(AdapterError::new(
                     ErrorCode::AppUnresponsive,
-                    "NSWorkspace returned a different application while attaching",
+                    "NSWorkspace returned an application other than the one the documents were addressed to",
                 )
                 .with_details(serde_json::json!({
                     "expected_pid": pid,
@@ -257,23 +276,46 @@ fn validate_launched_target(
 }
 
 #[cfg(target_os = "macos")]
-fn matching_apps(id: &str, deadline: Deadline) -> Result<Vec<AppInfo>, AdapterError> {
+fn matching_apps(
+    id: &str,
+    has_documents: bool,
+    deadline: Deadline,
+) -> Result<Vec<AppInfo>, AdapterError> {
     ensure_launch_budget(deadline, id)?;
     let until = deadline;
+    let installed = looks_like_bundle_id(id) && has_installed_bundle_id(id);
     crate::system::app::app_inventory::stabilize_apps_until(until, || {
         let inventory = super::app::workspace_apps::list_apps_scoped_until(id, None, until)?;
+        let running = inventory.apps.iter().any(|app| holds_bundle_id(app, id));
+        let pin = requires_bundle_id_match(id, has_documents, installed, running);
+        let query = launch_query(id, pin);
         if inventory.apps.is_empty() {
-            super::app::workspace_apps::require_complete_for(
-                &inventory.skipped,
-                agent_desktop_core::AppInventoryQuery::NameOrAlias(id),
-            )?;
+            super::app::workspace_apps::require_complete_for(&inventory.skipped, query)?;
         }
-        Ok(inventory.apps)
+        Ok(inventory
+            .apps
+            .into_iter()
+            .filter(|app| query.admits(app))
+            .collect())
     })
 }
 
+/// The inventory query a launch sends for `id`. When `id` is known to be a
+/// bundle identifier it is also a requirement on the application's own bundle
+/// identifier, so an application that merely calls itself `com.example.genuine`
+/// cannot answer for that identifier and take the documents addressed to it.
+/// A display name that merely contains a dot is not a bundle identifier, so it
+/// still matches by name.
 #[cfg(target_os = "macos")]
-fn required_instance(app: &AppInfo) -> Result<String, AdapterError> {
+fn launch_query(id: &str, pin_bundle_id: bool) -> agent_desktop_core::AppInventoryQuery<'_> {
+    agent_desktop_core::AppInventoryQuery::Exact {
+        name: id,
+        bundle_id: pin_bundle_id.then_some(id),
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub(super) fn required_instance(app: &AppInfo) -> Result<String, AdapterError> {
     app.process_instance.clone().ok_or_else(|| {
         AdapterError::new(
             ErrorCode::AppUnresponsive,
@@ -302,30 +344,8 @@ fn ensure_launch_budget(deadline: Deadline, id: &str) -> Result<(), AdapterError
 }
 
 #[cfg(target_os = "macos")]
-fn before_launch(error: AdapterError) -> AdapterError {
+pub(super) fn before_launch(error: AdapterError) -> AdapterError {
     error.with_disposition(DeliverySemantics::not_delivered())
-}
-
-#[cfg(target_os = "macos")]
-fn validate_app_identifier(id: &str) -> Result<(), AdapterError> {
-    let safe_bundle_id = !looks_like_bundle_id(id)
-        || id.chars().all(|character| {
-            character.is_ascii_alphanumeric() || matches!(character, '.' | '-' | '_')
-        });
-    if id.is_empty()
-        || id.contains("..")
-        || id.contains('/')
-        || id.chars().any(char::is_control)
-        || !safe_bundle_id
-    {
-        return Err(AdapterError::new(
-            ErrorCode::InvalidArgs,
-            "Invalid app identifier: use a bare app name or bundle identifier",
-        )
-        .with_details(serde_json::json!({ "app_name": id }))
-        .with_suggestion("Use an app name like 'Safari' or bundle ID like 'com.apple.Safari'."));
-    }
-    Ok(())
 }
 
 #[cfg(target_os = "macos")]
@@ -365,12 +385,7 @@ fn validate_launch_options(options: &LaunchOptions) -> Result<(), AdapterError> 
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) fn looks_like_bundle_id(id: &str) -> bool {
-    id.contains('.') && !id.ends_with(".app") && !id.contains(' ')
-}
-
-#[cfg(target_os = "macos")]
-fn after_launch(error: AdapterError) -> AdapterError {
+pub(super) fn after_launch(error: AdapterError) -> AdapterError {
     error.with_disposition(DeliverySemantics::delivered_unverified())
 }
 
