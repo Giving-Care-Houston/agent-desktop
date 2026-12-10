@@ -40,6 +40,15 @@ def run_with_ready_descendant(command, timeout_seconds):
 
 
 class RunBoundedTests(unittest.TestCase):
+    def test_nonfinite_timeouts_are_rejected_before_starting_a_child(self):
+        for timeout in (float("nan"), float("inf"), float("-inf")):
+            with self.subTest(timeout=timeout), mock.patch(
+                "bounded_process.subprocess.Popen", side_effect=AssertionError("child started")
+            ) as start:
+                with self.assertRaises(ValueError):
+                    run_bounded([sys.executable, "-c", "pass"], timeout_seconds=timeout)
+                start.assert_not_called()
+
     def test_delivered_mechanism_reports_the_first_successful_step(self):
         payload = {
             "ok": True,
