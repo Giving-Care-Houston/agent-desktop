@@ -13,6 +13,71 @@ check() {
   if [ "$2" = ok ]; then echo "ok   $1"; else echo "FAIL $1"; failed=1; fi
 }
 
+scratch=$(mktemp -d)
+trap 'rm -rf -- "$scratch"' EXIT
+
+base=$scratch/created-base
+AGENT_DESKTOP_SESSION_BASE=$base "$helper" -- sh -c 'exit 41' 2>/dev/null
+status=$?
+verdict=ok
+[ "$status" -eq 41 ] || verdict=bad
+[ "$(stat -c '%a' "$base" 2>/dev/null)" = 700 ] || verdict=bad
+check "a session base the wrapper creates is 0700" "$verdict"
+
+base=$scratch/tightened-base
+mkdir -m 755 "$base"
+AGENT_DESKTOP_SESSION_BASE=$base "$helper" -- sh -c 'exit 41' 2>/dev/null
+status=$?
+verdict=ok
+[ "$status" -eq 41 ] || verdict=bad
+[ "$(stat -c '%a' "$base" 2>/dev/null)" = 700 ] || verdict=bad
+check "an owned 0755 session base is tightened to 0700" "$verdict"
+
+refused=$scratch/refused
+base=$scratch/open-base
+mkdir -m 777 "$base"
+AGENT_DESKTOP_SESSION_BASE=$base "$helper" -- touch "$refused" 2>/dev/null
+status=$?
+verdict=ok
+[ "$status" -ne 0 ] || verdict=bad
+[ ! -e "$refused" ] || verdict=bad
+check "a group- or world-writable session base is refused before the payload" "$verdict"
+
+real=$scratch/real-base
+mkdir -m 700 "$real"
+base=$scratch/linked-base
+ln -s "$real" "$base"
+AGENT_DESKTOP_SESSION_BASE=$base "$helper" -- touch "$refused" 2>/dev/null
+status=$?
+verdict=ok
+[ "$status" -ne 0 ] || verdict=bad
+[ ! -e "$refused" ] || verdict=bad
+check "a symlinked session base is refused before the payload" "$verdict"
+
+base=$scratch/lock-base
+mkdir -m 700 "$base"
+target=$scratch/operator-file
+printf 'keep me' > "$target"
+ln -s "$target" "$base/display.lock"
+refused=$scratch/refused-lock
+AGENT_DESKTOP_SESSION_BASE=$base "$helper" -- touch "$refused" 2>/dev/null
+status=$?
+verdict=ok
+[ "$status" -ne 0 ] || verdict=bad
+[ ! -e "$refused" ] || verdict=bad
+[ "$(cat "$target")" = 'keep me' ] || verdict=bad
+check "a symlinked display lock is refused and never truncates its target" "$verdict"
+
+fixture=$(mktemp -d /tmp/ad-session-base.XXXXXX)
+base=$fixture/base
+AGENT_DESKTOP_SESSION_BASE=$base "$helper" -- sh -c 'exit 41' 2>/dev/null
+status=$?
+verdict=ok
+[ "$status" -eq 41 ] || verdict=bad
+[ "$(stat -c '%a' "$base" 2>/dev/null)" = 700 ] || verdict=bad
+rm -rf -- "$fixture"
+check "a session base inside the sticky /tmp is accepted" "$verdict"
+
 rt_of() {
   local child
   for child in $(ps -o pid= --ppid "$1" 2>/dev/null); do

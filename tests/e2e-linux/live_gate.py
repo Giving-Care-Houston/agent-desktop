@@ -23,6 +23,7 @@ from live_gate_rules import (
     BARE_CASES, CLI_WAYLAND, CURSOR_WAYLAND, EXTERNAL_WAYLAND, HELPER_PARENTS,
     MUTTER_MODULES, OPENBOX_CASES, PARALLEL_READS, TIERS, WAYLAND_MODULES,
 )
+from runner import session_base
 
 RESULT = re.compile(r"^(ok|failed|ignored) (\S+)\s*$", re.MULTILINE)
 ACTIVE = []
@@ -327,13 +328,12 @@ def main():
     if args.timeout <= 0:
         parser.error("--timeout must be positive")
     os.chdir(ROOT)
-    base = Path(
-        os.environ.get("AGENT_DESKTOP_SESSION_BASE")
-        or (Path(os.environ["XDG_RUNTIME_DIR"]) / "agent-desktop-sessions"
-            if os.environ.get("XDG_RUNTIME_DIR") else Path(f"/tmp/agent-desktop-sessions-{os.getuid()}"))
-    )
+    base = session_base.resolve()
     if args.output is None or not (args.merge or args.list):
-        base.mkdir(mode=0o700, parents=True, exist_ok=True)
+        try:
+            base = session_base.verified()
+        except session_base.SessionBaseError as error:
+            raise SystemExit(f"live-gate: {error}") from error
     output = (args.output or base / f"live-gate-{time.time_ns()}").resolve()
     output.mkdir(parents=True, exist_ok=True)
     manifest_path = output / "manifest.json"

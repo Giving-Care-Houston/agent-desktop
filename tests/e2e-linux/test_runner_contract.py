@@ -15,7 +15,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 
-from runner import gate, legs, main, report
+from runner import gate, legs, main, report, session_base
 from runner.legs import REGISTRY, Leg
 
 
@@ -174,13 +174,13 @@ class GateTests(unittest.TestCase):
             ({"AGENT_DESKTOP_SESSION_BASE": "/custom"}, Path("/custom")),
         )
         for env, expected in cases:
-            with self.subTest(env=env), mock.patch.object(Path, "mkdir", autospec=True) as mkdir, \
-                    mock.patch.object(os, "getuid", return_value=1234):
+            with self.subTest(env=env), mock.patch.object(os, "geteuid", return_value=1234), \
+                    mock.patch.object(session_base, "ensure_private") as ensure:
                 gate.check_prerequisites(
                     ("x11-mutter",), env=env, platform="linux",
                     which=lambda tool: f"/usr/bin/{tool}", gi_probe=lambda: None,
                 )
-                mkdir.assert_called_once_with(expected, mode=0o700, parents=True, exist_ok=True)
+                ensure.assert_called_once_with(expected)
 
     def test_run_without_interaction_lease_exits_two_before_the_gate(self):
         environment = {name: value for name, value in os.environ.items()

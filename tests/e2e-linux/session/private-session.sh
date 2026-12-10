@@ -27,10 +27,13 @@ if [ $# -eq 0 ]; then
   exit 2
 fi
 
-base=${AGENT_DESKTOP_SESSION_BASE:-${XDG_RUNTIME_DIR:+$XDG_RUNTIME_DIR/agent-desktop-sessions}}
-base=${base:-/tmp/agent-desktop-sessions-$(id -u)}
+here=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=tests/e2e-linux/session/session-base.sh
+. "$here/session-base.sh"
+base=$(ad_session_base)
+ad_session_ensure_base "$base" || exit 1
+base=$AGENT_DESKTOP_SESSION_BASE
 export AGENT_DESKTOP_SESSION_BASE=$base
-mkdir -p "$base"
 rt=$(mktemp -d "$base/rt.XXXXXX")
 chmod 700 "$rt"
 mkdir -p "$rt/cfg/glib-2.0/settings" "$rt/data" "$rt/cache" "$rt/ad-home" "$rt/tmp"
@@ -75,6 +78,7 @@ session_signal() {
 cleanup() {
   local pid start mount
   trap '' INT TERM HUP
+  ad_session_unlock
   for pid in "${pids[@]}"; do
     session_signal "$pid" "$(process_start "$pid")" TERM
   done
@@ -123,8 +127,7 @@ done
 # The display number is chosen from :100 up, never by Xvfb's own lowest-free search: a low number can
 # be the owner's live display or another session's, and the live tests refuse :0, :1 and :99.
 display_number=
-exec 9> "$base/display.lock"
-flock 9
+ad_session_lock "$base" "$rt" || exit 1
 for candidate in $(seq 100 149); do
   [ -e "/tmp/.X11-unix/X$candidate" ] || [ -e "/tmp/.X$candidate-lock" ] && continue
   Xvfb ":$candidate" -screen 0 "$screen" -nolisten tcp 9>&- 2> "$rt/xvfb.log" &
@@ -142,8 +145,7 @@ for candidate in $(seq 100 149); do
   fi
   kill "$xvfb_pid" 2>/dev/null || true
 done
-flock -u 9
-exec 9>&-
+ad_session_unlock
 [ -n "$display_number" ] || { echo "private-session: Xvfb did not start" >&2; exit 1; }
 export DISPLAY=":$display_number"
 

@@ -268,7 +268,7 @@ def _run_tier(tier_name: str, legs_for_tier, impls, suite_dir: Path, verify_bina
 def main(argv: list[str]) -> int:
     args = parse_args(argv)
     import scenarios
-    from runner import gate, legs, report, session, stage, verdict
+    from runner import gate, legs, report, session, session_base, stage, verdict
 
     tiers = (args.tier,) if args.tier else TIER_CHOICES
     selected_ids = ({name.strip() for name in args.leg.split(",")} if args.leg
@@ -315,12 +315,12 @@ def main(argv: list[str]) -> int:
             return report.exit_code(0, True)
     os.environ["AGENT_DESKTOP_E2E_BIN"] = str(binary)
 
-    session_base = Path(
-        env.get("AGENT_DESKTOP_SESSION_BASE")
-        or (Path(env["XDG_RUNTIME_DIR"]) / "agent-desktop-sessions"
-            if env.get("XDG_RUNTIME_DIR") else Path(f"/tmp/agent-desktop-sessions-{os.getuid()}"))
-    )
-    session.sweep_strays(session_base)
+    try:
+        base = session_base.verified(env)
+    except session_base.SessionBaseError as error:
+        print(f"gate: {error}", file=sys.stderr)
+        return report.exit_code(0, True)
+    session.sweep_strays(base)
 
     impls = legs.implementations()
     outcomes = []

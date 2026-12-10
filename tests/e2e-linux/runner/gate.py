@@ -5,7 +5,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from runner import session
+from runner import session, session_base
 
 BASE_TOOLS = (
     "Xvfb",
@@ -110,13 +110,8 @@ def check_prerequisites(
     )
     if not Path(binary).is_file():
         missing.append(f"missing release binary: {binary}")
-    session_base = Path(
-        env.get("AGENT_DESKTOP_SESSION_BASE")
-        or (Path(env["XDG_RUNTIME_DIR"]) / "agent-desktop-sessions"
-            if env.get("XDG_RUNTIME_DIR") else Path(f"/tmp/agent-desktop-sessions-{os.getuid()}"))
-    )
     try:
-        session_base.mkdir(mode=0o700, parents=True, exist_ok=True)
-    except OSError as error:
-        missing.append(f"the session base is not writable: {error}")
+        session_base.ensure_private(session_base.resolve(env))
+    except (OSError, session_base.SessionBaseError) as error:
+        missing.append(f"the session base is not usable: {error}")
     return missing

@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from oracle import proc as process
+from runner import session_base
 from runner.session_environment import _PAYLOAD, _ENV_KEYS
 HARNESS_ROOT = Path(__file__).resolve().parent.parent
 REPO_ROOT = HARNESS_ROOT.parent.parent
@@ -335,11 +336,10 @@ def start_tier(name: str, deadline: float):
     release_file = work_dir / f"{name}.release"
     for marker in (env_file, Path(f"{env_file}.tmp"), release_file):
         marker.unlink(missing_ok=True)
-    base = Path(
-        os.environ.get("AGENT_DESKTOP_SESSION_BASE")
-        or (Path(os.environ["XDG_RUNTIME_DIR"]) / "agent-desktop-sessions"
-            if os.environ.get("XDG_RUNTIME_DIR") else Path(f"/tmp/agent-desktop-sessions-{os.getuid()}"))
-    )
+    try:
+        base = session_base.verified()
+    except session_base.SessionBaseError as error:
+        raise TierUnavailable(f"{name}: the session base is not usable: {error}") from error
     existing = set(base.glob("rt.*"))
     child_env = dict(os.environ)
     child_env.update({

@@ -21,12 +21,18 @@ set -euo pipefail
 [ "${1:-}" = "--" ] && shift
 [ $# -gt 0 ] || { echo "usage: private-mutter-shell.sh [--] command [args...]" >&2; exit 2; }
 
+here=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=tests/e2e-linux/session/session-base.sh
+. "$here/session-base.sh"
+base=$(ad_session_base)
+
 log=$AGENT_DESKTOP_PRIVATE_SESSION
 xvfb_pid=
 shell_pid=
 primer_pid=
 
 stop_all() {
+  ad_session_unlock
   if [ -n "$primer_pid" ]; then
     kill "$primer_pid" 2>/dev/null || true
     wait "$primer_pid" 2>/dev/null || true
@@ -43,10 +49,7 @@ stop_all() {
 trap stop_all EXIT
 
 display=
-base=${AGENT_DESKTOP_SESSION_BASE:-${XDG_RUNTIME_DIR:+$XDG_RUNTIME_DIR/agent-desktop-sessions}}
-base=${base:-/tmp/agent-desktop-sessions-$(id -u)}
-exec 9> "$base/display.lock"
-flock 9
+ad_session_lock "$base" "$log" || exit 1
 for candidate in $(seq 200 249); do
   [ -e "/tmp/.X11-unix/X$candidate" ] || [ -e "/tmp/.X$candidate-lock" ] && continue
   display=":$candidate"
@@ -62,8 +65,7 @@ for _ in $(seq 1 50); do
 done
 [ -S "/tmp/.X11-unix/X${display#:}" ] || { echo "private-mutter-shell: Xvfb did not start" >&2; exit 1; }
 kill -0 "$xvfb_pid"
-flock -u 9
-exec 9>&-
+ad_session_unlock
 
 # The outer wrapper pushed its own display into the activation environment before this
 # display existed, so a bus-activated app (Terminal, Files) would map there instead of
