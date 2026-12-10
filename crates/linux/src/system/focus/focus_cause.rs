@@ -185,6 +185,19 @@ pub(crate) fn refusal(cause: Cause) -> AdapterError {
         .with_disposition(DeliverySemantics::not_delivered())
 }
 
+/// The refusal of a headless press on a session that cannot activate a
+/// window: only the target's own accessibility state would say where the keys
+/// go, and that state is the target's to speak.
+pub(crate) fn headless_press_refusal() -> AdapterError {
+    let mut error = refusal(Cause::WaylandSession);
+    error.message =
+        "A headless press cannot prove which window this session routes its keys to".to_owned();
+    error.suggestion = Some(agent_desktop_core::headed_mode_suggestion(
+        "sends a scoped press to the window the compositor reports focused",
+    ));
+    error
+}
+
 /// The refusal of a window activation on a native Wayland window, naming how
 /// far a toplevel handle ties to the window.
 pub(super) fn wayland_refusal(hint: HintMatch) -> AdapterError {

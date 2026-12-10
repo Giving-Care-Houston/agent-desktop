@@ -279,6 +279,7 @@ impl<S: WaylandSink> StreamState<S> {
                 self.retried = true;
                 self.close_discarded();
                 self.open_session(None, &mut *gate, deadline)?;
+                let delivered = self.delivered;
                 let Some(sink) = self.sink.as_mut() else {
                     return Err(AdapterError::internal(
                         "The Wayland typing session is closed",
@@ -287,27 +288,12 @@ impl<S: WaylandSink> StreamState<S> {
                 let Some(ledger) = self.ledger.as_mut() else {
                     return Err(AdapterError::internal("The Wayland edge ledger is closed"));
                 };
-                let count = drive(sink, &batches, ledger, gate, deadline)?;
+                let count = drive(sink, &batches, ledger, gate, deadline)
+                    .map_err(|error| stamped(error, delivered))?;
                 self.delivered += count;
                 Ok(())
             }
-            Err(error) => {
-                if self.delivered > self.lead {
-                    let chunk_events = error
-                        .details
-                        .as_ref()
-                        .and_then(|details| details.get("delivered_events"))
-                        .and_then(serde_json::Value::as_u64)
-                        .and_then(|count| u32::try_from(count).ok())
-                        .unwrap_or(0);
-                    Err(with_progress(
-                        error,
-                        self.delivered.saturating_add(chunk_events),
-                    ))
-                } else {
-                    Err(error)
-                }
-            }
+            Err(error) => Err(stamped(error, self.delivered)),
         }
     }
 
@@ -366,6 +352,23 @@ impl<S: WaylandSink> StreamState<S> {
         };
         reported(outcome)
     }
+}
+
+/// The error of a send widened by what the stream has already confirmed, the
+/// retry's own bootstrap edges included, so a refusal says what went out
+/// instead of that nothing did.
+fn stamped(error: AdapterError, delivered: u32) -> AdapterError {
+    if delivered == 0 {
+        return error;
+    }
+    let chunk_events = error
+        .details
+        .as_ref()
+        .and_then(|details| details.get("delivered_events"))
+        .and_then(serde_json::Value::as_u64)
+        .and_then(|count| u32::try_from(count).ok())
+        .unwrap_or(0);
+    with_progress(error, delivered.saturating_add(chunk_events))
 }
 
 impl<S: WaylandSink> Drop for StreamState<S> {

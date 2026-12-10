@@ -6,6 +6,7 @@ use serde_json::json;
 use super::edge_send::Batch;
 use super::sink::Edge;
 use super::virtual_keymap::modifier_of;
+use crate::input::physical::frame_active;
 
 #[derive(Default)]
 pub(super) struct Progress {
@@ -28,17 +29,21 @@ pub(super) fn with_fields(error: AdapterError, fields: serde_json::Value) -> Ada
 
 pub(crate) fn with_progress(mut error: AdapterError, delivered_events: u32) -> AdapterError {
     if delivered_events > 0 || error.disposition == DeliverySemantics::uncertain() {
-        error.message = if delivered_events == 0 {
-            "A keyboard event was attempted but its delivery could not be confirmed".to_owned()
+        if frame_active::is_focus_gate(&error) {
+            error = frame_active::focus_lost(error);
         } else {
-            format!(
-                "At least {delivered_events} keyboard events were confirmed before Wayland delivery stopped (including any bootstrap keys); further delivery is uncertain"
-            )
-        };
-        error.suggestion = Some(
-            "Read the target's state before retrying; keyboard input may already have been sent"
-                .to_owned(),
-        );
+            error.message = if delivered_events == 0 {
+                "A keyboard event was attempted but its delivery could not be confirmed".to_owned()
+            } else {
+                format!(
+                    "At least {delivered_events} keyboard events were confirmed before Wayland delivery stopped (including any bootstrap keys); further delivery is uncertain"
+                )
+            };
+            error.suggestion = Some(
+                "Read the target's state before retrying; keyboard input may already have been sent"
+                    .to_owned(),
+            );
+        }
         return with_fields(
             error,
             json!({

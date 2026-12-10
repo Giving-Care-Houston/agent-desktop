@@ -25,7 +25,7 @@ pub(crate) fn target_steps(
     ensure_budget(deadline)?;
     let route = world.route(Intent::Keyboard, deadline)?;
     world.held_input_recordable(&route)?;
-    let mut active = ActiveGate::new(world, element, deadline);
+    let active = ActiveGate::new(world, element, &route, deadline);
     let prepared =
         crate::input::physical::keyboard_focus::prepare(world, element, policy, deadline)?;
     let mut gate = || {
@@ -36,9 +36,12 @@ pub(crate) fn target_steps(
             Err(crate::input::physical::keyboard_focus::refused())
         }
     };
-    let delivery = gate()
-        .and_then(|()| send_action(world, &route, action, &mut gate, deadline))
-        .map_err(|error| prepared.account(error))?;
+    let delivery = (|| {
+        active.settle()?;
+        gate()?;
+        send_action(world, &route, action, &mut gate, deadline)
+    })()
+    .map_err(|error| prepared.account(error))?;
     crate::input::held_sweep::keep_reported(&delivery);
     Ok(vec![physical_step(&route, operation)])
 }

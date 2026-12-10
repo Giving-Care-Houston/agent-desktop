@@ -352,3 +352,30 @@ fn text_outside_the_session_layout_is_refused_before_any_call() {
     let empty = send_chunks(&[], &mut || Ok(()), live()).unwrap();
     assert_eq!(empty.delivered_events, 0);
 }
+
+#[test]
+fn a_focus_refusal_is_uncertain_once_keys_went_out_and_not_delivered_before_that() {
+    let gone = || crate::input::physical::frame_active::window_inactive(Some(false));
+
+    let stopped = crate::input::wayland::edge_report::with_progress(gone(), 1);
+    let details = stopped.details.as_ref().expect("details");
+    assert_eq!(stopped.disposition, DeliverySemantics::uncertain());
+    assert_eq!(details["delivered_events"], 1);
+    assert_eq!(details["physical_delivery_started"], true);
+    assert_eq!(details["cause"], "lost");
+    assert!(
+        stopped
+            .message
+            .contains("could no longer be confirmed active while keys were being sent"),
+        "{}",
+        stopped.message
+    );
+
+    let untouched = crate::input::wayland::edge_report::with_progress(gone(), 0);
+    assert_eq!(untouched.disposition, DeliverySemantics::not_delivered());
+    assert_eq!(
+        untouched.details.as_ref().expect("details")["cause"],
+        "not_active"
+    );
+    assert!(untouched.message.contains("so no key was sent"));
+}

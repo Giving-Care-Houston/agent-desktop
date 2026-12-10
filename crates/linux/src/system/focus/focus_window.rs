@@ -9,11 +9,12 @@ use crate::system::window::window_op::window_op_verdict::POLL;
 use crate::system::x11::control::activate::ACTIVATION_GRACE;
 use crate::system::{SharedBus, bus::window_id, shell};
 
+use super::active_proof;
 use super::focus_cause::{Cause, lift_refusal, modal_refusal, refusal, wayland_refusal};
 use super::focus_plan::{
-    Poll, Wait, active_of, already_active, authorize, failed_wait, first_client,
-    frame_reports_active, gate_of, lift_cause, looked, may_be_active, process_verdict,
-    send_failure, silent_dialog, stamped, timeout_cause, view_of, wait_step, was_ignored,
+    Poll, Wait, active_of, authorize, failed_wait, first_client, frame_reports_active, gate_of,
+    lift_cause, looked, may_be_active, process_verdict, send_failure, silent_dialog, stamped,
+    timeout_cause, view_of, wait_step, was_ignored,
 };
 use super::focus_txn::FocusTxn;
 use super::key_dispatch;
@@ -210,7 +211,7 @@ pub(in crate::system) fn run(
 
 /// A Wayland session activates nothing, and AT-SPI state alone cannot prove
 /// that the target owns compositor focus, so a targeted press keeps the
-/// refusal.
+/// refusal unless the shared proof shows the compositor agrees.
 fn keep_active(
     txn: &FocusTxn,
     win: &WindowInfo,
@@ -219,13 +220,13 @@ fn keep_active(
     let frame = txn
         .frame()
         .map_err(|_| wayland_refusal(hint_for(txn.caps(), win, deadline)))?;
-    let compositor_active = activated_for(txn.caps(), win, deadline);
-    already_active(
-        &frame,
-        txn.active_frames().as_deref(),
+    active_proof::verdict(
+        frame.active,
         txn.own_frame(),
-        compositor_active,
+        txn.active_frames().as_deref(),
+        || activated_for(txn.caps(), &win.title, deadline),
     )
+    .refusal()
     .map_err(|_| wayland_refusal(hint_for(txn.caps(), win, deadline)))?;
     Ok(Activation::Quiet)
 }

@@ -334,3 +334,21 @@ fn a_partial_active_frame_scan_does_not_prove_the_target_is_the_only_active_fram
         },
     );
 }
+
+#[test]
+fn a_second_active_frame_of_another_application_keeps_the_wayland_refusal() {
+    let mut spec = Spec::new(Initial::Client, &[], &[]);
+    spec.extra_apps = vec![ScriptedApp {
+        name: "peer".to_owned(),
+        frames: vec![ScriptedNode::frame("Peer", &[SHOWING, VISIBLE, ACTIVE])],
+    }];
+    run_wayland(
+        "a_second_active_frame_of_another_application_keeps_the_wayland_refusal",
+        spec,
+        |outcome| {
+            let error = outcome.expect_err("two frames claim the focus");
+            assert_eq!(cause_of(&error), Some("wayland_session"));
+            assert_eq!(error.disposition, DeliverySemantics::not_delivered());
+        },
+    );
+}

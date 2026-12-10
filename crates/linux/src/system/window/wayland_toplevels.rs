@@ -63,18 +63,14 @@ pub(crate) fn hint_for(
     }
 }
 
-/// Whether the compositor's activated toplevel is the one titled like `win`.
-/// No Wayland transport, no answer, or no activation state cannot prove it.
-pub(crate) fn activated_for(
-    caps: &SessionCapabilities,
-    win: &WindowInfo,
-    deadline: Deadline,
-) -> bool {
+/// Whether the compositor's activated toplevel is the one titled `title`. No
+/// Wayland transport, no answer, or no activation state cannot prove it.
+pub(crate) fn activated_for(caps: &SessionCapabilities, title: &str, deadline: Deadline) -> bool {
     let DesktopTransport::Wayland(path) = caps.desktop() else {
         return false;
     };
     match read_path(path, deadline.capped(HINT_READ)) {
-        Ok(Some(handles)) => activated_agrees(&win.title, &handles),
+        Ok(Some(handles)) => activated_agrees(title, &handles),
         _ => false,
     }
 }

@@ -128,6 +128,44 @@ pub(crate) fn spawn_compositor(
     })
 }
 
+const TOPLEVEL_MANAGER: u32 = 7;
+const FIRST_SERVER_ID: u32 = 0xff00_0000;
+
+/// Serves the toplevel list of one compositor connection: one handle per title,
+/// carrying the activated state where `activated` says so. A reader takes one
+/// connection and reads it once.
+pub(crate) fn serve_toplevels(stream: &mut UnixStream, handles: &[(String, bool)]) {
+    first_round(
+        stream,
+        &[(TOPLEVEL_MANAGER, "zwlr_foreign_toplevel_manager_v1", 3)],
+    );
+    let requests = read_until_sync(stream);
+    let Some(manager) = bindings(&requests).first().map(|binding| binding.id) else {
+        return;
+    };
+    let mut reply = Vec::new();
+    for (index, (title, activated)) in handles.iter().enumerate() {
+        let id = FIRST_SERVER_ID + u32::try_from(index).expect("few handles");
+        reply.extend(event(manager, 0, &id.to_le_bytes()));
+        reply.extend(event(id, 0, &string_arg(title)));
+        reply.extend(event(id, 1, &string_arg("org.example")));
+        let state: Vec<u8> = if *activated {
+            2u32.to_ne_bytes().to_vec()
+        } else {
+            Vec::new()
+        };
+        let mut array = u32::try_from(state.len())
+            .expect("a short array")
+            .to_le_bytes()
+            .to_vec();
+        array.extend(state);
+        reply.extend(event(id, 4, &array));
+        reply.extend(event(id, 5, &[]));
+    }
+    reply.extend(callback_done(sync_callback(&requests)));
+    send(stream, &reply);
+}
+
 pub(crate) fn send(stream: &mut UnixStream, bytes: &[u8]) {
     stream.write_all(bytes).expect("the client is listening");
 }

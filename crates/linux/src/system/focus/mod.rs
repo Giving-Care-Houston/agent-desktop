@@ -29,6 +29,7 @@ pub(crate) fn focus_is_indeterminate(candidates: &[usize], decided: Option<usize
 #[path = "focus_tests.rs"]
 mod tests;
 
+pub(crate) mod active_proof;
 pub(crate) mod escape_popup;
 pub(crate) mod focus_cause;
 pub(crate) mod focus_client_view;

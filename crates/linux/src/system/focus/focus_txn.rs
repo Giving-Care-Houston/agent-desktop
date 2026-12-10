@@ -73,67 +73,101 @@ impl FocusTxn<'_> {
     }
 
     fn app_frames(&self, wanted: impl Fn(&str, &[u32]) -> bool, most: usize) -> Vec<AtspiElement> {
-        self.frames_where(Some(self.frame.bus_name()), wanted, most, false)
-            .unwrap_or_default()
+        frames_where(
+            self.bus,
+            self.deadline,
+            self.frame.pid(),
+            Some(self.frame.bus_name()),
+            wanted,
+            most,
+            false,
+        )
+        .unwrap_or_default()
     }
+}
 
-    /// The frames of the application on `scope`, or of every application when
-    /// it is `None`, whose states pass `wanted`, at most `most`. `None` when the
-    /// registry cannot be read, or when `complete` is set and any frame cannot
-    /// be read; a frame that cannot be read is skipped when `complete` is not
-    /// set.
-    fn frames_where(
-        &self,
-        scope: Option<&str>,
-        wanted: impl Fn(&str, &[u32]) -> bool,
-        most: usize,
-        complete: bool,
-    ) -> Option<Vec<AtspiElement>> {
-        let shared = self.bus.get(self.deadline).ok()?;
-        within(self.deadline, async {
-            let mut found = Vec::new();
-            let roots = AtspiElement::new(
-                crate::system::REGISTRY_SERVICE,
-                crate::system::REGISTRY_ROOT_PATH,
-                self.frame.pid(),
-            );
-            let apps = list_children(shared.inner(), &roots).await?;
-            for (bus_name, path) in apps {
-                if scope.is_some_and(|scope| bus_name != scope) {
-                    continue;
-                }
-                let app = AtspiElement::new(bus_name.clone(), path, self.frame.pid());
-                let frames = match list_children(shared.inner(), &app).await {
-                    Ok(frames) => frames,
+/// The frames of the application on `scope`, or of every application when it
+/// is `None`, whose states pass `wanted`, at most `most`. `None` when the
+/// registry cannot be read, or when `complete` is set and any frame cannot be
+/// read; a frame that cannot be read is skipped when `complete` is not set.
+pub(super) fn frames_where(
+    bus: &SharedBus,
+    deadline: Deadline,
+    pid: u32,
+    scope: Option<&str>,
+    wanted: impl Fn(&str, &[u32]) -> bool,
+    most: usize,
+    complete: bool,
+) -> Option<Vec<AtspiElement>> {
+    let shared = bus.get(deadline).ok()?;
+    within(deadline, async {
+        let mut found = Vec::new();
+        let roots = AtspiElement::new(
+            crate::system::REGISTRY_SERVICE,
+            crate::system::REGISTRY_ROOT_PATH,
+            pid,
+        );
+        let apps = list_children(shared.inner(), &roots).await?;
+        for (bus_name, path) in apps {
+            if scope.is_some_and(|scope| bus_name != scope) {
+                continue;
+            }
+            let app = AtspiElement::new(bus_name.clone(), path, pid);
+            let frames = match list_children(shared.inner(), &app).await {
+                Ok(frames) => frames,
+                Err(_) if complete => return Ok(None),
+                Err(_) => continue,
+            };
+            for (frame_bus, frame_path) in frames {
+                let frame = AtspiElement::new(frame_bus, frame_path, pid);
+                let node = match read_node(shared.inner(), &frame).await {
+                    Ok(node) => node,
                     Err(_) if complete => return Ok(None),
                     Err(_) => continue,
                 };
-                for (frame_bus, frame_path) in frames {
-                    let frame = AtspiElement::new(frame_bus, frame_path, self.frame.pid());
-                    let node = match read_node(shared.inner(), &frame).await {
-                        Ok(node) => node,
-                        Err(_) if complete => return Ok(None),
-                        Err(_) => continue,
-                    };
-                    let Some(states) = node.traits.states.present() else {
-                        if complete {
-                            return Ok(None);
-                        }
-                        continue;
-                    };
-                    if wanted(frame.path(), states) {
-                        found.push(frame);
-                        if found.len() >= most {
-                            return Ok(Some(found));
-                        }
+                let Some(states) = node.traits.states.present() else {
+                    if complete {
+                        return Ok(None);
+                    }
+                    continue;
+                };
+                if wanted(frame.path(), states) {
+                    found.push(frame);
+                    if found.len() >= most {
+                        return Ok(Some(found));
                     }
                 }
             }
-            Ok(Some(found))
-        })
-        .ok()
-        .flatten()
-    }
+        }
+        Ok(Some(found))
+    })
+    .ok()
+    .flatten()
+}
+
+/// Every frame of the session that reports itself active, as bus name and
+/// path. `None` when the registry cannot be read or any frame's state cannot
+/// be read, so a partial scan never stands in for the whole session.
+pub(super) fn session_active_frames(
+    bus: &SharedBus,
+    pid: u32,
+    deadline: Deadline,
+) -> Option<Vec<(String, String)>> {
+    let frames = frames_where(
+        bus,
+        deadline,
+        pid,
+        None,
+        |_, states| StateBits::new(states).has(ACTIVE),
+        usize::MAX,
+        true,
+    )?;
+    Some(
+        frames
+            .iter()
+            .map(|frame| (frame.bus_name().to_owned(), frame.path().to_owned()))
+            .collect(),
+    )
 }
 
 impl FocusTxn<'_> {
@@ -141,18 +175,7 @@ impl FocusTxn<'_> {
     /// path. `None` when the registry cannot be read or any frame's state
     /// cannot be read, so a partial scan never stands in for the whole session.
     pub(super) fn active_frames(&self) -> Option<Vec<(String, String)>> {
-        let frames = self.frames_where(
-            None,
-            |_, states| StateBits::new(states).has(ACTIVE),
-            usize::MAX,
-            true,
-        )?;
-        Some(
-            frames
-                .iter()
-                .map(|frame| (frame.bus_name().to_owned(), frame.path().to_owned()))
-                .collect(),
-        )
+        session_active_frames(self.bus, self.frame.pid(), self.deadline)
     }
 
     pub(super) fn own_frame(&self) -> (&str, &str) {

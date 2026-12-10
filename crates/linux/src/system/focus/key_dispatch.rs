@@ -5,6 +5,8 @@ use agent_desktop_core::{
 };
 use serde_json::json;
 
+use super::active_proof;
+use super::focus_cause::headless_press_refusal;
 use crate::input::deliver::{Decision, Gesture, Request, Scope, decide_route, window_not_active};
 use crate::input::physical::target_keyboard::{Chord, press_for_process};
 use crate::input::physical::target_world::LiveWorld;
@@ -120,8 +122,9 @@ pub(super) fn inactive(process: &ProcessIdentity, window: Option<&WindowInfo>) -
     }
 }
 
-/// Whether the display's active window is the process's. Only an X11 route
-/// has the display's answer; a Wayland session gates on the frame alone.
+/// Whether the display's active window is the process's. Only an X11 route has
+/// the display's answer; a session that cannot activate a window answers
+/// through the compositor's own record instead, which the gate asks separately.
 pub(super) fn display_active(route: &Route, active_pid: Option<u32>, pid: u32) -> bool {
     !matches!(route, Route::X11(_)) || active_pid == Some(pid)
 }
@@ -151,21 +154,38 @@ pub(super) fn focus_verdict(
     }
 }
 
+/// The gate before any key. An X11 route has the display server's answer and
+/// the accessibility bus's focus. A session that cannot activate a window has
+/// no such answer, so it takes a headless press not at all and a headed one
+/// only when the shared proof shows the compositor routes the keys to the
+/// target.
 fn require_active(
     keys: &KeyTxn,
     route: &Route,
     process: &ProcessIdentity,
     window: Option<&WindowInfo>,
+    policy: InteractionPolicy,
     deadline: Deadline,
 ) -> Result<(), AdapterError> {
     let pid = process.pid.get();
-    let active = matches!(route, Route::X11(_))
-        .then(|| keys.active_client_pid(deadline))
-        .flatten();
+    let x11 = matches!(route, Route::X11(_));
+    let active = x11.then(|| keys.active_client_pid(deadline)).flatten();
     if !display_active(route, active, pid) {
         return Err(inactive(process, window));
     }
-    focus_verdict(keys.focused_window(pid, deadline), process, window)
+    if !x11 && !policy.is_headed() {
+        return Err(headless_press_refusal());
+    }
+    let focused = keys.focused_window(pid, deadline);
+    let target = window
+        .cloned()
+        .or_else(|| focused.as_ref().ok().and_then(Clone::clone));
+    focus_verdict(focused, process, window)?;
+    if x11 {
+        return Ok(());
+    }
+    let target = target.ok_or_else(|| inactive(process, window))?;
+    active_proof::prove_window(keys.bus, &SessionCapabilities::current(), &target, deadline)
 }
 
 fn window_identity_missing() -> AdapterError {
@@ -261,6 +281,10 @@ pub(super) fn require_display(
     }
 }
 
+/// A scoped press for one application. A headless press on a session that
+/// cannot activate a window is refused here, before the process, the consent
+/// surface or the accessibility tree is read: nothing but the target's own
+/// state would say which window receives the keys.
 pub(crate) fn press_key_for_app(
     bus: &SharedBus,
     process: ProcessIdentity,
@@ -271,6 +295,9 @@ pub(crate) fn press_key_for_app(
     let caps = SessionCapabilities::current();
     require_display(&caps, lease.deadline())
         .map_err(|error| error.with_disposition(DeliverySemantics::not_delivered()))?;
+    if caps.wayland_desktop() && !policy.is_headed() {
+        return Err(headless_press_refusal());
+    }
     let keys = KeyTxn { bus };
     let deadline = lease.deadline();
     refuse_consent_surface(process.pid.get(), deadline)?;
@@ -286,7 +313,7 @@ pub(crate) fn press_key_for_app(
             check: &|route| {
                 require_process(&process)?;
                 refuse_focused_consent_surface(&focus, deadline)?;
-                require_active(&keys, route, &process, None, deadline)
+                require_active(&keys, route, &process, None, policy, deadline)
             },
             settled: &|| require_process(&process),
         },
@@ -340,7 +367,7 @@ pub(crate) fn press_key_for_window(
             check: &|route| {
                 require_process(&process)?;
                 refuse_focused_consent_surface(&focus, deadline)?;
-                require_active(&keys, route, &process, Some(window), deadline)
+                require_active(&keys, route, &process, Some(window), policy, deadline)
             },
             settled: &|| require_process(&process),
         },

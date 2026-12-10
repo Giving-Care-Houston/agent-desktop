@@ -82,6 +82,12 @@ fn the_activated_toplevel_must_be_the_one_titled_like_the_active_frame() {
     );
     let none = [reporting("A", false)];
     assert!(!activated_agrees("A", &none), "no toplevel is activated");
+    let blank = [reporting("   ", true)];
+    assert!(
+        !activated_agrees("   ", &blank),
+        "a blank title names no toplevel"
+    );
+    assert!(!activated_agrees("", &[reporting("", true)]), "nor does it");
     let closed = [
         ToplevelHint {
             closed: true,

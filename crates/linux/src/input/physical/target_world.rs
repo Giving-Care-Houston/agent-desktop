@@ -147,6 +147,14 @@ impl<'a> LiveWorld<'a> {
 }
 
 impl LiveWorld<'_> {
+    pub(crate) fn bus(&self) -> &SharedBus {
+        self.bus
+    }
+
+    pub(crate) fn caps(&self) -> &Arc<SessionCapabilities> {
+        &self.caps
+    }
+
     pub(crate) fn route(&self, intent: Intent, deadline: Deadline) -> Result<Route, AdapterError> {
         input_route(&self.caps, intent, deadline)
     }

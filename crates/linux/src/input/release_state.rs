@@ -1,5 +1,7 @@
 use agent_desktop_core::{AdapterError, DeliverySemantics};
 
+use crate::input::physical::frame_active;
+
 #[derive(Debug, Default)]
 pub(crate) struct ReleaseState {
     armed: bool,
@@ -64,10 +66,14 @@ impl ReleaseState {
             } else {
                 DeliverySemantics::delivered_unverified()
             };
-        error
+        let enriched = error
             .with_disposition(disposition)
             .with_details(details)
-            .with_suggestion(suggestion)
+            .with_suggestion(suggestion);
+        if frame_active::is_focus_gate(&enriched) {
+            return frame_active::focus_lost(enriched);
+        }
+        enriched
     }
 }
 

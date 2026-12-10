@@ -108,7 +108,7 @@ fn echo_physical(
     let world = LiveWorld::with_caps(bus, lease, Arc::clone(target.caps));
     let route = world.route(Intent::Keyboard, deadline)?;
     world.held_input_recordable(&route)?;
-    let mut active = ActiveGate::new(&world, target.element, deadline);
+    let active = ActiveGate::new(&world, target.element, &route, deadline);
     let prepared = keyboard_focus::prepare(&world, target.element, request.policy, deadline)?;
     let mut gate = || {
         active.check()?;
@@ -119,6 +119,7 @@ fn echo_physical(
         }
     };
     let outcome = (|| {
+        active.settle()?;
         gate()?;
         let channel = open_physical_channel(&world, target, &route, text, &mut gate, lease)?;
         let step = target_keyboard::physical_step(&route, "type_text");
