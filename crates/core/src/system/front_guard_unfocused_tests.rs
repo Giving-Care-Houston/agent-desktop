@@ -8,7 +8,7 @@ fn watch() -> FrontWatch {
     FrontWatch {
         target: FrontTarget::program("fixture"),
         settle: Duration::from_millis(60),
-        after_release: true,
+        helper_wait: HelperWait::AfterAction,
     }
 }
 

@@ -46,7 +46,7 @@ fn guarded_window_op(
         crate::system::front_guard::FrontWatch {
             target: crate::system::front_target::FrontTarget::of_process(adapter, live.pid.get()),
             settle: WINDOW_SETTLE,
-            after_release: false,
+            helper_wait: crate::system::front_guard::HelperWait::Never,
         },
         |_| adapter.window_op(live, op, policy, lease),
     )?;

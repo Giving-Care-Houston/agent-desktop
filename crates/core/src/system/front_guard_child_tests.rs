@@ -8,7 +8,7 @@ use crate::adapter::SystemOps;
 
 const TARGET_PID: u32 = 50;
 
-fn watch(after_release: bool) -> FrontWatch {
+fn watch(helper_wait: HelperWait) -> FrontWatch {
     FrontWatch {
         target: FrontTarget {
             pid: Some(TARGET_PID),
@@ -16,7 +16,7 @@ fn watch(after_release: bool) -> FrontWatch {
             forwarded: false,
         },
         settle: Duration::from_millis(60),
-        after_release,
+        helper_wait,
     }
 }
 
@@ -25,9 +25,9 @@ fn lease_of(desk: &Desk, ms: u64) -> InteractionLease {
         .unwrap()
 }
 
-fn run(
+pub(super) fn run(
     desk: &Desk,
-    children: bool,
+    helper_wait: HelperWait,
     lease_ms: u64,
 ) -> (FrontOutcome, Option<FrontPending>, InteractionLease) {
     let lease = lease_of(desk, lease_ms);
@@ -35,7 +35,7 @@ fn run(
         desk,
         InteractionPolicy::headless(),
         &lease,
-        watch(children),
+        watch(helper_wait),
         |mark| {
             mark.dispatched();
             *desk.kids.lock().unwrap() = vec![300];
@@ -57,7 +57,7 @@ fn map_child_window_after(desk: &Arc<Desk>, delay_ms: u64) -> std::thread::JoinH
 fn a_window_a_spawned_helper_maps_after_the_settle_is_given_back_once_the_lease_is_released() {
     let desk = Arc::new(Desk::new(true));
     let mapper = map_child_window_after(&desk, 400);
-    let (outcome, pending, lease) = run(&desk, true, 5_000);
+    let (outcome, pending, lease) = run(&desk, HelperWait::AfterAction, 5_000);
     assert_eq!(outcome, FrontOutcome::Clean);
     let pending = pending.expect("a helper is running with no window yet");
     drop(lease);
@@ -74,7 +74,7 @@ fn a_window_a_spawned_helper_maps_after_the_settle_is_given_back_once_the_lease_
 fn a_watch_that_ignores_spawned_helpers_ends_with_the_window_still_in_front() {
     let desk = Arc::new(Desk::new(true));
     let mapper = map_child_window_after(&desk, 400);
-    let (outcome, pending, _lease) = run(&desk, false, 5_000);
+    let (outcome, pending, _lease) = run(&desk, HelperWait::Never, 5_000);
     assert_eq!((outcome, pending.is_none()), (FrontOutcome::Clean, true));
     mapper.join().unwrap();
     assert_eq!(
@@ -93,7 +93,7 @@ fn an_action_that_spawns_nothing_ends_at_dispatch_plus_the_settle() {
         &desk,
         InteractionPolicy::headless(),
         &lease,
-        watch(true),
+        watch(HelperWait::AfterAction),
         |mark| mark.dispatched(),
     )
     .unwrap();
@@ -111,7 +111,7 @@ fn an_action_that_spawns_nothing_ends_at_dispatch_plus_the_settle() {
 #[test]
 fn a_quiet_window_of_a_spawned_helper_ends_the_watch_at_seen_plus_the_settle() {
     let desk = Arc::new(Desk::new(true));
-    let (_, pending, lease) = run(&desk, true, 5_000);
+    let (_, pending, lease) = run(&desk, HelperWait::AfterAction, 5_000);
     drop(lease);
     let quiet = Arc::clone(&desk);
     std::thread::spawn(move || {
@@ -135,7 +135,7 @@ fn a_quiet_window_of_a_spawned_helper_ends_the_watch_at_seen_plus_the_settle() {
 #[test]
 fn a_helper_that_exits_without_a_window_ends_the_watch() {
     let desk = Arc::new(Desk::new(true));
-    let (outcome, pending, lease) = run(&desk, true, 5_000);
+    let (outcome, pending, lease) = run(&desk, HelperWait::AfterAction, 5_000);
     assert_eq!(outcome, FrontOutcome::Clean);
     drop(lease);
     let ends = Arc::clone(&desk);
@@ -153,7 +153,7 @@ fn a_helper_that_exits_without_a_window_ends_the_watch() {
 #[test]
 fn a_helper_still_running_at_the_command_deadline_is_reported_as_pending() {
     let desk = Arc::new(Desk::new(true));
-    let (_, pending, lease) = run(&desk, true, 700);
+    let (_, pending, lease) = run(&desk, HelperWait::AfterAction, 700);
     drop(lease);
     let started = Instant::now();
     let resolution = pending.unwrap().finish(&*desk);
@@ -170,7 +170,7 @@ fn an_intrusion_while_the_post_release_reads_run_is_given_back_when_it_is_seen()
         &*desk,
         InteractionPolicy::headless(),
         &lease,
-        watch(true),
+        watch(HelperWait::AfterAction),
         |mark| mark.dispatched(),
     )
     .unwrap();
@@ -198,7 +198,7 @@ fn an_intrusion_while_the_post_release_reads_run_is_given_back_when_it_is_seen()
 fn the_watch_around_post_release_work_adds_no_time_when_the_work_outlasts_the_settle() {
     let desk = Desk::new(true);
     let lease = lease_of(&desk, 5_000);
-    let mut cfg = watch(true);
+    let mut cfg = watch(HelperWait::AfterAction);
     cfg.settle = Duration::from_millis(450);
     let (_, _, pending) =
         guarded_deferred(&desk, InteractionPolicy::headless(), &lease, cfg, |mark| {
@@ -230,7 +230,7 @@ fn a_window_of_a_process_a_launch_spawned_is_given_back_while_the_launch_still_r
         FrontWatch {
             target: FrontTarget::program("launcher-script"),
             settle: Duration::from_millis(60),
-            after_release: false,
+            helper_wait: HelperWait::Never,
         },
         |mark| {
             mark.dispatched();

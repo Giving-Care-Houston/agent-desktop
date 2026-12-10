@@ -74,7 +74,7 @@ pub(crate) fn execute_verified_deferred(
         crate::system::front_guard::FrontWatch {
             target,
             settle: ACTION_SETTLE,
-            after_release: true,
+            helper_wait: crate::system::front_guard::HelperWait::AfterAction,
         },
         |mark| run_verified_action(adapter, handle, request, lease, mark),
     )?;

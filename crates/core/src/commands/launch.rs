@@ -61,7 +61,7 @@ pub fn execute(
         crate::system::front_guard::FrontWatch {
             target: crate::system::front_target::FrontTarget::program(&app),
             settle: LAUNCH_SETTLE,
-            after_release: true,
+            helper_wait: crate::system::front_guard::HelperWait::AfterLaunch,
         },
         |mark| {
             let launched = adapter.launch_app(&app, &options, lease);

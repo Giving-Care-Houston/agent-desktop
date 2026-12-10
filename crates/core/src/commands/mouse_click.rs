@@ -83,7 +83,7 @@ fn window_click(
         crate::system::front_guard::FrontWatch {
             target,
             settle: WINDOW_CLICK_SETTLE,
-            after_release: true,
+            helper_wait: crate::system::front_guard::HelperWait::AfterAction,
         },
         |_| adapter.mouse_click_for_window(window_id, event, policy, &lease),
     )?;

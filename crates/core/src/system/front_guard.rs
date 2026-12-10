@@ -40,8 +40,32 @@ pub(crate) struct FrontWatch {
     /// How long the guard keeps watching after the command returns.
     pub settle: Duration,
     /// Whether the watch goes on after the closure returns, beside the work
-    /// the caller owes once it has released the lease (see [`FrontPending`]).
-    pub after_release: bool,
+    /// the caller owes once it has released the lease, and for how long it
+    /// waits for the window of a helper (see [`FrontPending`]).
+    pub helper_wait: HelperWait,
+}
+
+/// How long the watch outlives the lease for a spawned helper that has shown no
+/// window. An action's helper that is still windowless after a short grace is
+/// taken for a worker that never maps one. A launched application may map its
+/// first window seconds later, so a launch waits much longer. Either wait is
+/// capped by the command's deadline.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum HelperWait {
+    /// The watch ends with the closure and the settle.
+    Never,
+    AfterAction,
+    AfterLaunch,
+}
+
+impl HelperWait {
+    pub(super) fn grace(self) -> Option<Duration> {
+        match self {
+            Self::Never => None,
+            Self::AfterAction => Some(Duration::from_millis(500)),
+            Self::AfterLaunch => Some(Duration::from_secs(10)),
+        }
+    }
 }
 
 /// Runs `command` under the guard and drops any watch that outlives it. See
@@ -119,11 +143,14 @@ pub(crate) fn guarded_deferred<T>(
         returned: &returned,
     }
     .at(watch.settle);
-    let pending = (watch.after_release && !machine.is_over())
-        .then(|| {
-            ends_at.map(|ends_at| FrontPending::start(machine, shared, lease.deadline(), ends_at))
-        })
-        .flatten();
+    let pending = watch
+        .helper_wait
+        .grace()
+        .filter(|_| !machine.is_over())
+        .zip(ends_at)
+        .map(|(grace, ends_at)| {
+            FrontPending::start(machine, shared, lease.deadline(), ends_at, grace)
+        });
     Ok((value, outcome, pending))
 }
 
@@ -314,3 +341,7 @@ mod child_tests;
 #[cfg(test)]
 #[path = "front_guard_unfocused_tests.rs"]
 mod unfocused_tests;
+
+#[cfg(test)]
+#[path = "front_guard_helper_tests.rs"]
+mod helper_tests;
