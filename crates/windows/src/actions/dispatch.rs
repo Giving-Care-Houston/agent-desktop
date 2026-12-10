@@ -24,7 +24,7 @@ mod imp {
     use crate::actions::disclosure::disclosure_steps;
     use crate::actions::focus::focus_element;
     use crate::actions::physical_click::{
-        double_click_steps, right_click_steps, triple_click_steps,
+        ClickSpec, double_click_steps, physical_click_steps, right_click_steps, triple_click_steps,
     };
     use crate::actions::physical_keyboard::{
         press_key_element_steps, press_key_global, type_text_steps,
@@ -51,12 +51,16 @@ mod imp {
         corroborate_verified_process(element)?;
         match &request.action {
             Action::Click => {
-                let steps = click_steps(
-                    element,
-                    request.policy,
-                    deadline,
-                    ClickActivationPolicy::ClassifiedByRef,
-                )?;
+                let steps = if request.policy.is_headed() {
+                    click_steps_physical(element, &request, deadline)?
+                } else {
+                    click_steps(
+                        element,
+                        request.policy,
+                        deadline,
+                        ClickActivationPolicy::ClassifiedByRef,
+                    )?
+                };
                 Ok(ActionResult::from_execution(&request.action, steps))
             }
             Action::SetFocus => focus_element(element, &request, deadline),
@@ -144,6 +148,23 @@ mod imp {
                 Ok(ActionResult::from_execution(&request.action, steps))
             }
         }
+    }
+
+    fn click_steps_physical(
+        element: &crate::tree::element::UIAElement,
+        request: &ActionRequest,
+        deadline: Deadline,
+    ) -> Result<Vec<agent_desktop_core::ActionStep>, AdapterError> {
+        physical_click_steps(
+            element,
+            ClickSpec {
+                button: agent_desktop_core::MouseButton::Left,
+                count: 1,
+            },
+            request.policy,
+            deadline,
+            request.verified_point(),
+        )
     }
 
     fn null_handle_action(
