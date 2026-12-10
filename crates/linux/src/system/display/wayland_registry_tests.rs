@@ -220,3 +220,75 @@ fn unplugging_a_real_output_invalidates_the_record() {
         std::thread::sleep(Duration::from_millis(50));
     }
 }
+
+#[test]
+fn the_peer_of_a_socket_path_is_the_process_that_listens_there() {
+    let scratch = ScratchDir::new("registry-peer");
+    let socket = scratch.join("wayland-0");
+    let _listener = UnixListener::bind(&socket).expect("this process listens");
+    assert_eq!(
+        socket_peer_pid(&socket, deadline(500)),
+        Some(std::process::id())
+    );
+}
+
+#[test]
+fn a_symlink_to_the_display_socket_names_no_peer() {
+    let scratch = ScratchDir::new("registry-symlink");
+    let socket = scratch.join("wayland-0");
+    let link = scratch.join("wayland-link");
+    let _listener = UnixListener::bind(&socket).expect("this process listens");
+    std::os::unix::fs::symlink(&socket, &link).expect("the link is made");
+    assert_eq!(socket_peer_pid(&link, deadline(500)), None);
+    assert_eq!(
+        socket_peer_pid(&socket, deadline(500)),
+        Some(std::process::id())
+    );
+}
+
+/// Hands `link` to another user where this process may, so the link belongs to
+/// no privileged owner and the walker must refuse it.
+fn plant_by_a_foreign_owner(link: &std::path::Path) {
+    if rustix::process::getuid() != rustix::fs::Uid::ROOT {
+        return;
+    }
+    let _ = rustix::fs::chownat(
+        rustix::fs::CWD,
+        link,
+        Some(rustix::fs::Uid::from_raw(65_534)),
+        Some(rustix::fs::Gid::from_raw(65_534)),
+        rustix::fs::AtFlags::SYMLINK_NOFOLLOW,
+    );
+}
+
+#[test]
+fn a_symlinked_ancestor_is_followed_only_when_root_owns_the_link() {
+    use std::os::unix::fs::MetadataExt;
+    let scratch = ScratchDir::new("registry-ancestor-link");
+    let real = scratch.join("real");
+    std::fs::create_dir(&real).expect("the real directory");
+    let socket = real.join("wayland-0");
+    let _listener = UnixListener::bind(&socket).expect("this process listens");
+    let link = scratch.join("linked");
+    std::os::unix::fs::symlink(&real, &link).expect("the link is made");
+    plant_by_a_foreign_owner(&link);
+    let root_owned = std::fs::symlink_metadata(&link).expect("the link").uid() == 0;
+    assert_eq!(
+        socket_peer_pid(&link.join("wayland-0"), deadline(500)) == Some(std::process::id()),
+        root_owned,
+        "a symlinked directory is followed only when root owns the link"
+    );
+    assert_eq!(
+        socket_peer_pid(&socket, deadline(500)),
+        Some(std::process::id())
+    );
+}
+
+#[test]
+fn a_path_nobody_listens_on_names_no_peer() {
+    let scratch = ScratchDir::new("registry-no-peer");
+    assert_eq!(
+        socket_peer_pid(&scratch.join("wayland-0"), deadline(500)),
+        None
+    );
+}

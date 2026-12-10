@@ -4,7 +4,7 @@
 //! refused connection and a broken stream are "no answer"; a global removed
 //! while the connection lives marks the record invalid, so the caller starts a
 //! new epoch.
-use std::os::fd::{AsFd, BorrowedFd};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -20,6 +20,7 @@ use wayland_client::protocol::wl_registry::{self, WlRegistry};
 use wayland_client::{Connection, Dispatch, EventQueue, QueueHandle};
 
 use super::display_error::{DisplayCause, display_cause_error};
+use super::endpoint_socket;
 
 /// One advertised global: its registry name, interface and version.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -133,13 +134,20 @@ fn wait_for(
 }
 
 /// Connects to `path` without blocking past `deadline`. `Ok(None)` is a path
-/// that names no socket, a socket nobody listens on, or a connection the
-/// kernel refused; the deadline running out is the silent cause.
+/// that is not a socket file reached through directories a session may use, a
+/// socket nobody listens on, or a connection the kernel refused; the deadline
+/// running out is the silent cause. The connection is made through the
+/// descriptor of the socket that was verified, so another file cannot be put in
+/// its place between the check and the connect.
 pub(crate) fn connect_bounded(
     path: &Path,
     deadline: Deadline,
 ) -> Result<Option<UnixStream>, AdapterError> {
-    let Ok(address) = SocketAddrUnix::new(path) else {
+    let Some(verified) = endpoint_socket::open_socket(path) else {
+        return Ok(None);
+    };
+    let bound = PathBuf::from(format!("/proc/self/fd/{}", verified.as_raw_fd()));
+    let Ok(address) = SocketAddrUnix::new(&bound) else {
         return Ok(None);
     };
     let Ok(socket) = socket_with(
@@ -163,6 +171,14 @@ pub(crate) fn connect_bounded(
         Err(_) => return Ok(None),
     }
     Ok(Some(UnixStream::from(socket)))
+}
+
+/// The pid the kernel attests at the other end of `path`: the process that
+/// accepts connections on that exact socket file. `None` is a path that names
+/// no socket file, or a socket nobody answers at.
+pub(crate) fn socket_peer_pid(path: &Path, deadline: Deadline) -> Option<u32> {
+    let stream = connect_bounded(path, deadline).ok().flatten()?;
+    endpoint_socket::attested_pid(&stream)
 }
 
 /// Opens the registry over `path`, or `None` where nothing answers there.

@@ -8,7 +8,6 @@ use std::time::Duration;
 use agent_desktop_core::{AdapterError, Deadline, DeliverySemantics, ErrorCode};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::Errno;
-use rustix::net::sockopt;
 use serde_json::json;
 use wayland_client::backend::WaylandError;
 use wayland_client::protocol::wl_callback::{self, WlCallback};
@@ -18,6 +17,7 @@ use wayland_client::protocol::wl_seat::{self, WlSeat};
 use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle};
 
 use crate::input::held_scope::HeldScope;
+use crate::system::display::endpoint_socket;
 use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
 use crate::system::display::wayland_registry::connect_bounded;
 use crate::system::process::process_facts;
@@ -314,11 +314,8 @@ impl Link {
             .poll_fd()
             .try_clone_to_owned()
             .map_err(|_| unrecorded())?;
-        let owner = sockopt::socket_peercred(&fd)
-            .ok()
-            .and_then(|credentials| {
-                process_facts::peer_instance(credentials.pid.as_raw_nonzero().get() as u32)
-            })
+        let owner = endpoint_socket::attested_pid(&fd)
+            .and_then(process_facts::peer_instance)
             .ok_or_else(unrecorded)?;
         let endpoint = rustix::net::getpeername(&fd)
             .ok()

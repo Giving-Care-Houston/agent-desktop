@@ -100,6 +100,35 @@ fn an_eis_socket_from_the_compositor_peer_is_accepted() {
     verify_eis_peer_for(&fd, &caps, live()).expect("the compositor's own peer is accepted");
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn an_eis_peer_that_only_squats_an_abstract_alias_is_refused() {
+    use std::os::linux::net::SocketAddrExt;
+    use std::os::unix::net::SocketAddr;
+    let dir = ScratchDir::new("eis-peer-alias");
+    let socket = dir.join("wayland-0");
+    let name = socket.to_str().expect("utf8 path").as_bytes().to_vec();
+    let _alias =
+        UnixListener::bind_addr(&SocketAddr::from_abstract_name(&name).expect("an abstract name"))
+            .expect("the alias binds");
+    let caps = wayland(&socket);
+    let (client, mut server) = UnixStream::pair().expect("a socket pair");
+    let fd = OwnedFd::from(client);
+    let error = verify_eis_peer_for(&fd, &caps, live())
+        .expect_err("a peer that only squats the display name is refused");
+    refused(&error);
+    assert_eq!(
+        error.details.expect("details")["owner_pid"],
+        std::process::id()
+    );
+    server.set_nonblocking(true).expect("nonblocking");
+    let mut byte = [0u8; 1];
+    match server.read(&mut byte) {
+        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+        other => panic!("the refused peer received {other:?}"),
+    }
+}
+
 #[test]
 fn an_eis_socket_without_a_wayland_display_fails_closed() {
     let caps =

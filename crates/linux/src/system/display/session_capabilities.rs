@@ -1,7 +1,7 @@
 //! What this session's endpoints answer. One record is built per endpoint epoch, and every route is chosen from it.
 
 use std::ffi::OsString;
-use std::os::unix::fs::{FileTypeExt, MetadataExt};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -10,6 +10,7 @@ use agent_desktop_core::{AdapterError, Deadline};
 
 pub(crate) use super::display_error::DisplayCause;
 use super::display_error::display_cause_error;
+use super::endpoint_socket;
 use super::finished;
 use super::session_generation::failure;
 use super::session_services::{Facts, Service, ServiceMemo, read_live};
@@ -32,7 +33,6 @@ pub(crate) fn running_in_sandbox_guest() -> bool {
 
 const UNIX_TABLE: &str = "/proc/net/unix";
 const X11_SOCKET_DIR: &str = "/tmp/.X11-unix";
-const LISTENING: u32 = 0x0001_0000;
 
 /// The raw endpoint values and the identity of each endpoint socket file.
 /// Equal scopes are one epoch. An empty value counts as unset (L13-2).
@@ -324,49 +324,31 @@ impl SessionCapabilities {
     }
 }
 
-fn is_listening(table: &str, path: &str) -> bool {
-    let abstract_path = format!("@{path}");
-    table.lines().skip(1).any(|line| {
-        let fields: Vec<&str> = line.split_whitespace().collect();
-        let bound = fields
-            .last()
-            .is_some_and(|name| *name == path || *name == abstract_path);
-        let flags = fields
-            .get(3)
-            .and_then(|flags| u32::from_str_radix(flags, 16).ok());
-        bound && fields.len() >= 8 && flags.is_some_and(|flags| flags & LISTENING != 0)
-    })
-}
-
-/// What the socket table and the file system say about a unix socket path: a
-/// listener is reachable, a socket file nobody listens on is refusing, and
-/// neither is missing.
-pub(super) fn reach_from(table: &str, path: &str, file_is_socket: bool) -> Reach {
-    if is_listening(table, path) {
+/// What the socket table and the file system say about a socket file: a
+/// listener is reachable, a socket file nobody listens on is refusing, and a
+/// path that is no socket file at all is missing. The table never overrides
+/// the file, so a row naming a path that is not a socket file proves nothing.
+pub(super) fn reach_from(table: &[u8], path: &Path, file_is_socket: bool) -> Reach {
+    if !file_is_socket {
+        return Reach::Missing;
+    }
+    if endpoint_socket::is_listening(table, path) {
         Reach::Connected
-    } else if file_is_socket {
-        Reach::Refused
     } else {
-        Reach::Missing
+        Reach::Refused
     }
 }
 
-/// Reads a socket table without requiring UTF-8. Socket names are raw bytes,
-/// so one name that is not UTF-8 must not discard the rows of every other
-/// socket.
-pub(crate) fn read_table(table: &Path) -> std::io::Result<String> {
-    std::fs::read(table).map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+/// The kernel's table of unix sockets, the one reader every caller shares. It
+/// is read as bytes because a socket name is raw bytes: one name that is not
+/// UTF-8 must not discard the rows of every other socket.
+pub(crate) fn unix_table() -> std::io::Result<Vec<u8>> {
+    std::fs::read(UNIX_TABLE)
 }
 
-/// The kernel's table of unix sockets, the one reader every caller shares.
-pub(crate) fn unix_table() -> std::io::Result<String> {
-    read_table(Path::new(UNIX_TABLE))
-}
-
-fn path_reach(path: &str) -> Reach {
-    let table = unix_table().unwrap_or_default();
-    let is_socket = std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_socket());
-    reach_from(&table, path, is_socket)
+fn path_reach(path: &Path) -> Reach {
+    let file_is_socket = endpoint_socket::open_socket(path).is_some();
+    reach_from(&unix_table().unwrap_or_default(), path, file_is_socket)
 }
 
 /// The number of a local display name, without any screen suffix (`:1`,
@@ -383,9 +365,9 @@ pub(super) fn local_number(display: &str) -> Option<&str> {
 /// some X servers reset the next client that connects right after it.
 pub(super) fn socket_reach(endpoint: Endpoint<'_>) -> Reach {
     match endpoint {
-        Endpoint::Wayland(socket) => path_reach(&socket.to_string_lossy()),
+        Endpoint::Wayland(socket) => path_reach(socket),
         Endpoint::X11(display) => match local_number(display) {
-            Some(number) => path_reach(&format!("{X11_SOCKET_DIR}/X{number}")),
+            Some(number) => path_reach(Path::new(&format!("{X11_SOCKET_DIR}/X{number}"))),
             None => Reach::Connected,
         },
     }

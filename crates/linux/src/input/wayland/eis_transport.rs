@@ -12,6 +12,7 @@ use super::eis_link::{Failure, ReisLink};
 use super::eis_session::{EisConnection, Reply, Request};
 use super::eis_wire::BusPortal;
 use crate::input::held_scope::{HeldScope, unrecorded};
+use crate::system::display::endpoint_socket;
 use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
 use crate::system::process::process_facts;
 use crate::system::process::protected::is_display_owner;
@@ -41,8 +42,8 @@ pub(super) fn verify_eis_peer(fd: &OwnedFd, deadline: Deadline) -> Result<(), Ad
 }
 
 /// Refuses unless the socket's peer owns the Wayland display of `caps`: a
-/// session that is not Wayland has no such peer, and an unreadable peer is
-/// refused too.
+/// session that is not Wayland has no such peer, and a peer the session cannot
+/// prove owns the display is refused too.
 pub(super) fn verify_eis_peer_for(
     fd: &OwnedFd,
     caps: &SessionCapabilities,
@@ -51,11 +52,10 @@ pub(super) fn verify_eis_peer_for(
     if !matches!(caps.desktop(), DesktopTransport::Wayland(_)) {
         return Err(not_compositor(None));
     }
-    let Ok(credentials) = rustix::net::sockopt::socket_peercred(fd) else {
+    let Some(pid) = endpoint_socket::attested_pid(fd) else {
         return Err(not_compositor(None));
     };
-    let pid = credentials.pid.as_raw_nonzero().get().unsigned_abs();
-    if is_display_owner(caps, pid, deadline)? {
+    if is_display_owner(caps, pid, deadline).unwrap_or(false) {
         return Ok(());
     }
     Err(not_compositor(Some(pid)))

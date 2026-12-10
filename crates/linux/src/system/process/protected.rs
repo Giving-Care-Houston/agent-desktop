@@ -7,9 +7,11 @@ use agent_desktop_core::{AdapterError, Deadline, DeliverySemantics};
 use crate::system::bus::bus_process::owner_process_id;
 use crate::system::bus::session_bus::SessionBus;
 use crate::system::display::display_error::display_cause_error;
+use crate::system::display::endpoint_socket;
 use crate::system::display::session_capabilities::{
     DesktopTransport, SessionCapabilities, unix_table,
 };
+use crate::system::display::wayland_registry;
 use crate::system::process::ownership::Ownership;
 use crate::system::process::process_facts;
 use crate::system::process::process_instance::same_run;
@@ -36,25 +38,33 @@ fn socket_of(caps: &SessionCapabilities) -> Result<PathBuf, AdapterError> {
     }
 }
 
-fn listening_inodes(socket: &std::path::Path) -> Result<HashSet<String>, AdapterError> {
+/// Who serves the display socket. A Wayland socket is answered only by the
+/// peer the kernel attests on a live connection: a listener the table still
+/// names after it was unlinked proves nothing about who serves it now, so a
+/// connection that names no peer is not an answer. An X11 socket is answered
+/// by the listeners of its own namespace, because probing an X server with a
+/// connection resets some of them.
+enum SocketOwner {
+    Peer(Option<u32>),
+    Inodes(HashSet<String>),
+}
+
+fn endpoint_owner(
+    caps: &SessionCapabilities,
+    deadline: Deadline,
+) -> Result<SocketOwner, AdapterError> {
+    let socket = socket_of(caps)?;
+    if matches!(caps.desktop(), DesktopTransport::Wayland(_)) {
+        return Ok(SocketOwner::Peer(wayland_registry::socket_peer_pid(
+            &socket, deadline,
+        )));
+    }
     let table = unix_table().map_err(|_| unknown())?;
-    let path = socket.to_str().ok_or_else(unknown)?;
-    let abstract_path = format!("@{path}");
-    let inodes: HashSet<String> = table
-        .lines()
-        .skip(1)
-        .filter_map(|line| {
-            let words: Vec<_> = line.split_whitespace().collect();
-            let bound = words.get(7..)?.join(" ");
-            let flags = u32::from_str_radix(words.get(3)?, 16).ok()?;
-            ((bound == path || bound == abstract_path) && flags & 0x0001_0000 != 0)
-                .then(|| format!("socket:[{}]", words[6]))
-        })
-        .collect();
+    let inodes = endpoint_socket::listening_inodes(&table, &socket);
     if inodes.is_empty() {
         return Err(unknown());
     }
-    Ok(inodes)
+    Ok(SocketOwner::Inodes(inodes))
 }
 
 fn holds_any(pid: u32, inodes: &HashSet<String>) -> Result<bool, AdapterError> {
@@ -63,15 +73,25 @@ fn holds_any(pid: u32, inodes: &HashSet<String>) -> Result<bool, AdapterError> {
 
 #[cfg(test)]
 fn owns_socket(pid: u32, socket: &std::path::Path) -> Result<bool, AdapterError> {
-    holds_any(pid, &listening_inodes(socket)?)
+    let table = unix_table().map_err(|_| unknown())?;
+    let inodes = endpoint_socket::listening_inodes(&table, socket);
+    Ok(!inodes.is_empty() && holds_any(pid, &inodes)?)
+}
+
+#[cfg(test)]
+fn owns_endpoint(pid: u32, socket: &std::path::Path) -> Result<bool, AdapterError> {
+    let caps = SessionCapabilities::for_test(DesktopTransport::Wayland(socket.to_path_buf()), None);
+    let deadline = Deadline::after(10_000).expect("a deadline");
+    DisplayOwner::read(&caps, deadline).is_owner(pid)
 }
 
 /// What names the display server's owner, read once and then asked about any
-/// number of processes: the listeners of the display socket and, on X11, the
-/// owner of the window manager's supporting window.
+/// number of processes: the peer that serves the display socket, or on X11 the
+/// listeners of its socket and the owner of the window manager's supporting
+/// window.
 pub(in crate::system) struct DisplayOwner<'a> {
     caps: &'a SessionCapabilities,
-    sockets: Result<HashSet<String>, AdapterError>,
+    sockets: Result<SocketOwner, AdapterError>,
     x11: bool,
     manager: OnceCell<Result<Option<u32>, AdapterError>>,
     deadline: Deadline,
@@ -82,7 +102,7 @@ impl<'a> DisplayOwner<'a> {
         let x11 = matches!(caps.desktop(), DesktopTransport::X11Native(_));
         Self {
             caps,
-            sockets: socket_of(caps).and_then(|socket| listening_inodes(&socket)),
+            sockets: endpoint_owner(caps, deadline),
             x11,
             manager: OnceCell::new(),
             deadline,
@@ -90,7 +110,10 @@ impl<'a> DisplayOwner<'a> {
     }
 
     pub(in crate::system) fn is_owner(&self, pid: u32) -> Result<bool, AdapterError> {
-        let inodes = self.sockets.as_ref().map_err(Clone::clone)?;
+        let inodes = match self.sockets.as_ref().map_err(Clone::clone)? {
+            SocketOwner::Peer(peer) => return Ok(*peer == Some(pid)),
+            SocketOwner::Inodes(inodes) => inodes,
+        };
         if holds_any(pid, inodes)? {
             return Ok(true);
         }
@@ -104,6 +127,15 @@ impl<'a> DisplayOwner<'a> {
             Ok(owner) => Ok(*owner == Some(pid)),
             Err(error) => Err(error.clone()),
         }
+    }
+
+    /// Whether the session names who serves the display, so an answer about a
+    /// process is a proof and not a fact that could not be read.
+    pub(in crate::system) fn names_owner(&self) -> bool {
+        matches!(
+            self.sockets.as_ref(),
+            Ok(SocketOwner::Peer(Some(_)) | SocketOwner::Inodes(_))
+        )
     }
 }
 
@@ -254,7 +286,11 @@ pub(crate) fn ownership(
     if !instance_matches() {
         return Err(unknown());
     }
-    let display_owner = is_display_owner(caps, pid, deadline)?;
+    let owner = DisplayOwner::read(caps, deadline);
+    if !owner.names_owner() {
+        return Err(unknown());
+    }
+    let display_owner = owner.is_owner(pid)?;
     if !instance_matches() {
         return Err(unknown());
     }

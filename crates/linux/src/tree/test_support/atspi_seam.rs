@@ -103,6 +103,17 @@ impl AtspiSeam {
         self.directory.0.join("run")
     }
 
+    /// Serves a display socket in this process and names it for the child, so
+    /// the child's session proves this process as the owner of its display.
+    /// The caller keeps the listener alive for as long as the child runs.
+    pub(crate) fn serve_display(&self) -> (std::os::unix::net::UnixListener, (String, String)) {
+        let socket = self.runtime_dir().join("wayland-0");
+        let listener =
+            std::os::unix::net::UnixListener::bind(&socket).expect("the display socket binds");
+        let variable = ("WAYLAND_DISPLAY".to_owned(), socket.display().to_string());
+        (listener, variable)
+    }
+
     fn frame_lines(&self) -> String {
         let mut lines = String::new();
         for (app, frames) in self.frames.iter().enumerate() {

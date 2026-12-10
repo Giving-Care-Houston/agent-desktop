@@ -170,6 +170,7 @@ mod tests;
 
 pub(crate) mod backend;
 pub(crate) mod display_error;
+pub(crate) mod endpoint_socket;
 pub(crate) mod session_capabilities;
 mod session_generation;
 pub(crate) mod session_route;

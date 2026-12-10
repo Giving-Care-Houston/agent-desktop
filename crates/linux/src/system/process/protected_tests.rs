@@ -210,3 +210,43 @@ fn a_non_utf8_socket_name_does_not_hide_the_listener_that_owns_a_socket() {
     std::fs::remove_file(path).unwrap();
     assert!(own.unwrap());
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_wayland_display_with_no_attested_peer_owns_nothing() {
+    let workspace = crate::system::test_support::scratch_dir::ScratchDir::new("ad-owner-no-peer");
+    let path = workspace.join("wayland-0");
+    let _listener = UnixListener::bind(&path).expect("the display listens");
+    let table = unix_table().expect("the table reads");
+    assert!(
+        crate::system::display::endpoint_socket::is_listening(&table, &path),
+        "the listener is in the table, so only the peer can answer"
+    );
+    let caps = SessionCapabilities::for_test(DesktopTransport::Wayland(path.clone()), None);
+    let owner = DisplayOwner {
+        caps: &caps,
+        sockets: Ok(SocketOwner::Peer(None)),
+        x11: false,
+        manager: std::cell::OnceCell::new(),
+        deadline: Deadline::after(1_000).expect("a deadline"),
+    };
+    assert!(!owner.is_owner(std::process::id()).unwrap());
+    assert!(!owner.names_owner());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn the_display_socket_peer_names_the_process_that_listens() {
+    let workspace = crate::system::test_support::scratch_dir::ScratchDir::new("ad-owner-peer");
+    let path = workspace.join("wayland-0");
+    let listener = UnixListener::bind(&path).expect("the display listens");
+    assert!(owns_endpoint(std::process::id(), &path).unwrap());
+    let mut child = std::process::Command::new("/bin/sleep")
+        .arg("30")
+        .spawn()
+        .unwrap();
+    assert!(!owns_endpoint(child.id(), &path).unwrap());
+    child.kill().unwrap();
+    child.wait().unwrap();
+    drop(listener);
+}

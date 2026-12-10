@@ -17,6 +17,7 @@ use super::eis::{
     Area, CAP_BUTTON, CAP_KEYBOARD, CAP_POINTER, CAP_POINTER_ABSOLUTE, CAP_SCROLL, Emit, LinkEvent,
     resolve,
 };
+use crate::system::display::endpoint_socket;
 
 const CLIENT_NAME: &str = "agent-desktop";
 const HANDSHAKE_SLICE: Duration = Duration::from_millis(100);
@@ -160,9 +161,8 @@ impl ReisLink {
     }
 
     pub(crate) fn peer_pid(&self) -> Result<u32, std::io::Error> {
-        rustix::net::sockopt::socket_peercred(&self.context)
-            .map(|credentials| credentials.pid.as_raw_nonzero().get().unsigned_abs())
-            .map_err(std::io::Error::from)
+        endpoint_socket::attested_pid(&self.context)
+            .ok_or_else(|| std::io::Error::other("the input socket names no peer"))
     }
 
     fn absolute_device_on(&self, target: &Emit) -> Result<(Device, (f32, f32)), Failure> {

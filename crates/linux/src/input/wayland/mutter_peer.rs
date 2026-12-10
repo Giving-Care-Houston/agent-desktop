@@ -268,7 +268,8 @@ pub(super) fn run(
             configure(&script);
             let peer = serve(seam.session_address(), &script);
             *slot.lock().expect("slot") = Some(script);
-            (peer, Vec::new())
+            let (listener, display) = seam.serve_display();
+            ((peer, listener), vec![display])
         },
         check,
     );

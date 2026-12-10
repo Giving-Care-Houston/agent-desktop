@@ -115,6 +115,36 @@ fn no_call_reaches_an_input_service_owned_by_a_process_other_than_the_compositor
     }
 }
 
+fn listen_abstract_alias(path: &std::path::Path) -> Listener {
+    use std::os::linux::net::SocketAddrExt;
+    use std::os::unix::net::SocketAddr;
+    let name = path.to_str().expect("utf8 path").as_bytes().to_vec();
+    Box::new(
+        UnixListener::bind_addr(&SocketAddr::from_abstract_name(&name).expect("an abstract name"))
+            .expect("the alias binds"),
+    )
+}
+
+#[test]
+fn no_call_reaches_an_input_service_named_by_an_abstract_alias_of_the_compositor_socket() {
+    let calls = run(
+        "no_call_reaches_an_input_service_named_by_an_abstract_alias_of_the_compositor_socket",
+        listen_abstract_alias,
+        || {
+            let error = send_chunks(&[tap()], &mut || Ok(()), live())
+                .expect_err("a session proven only by an abstract name has no compositor");
+            assert_eq!(error.code, ErrorCode::ActionNotSupported);
+            assert_eq!(error.disposition, DeliverySemantics::not_delivered());
+            let details = error.details.expect("details");
+            assert_eq!(details["cause"], "input_service_not_compositor");
+            assert_eq!(details["physical_delivery_started"], false);
+        },
+    );
+    if !in_child() {
+        assert!(calls.is_empty(), "{calls:?}");
+    }
+}
+
 const SERVICE: &str = "org.gnome.Mutter.RemoteDesktop";
 
 fn bus_daemon_call<B>(
