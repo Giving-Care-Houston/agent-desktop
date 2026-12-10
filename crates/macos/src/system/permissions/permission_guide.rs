@@ -1,11 +1,11 @@
-use agent_desktop_core::AdapterError;
+use agent_desktop_core::{AdapterError, Deadline};
 use std::ffi::{CString, c_char};
 use std::fs::File;
 use std::os::fd::AsRawFd;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const STEPS_ENV: &str = "AGENT_DESKTOP_PERMISSION_GUIDE";
 const HOST_ENV: &str = "AGENT_DESKTOP_PERMISSION_GUIDE_HOST";
@@ -35,7 +35,7 @@ pub(crate) fn start() -> Result<&'static str, AdapterError> {
             );
         }
     };
-    let executable = std::env::current_exe().map_err(|error| {
+    let executable = guide_executable().map_err(|error| {
         AdapterError::internal("Could not locate the agent-desktop executable")
             .with_platform_detail(error.to_string())
     })?;
@@ -83,6 +83,16 @@ fn run_child(steps: &str) -> bool {
     unsafe { agent_desktop_permission_guide_run(steps, host.as_ptr(), granted) == 0 }
 }
 
+/// The real executable, never an npm symlink: TCC records a grant against
+/// the file it resolves to, so a symlink path in the list never matches.
+fn guide_executable() -> std::io::Result<PathBuf> {
+    resolve_executable(&std::env::current_exe()?)
+}
+
+fn resolve_executable(path: &Path) -> std::io::Result<PathBuf> {
+    std::fs::canonicalize(path)
+}
+
 /// Each poll runs in a fresh process, because a long-lived process keeps the
 /// Screen Recording answer it read at launch.
 extern "C" fn granted(step: u8) -> bool {
@@ -93,12 +103,14 @@ extern "C" fn granted(step: u8) -> bool {
     command
         .env_remove(STEPS_ENV)
         .env(PROBE_ENV, step.to_string());
-    crate::system::process::run_with_deadline(
-        &mut command,
-        "macOS permission guide probe",
-        Instant::now() + PROBE_TIMEOUT,
-    )
-    .is_ok_and(|output| output.status.success())
+    Deadline::from_duration(PROBE_TIMEOUT).is_ok_and(|deadline| {
+        crate::system::process::run_with_deadline(
+            &mut command,
+            "macOS permission guide probe",
+            deadline,
+        )
+        .is_ok_and(|output| output.status.success())
+    })
 }
 
 fn probe(step: &str) -> bool {

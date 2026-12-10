@@ -1,4 +1,5 @@
 use super::*;
+use std::time::Instant;
 
 fn detached_sleep() -> i32 {
     let launched = Command::new("/bin/sh")
@@ -58,6 +59,22 @@ fn lock_released_within(path: &Path, limit: Duration) -> bool {
         }
         std::thread::sleep(Duration::from_millis(5));
     }
+}
+
+#[test]
+fn a_guide_without_an_app_ancestor_offers_the_resolved_executable_not_a_symlink() {
+    let directory =
+        std::env::temp_dir().join(format!("agent-desktop-guide-exe-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let actual = directory.join("agent-desktop-native");
+    let npm = directory.join("agent-desktop");
+    std::fs::write(&actual, b"executable").unwrap();
+    std::os::unix::fs::symlink(&actual, &npm).unwrap();
+    assert_eq!(
+        resolve_executable(&npm).unwrap(),
+        actual.canonicalize().unwrap()
+    );
+    std::fs::remove_dir_all(directory).unwrap();
 }
 
 #[test]

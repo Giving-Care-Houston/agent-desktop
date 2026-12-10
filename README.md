@@ -42,7 +42,7 @@ Each command prints one JSON envelope. A trimmed snapshot:
 
 ```json
 {
-  "version": "2.6",
+  "version": "2.7",
   "ok": true,
   "command": "snapshot",
   "data": {
@@ -121,7 +121,7 @@ Retry a failed command only when `error.disposition.retry` is `safe`. See [JSON 
 { "mcpServers": { "agent-desktop": { "command": "agent-desktop", "args": ["mcp"] } } }
 ```
 
-Global flags given to `mcp`, such as `--session`, `--headed` or `--trace`, apply to every call except `sandbox exec`, whose guest command takes its own flags.
+Global flags given to `mcp`, such as `--session`, `--headed` or `--trace`, apply to every call except `sandbox exec`, whose guest command takes its own flags. A server started without `--session` acts in the session its own `desktop_session_start` created, until `desktop_session_end` or exit.
 
 ## Commands
 
@@ -149,6 +149,7 @@ agent-desktop has 61 command names, 57 operational commands. The other four (`ke
 | [Linux](https://agent-browser.dev/desktop/platforms/linux) | Ubuntu 24.04 or later, x86_64 or aarch64, X11 or Wayland | AT-SPI |
 
 Each platform page lists what works headless, what needs `--headed`, and what refuses.
+On Linux, pending portal requests block input to an unproven recipient, even when the requester has focus or the backend has no showing window. The user answers consent dialogs.
 
 ## C library
 

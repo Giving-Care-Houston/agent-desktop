@@ -36,7 +36,7 @@ pub(super) fn author_protected_three_principal_dacl(
     let acl_len = ACL_HEADER_LEN
         + principals
             .iter()
-            .map(|sid| ACE_FIXED_LEN + sid_len(sid))
+            .map(|sid| ACE_FIXED_LEN + sid.len())
             .sum::<usize>();
     let mut storage = vec![0_u64; acl_len.div_ceil(size_of::<u64>())];
     let acl_ptr = storage.as_mut_ptr().cast::<ACL>();
@@ -81,10 +81,6 @@ pub(super) fn author_protected_three_principal_dacl(
     Ok(())
 }
 
-fn sid_len(sid: &SidBuffer) -> usize {
-    unsafe { windows_sys::Win32::Security::GetLengthSid(sid.as_psid()) as usize }
-}
-
 /// `true` only when every ACE on `acl` is an `ACCESS_ALLOWED_ACE` whose SID
 /// matches one of the three accepted principals - any other ACE type
 /// (deny, audit, a fourth principal) fails the read-back closed.
@@ -122,7 +118,7 @@ pub(super) fn dacl_grants_only(acl: *const ACL, accepted: &[&SidBuffer]) -> std:
             return Ok(false);
         }
         let sid_ptr = unsafe { ace_ptr.cast::<u8>().add(ACE_FIXED_LEN) }.cast();
-        let sid = SidBuffer::copied_from_valid(sid_ptr)?;
+        let sid = unsafe { SidBuffer::copied_from_valid(sid_ptr) }?;
         if !accepted.iter().any(|candidate| candidate.matches(&sid)) {
             return Ok(false);
         }

@@ -296,10 +296,156 @@ enum Transport {
 #endif
 }
 
+/// The account's signing key. Every step opens with `O_NOFOLLOW` and checks the owner and the mode with `fstat`,
+/// because a key path another guest account can replace, read, or point elsewhere hands the host a key that is not
+/// this account's.
+enum KeyStore {
+    static let components = ["Library", "Application Support", "agent-desktop-guest"]
+    static let fileName = "key"
+    static let keyBytes = 32
+
+    enum Stored {
+        case missing
+        case unusable
+        case key(Data)
+    }
+
+    static func loadOrCreate() -> Curve25519.Signing.PrivateKey? {
+        guard let directory = openDirectory() else { return nil }
+        defer { close(directory) }
+        switch readKey(in: directory) {
+        case let .key(stored):
+            return try? Curve25519.Signing.PrivateKey(rawRepresentation: stored)
+        case .unusable:
+            return nil
+        case .missing:
+            return createKey(in: directory)
+        }
+    }
+
+    /// Walks the components below the home one at a time, creating a missing one with mode 0700, and refuses a
+    /// symlink, a directory another account owns, or a leaf directory others can open.
+    private static func openDirectory() -> Int32? {
+        var directory = open(Transport.home, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        guard directory >= 0 else { return nil }
+        for (index, component) in components.enumerated() {
+            if mkdirat(directory, component, 0o700) != 0 && errno != EEXIST {
+                close(directory)
+                return nil
+            }
+            let next = openat(directory, component, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+            let usable = next >= 0 && ownedDirectory(next, privateLeaf: index == components.count - 1)
+            close(directory)
+            guard usable else {
+                if next >= 0 { close(next) }
+                return nil
+            }
+            directory = next
+        }
+        return directory
+    }
+
+    private static func ownedDirectory(_ descriptor: Int32, privateLeaf: Bool) -> Bool {
+        var status = stat()
+        guard fstat(descriptor, &status) == 0, status.st_uid == geteuid(),
+              (status.st_mode & S_IFMT) == S_IFDIR, !hasExtendedACL(descriptor) else {
+            return false
+        }
+        // The key's own directory admits nobody else. The home's parents may be readable, but never writable.
+        return privateLeaf ? (status.st_mode & 0o077) == 0 : (status.st_mode & 0o022) == 0
+    }
+
+    private static func readKey(in directory: Int32) -> Stored {
+        // `O_NONBLOCK` makes a writerless FIFO at the key path open promptly; `fstat` then rejects it as no key.
+        let descriptor = openat(directory, fileName, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
+        guard descriptor >= 0 else { return errno == ENOENT ? .missing : .unusable }
+        defer { close(descriptor) }
+        guard ownedKeyFile(descriptor) else { return .unusable }
+        var stored = [UInt8](repeating: 0, count: keyBytes)
+        var filled = 0
+        while filled < keyBytes {
+            let got = stored.withUnsafeMutableBytes { Darwin.read(descriptor, $0.baseAddress! + filled, keyBytes - filled) }
+            if got < 0 && errno == EINTR { continue }
+            guard got > 0 else { return .unusable }
+            filled += got
+        }
+        var extra: UInt8 = 0
+        var overflow = 0
+        repeat {
+            overflow = Int(Darwin.read(descriptor, &extra, 1))
+        } while overflow < 0 && errno == EINTR
+        guard overflow == 0 else { return .unusable }
+        return .key(Data(stored))
+    }
+
+    private static func ownedKeyFile(_ descriptor: Int32) -> Bool {
+        var status = stat()
+        guard fstat(descriptor, &status) == 0, status.st_uid == geteuid(),
+              (status.st_mode & S_IFMT) == S_IFREG, (status.st_mode & 0o077) == 0,
+              status.st_nlink == 1, !hasExtendedACL(descriptor) else {
+            return false
+        }
+        return true
+    }
+
+    /// Whether an extended ACL hands this object to another account. macOS itself puts a `group:everyone deny
+    /// delete` entry on directories like `~/Library`, so deny entries are ignored and only an allow entry — or a
+    /// verdict that cannot be read — refuses the object.
+    private static func hasExtendedACL(_ descriptor: Int32) -> Bool {
+        errno = 0
+        guard let acl = acl_get_fd_np(descriptor, ACL_TYPE_EXTENDED) else {
+            return errno != ENOENT
+        }
+        defer { acl_free(UnsafeMutableRawPointer(acl)) }
+        var entryID = ACL_FIRST_ENTRY
+        while true {
+            var entry: acl_entry_t?
+            errno = 0
+            if acl_get_entry(acl, Int32(entryID.rawValue), &entry) != 0 {
+                switch errno {
+                case 0, EINVAL, ENOENT: return false
+                default: return true
+                }
+            }
+            var tag = acl_tag_t(0)
+            guard acl_get_tag_type(entry, &tag) == 0 else { return true }
+            switch tag {
+            case ACL_EXTENDED_ALLOW: return true
+            case ACL_EXTENDED_DENY: entryID = ACL_NEXT_ENTRY
+            default: return true
+            }
+        }
+    }
+
+    private static func createKey(in directory: Int32) -> Curve25519.Signing.PrivateKey? {
+        let key = Curve25519.Signing.PrivateKey()
+        // Opened for update so the descriptor can also be asked for its ACL, which is read as an attribute.
+        let descriptor = openat(directory, fileName, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard descriptor >= 0 else { return nil }
+        defer { close(descriptor) }
+        guard ownedKeyFile(descriptor) else { return nil }
+        let raw = key.rawRepresentation
+        var written = 0
+        while written < raw.count {
+            let wrote = raw.withUnsafeBytes { Darwin.write(descriptor, $0.baseAddress! + written, raw.count - written) }
+            if wrote < 0 && errno == EINTR { continue }
+            guard wrote > 0 else { return nil }
+            written += wrote
+        }
+        return key
+    }
+}
+
 /// Any account in the guest can listen on the agent's port. The agent signs the host's nonce with a key that
-/// only its own account can read, and the host sends work only to the key it recorded when setup completed.
+/// only its own account can read, and the host sends work only to the key a person approved for this sandbox.
 enum Identity {
     static let key: Curve25519.Signing.PrivateKey? = load()
+
+    /// The public half of this account's key, in the 64-character hex form the host records.
+    static func publicKeyHex() -> String? {
+        guard let loaded = key else { return nil }
+        return loaded.publicKey.rawRepresentation.map { String(format: "%02x", $0) }.joined()
+    }
 
     static func proof(for nonce: Data) -> Data? {
         guard let key, let signature = try? key.signature(for: Wire.proofContext + nonce) else { return nil }
@@ -307,24 +453,25 @@ enum Identity {
     }
 
     private static func load() -> Curve25519.Signing.PrivateKey? {
-        let directory = Transport.home + "/Library/Application Support/agent-desktop-guest"
-        let path = directory + "/key"
-        let files = FileManager.default
-        if let stored = files.contents(atPath: path) {
-            return try? Curve25519.Signing.PrivateKey(rawRepresentation: stored)
-        }
-        let key = Curve25519.Signing.PrivateKey()
-        do {
-            try files.createDirectory(atPath: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        } catch {
-            return nil
-        }
-        let saved = files.createFile(atPath: path, contents: key.rawRepresentation, attributes: [.posixPermissions: 0o600])
-        return saved ? key : nil
+        KeyStore.loadOrCreate()
     }
 }
 
 enum Agent {
+    static let printKeyArgument = "--print-key"
+
+    /// Prints the key this account alone can use, so a person can approve it on the host. It reads the private
+    /// directory directly and never touches the agent's port, because whatever holds that port may be another
+    /// account's process and approving its key is the one thing setup must not do.
+    static func printKey() -> Int32 {
+        guard let hex = Identity.publicKeyHex() else {
+            FileHandle.standardError.write(Data("agent-desktop-guest: the agent's key cannot be read or created; its directory and key file must be owned by this account and private to it\n".utf8))
+            return 1
+        }
+        FileHandle.standardOutput.write(Data((hex + "\n").utf8))
+        return 0
+    }
+
     static func serve(_ channel: Channel) {
         defer { channel.close() }
         guard let nonce = channel.read(Wire.nonceSize), let proof = Identity.proof(for: nonce), channel.prove(proof) else { return }
@@ -357,9 +504,12 @@ enum Agent {
         if CommandLine.arguments.dropFirst().first == Permissions.probeArgument {
             return AXIsProcessTrusted() ? 0 : 1
         }
+        if CommandLine.arguments.dropFirst().first == printKeyArgument {
+            return printKey()
+        }
         signal(SIGPIPE, SIG_IGN)
         guard Identity.key != nil else {
-            FileHandle.standardError.write(Data("agent-desktop-guest: the agent's key cannot be read or created\n".utf8))
+            FileHandle.standardError.write(Data("agent-desktop-guest: the agent's key cannot be read or created; its directory and key file must be owned by this account and private to it\n".utf8))
             return 1
         }
         guard let listener = Transport.listen() else {
