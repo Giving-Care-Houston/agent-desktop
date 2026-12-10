@@ -179,7 +179,7 @@ fn an_absent_destination_preserves_the_native_rename_fallback() {
     let temporary = scratch.path().join("replacement.bin");
     std::fs::write(&temporary, b"new bytes").unwrap();
 
-    super::promote_temp_to_destination(&destination, &temporary).unwrap();
+    super::promote_temp_to_destination(&destination, &temporary, true).unwrap();
 
     assert_eq!(std::fs::read(&destination).unwrap(), b"new bytes");
     assert!(!temporary.exists());

@@ -28,12 +28,7 @@ impl HomeGuard {
             std::process::id(),
             HOME_ID.fetch_add(1, Ordering::Relaxed)
         ));
-        std::fs::create_dir_all(&path).unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
-        }
+        crate::main_tests::platform_private_file_ops::create_private_dir(&path);
         let previous = std::env::var_os("AGENT_DESKTOP_HOME");
         unsafe { std::env::set_var("AGENT_DESKTOP_HOME", &path) };
         Self {

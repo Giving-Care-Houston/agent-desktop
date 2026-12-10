@@ -118,7 +118,7 @@ pub(super) fn dacl_grants_only(acl: *const ACL, accepted: &[&SidBuffer]) -> std:
             return Ok(false);
         }
         let sid_ptr = unsafe { ace_ptr.cast::<u8>().add(ACE_FIXED_LEN) }.cast();
-        let sid = SidBuffer::copied_from_valid(sid_ptr)?;
+        let sid = unsafe { SidBuffer::copied_from_valid(sid_ptr) }?;
         if !accepted.iter().any(|candidate| candidate.matches(&sid)) {
             return Ok(false);
         }

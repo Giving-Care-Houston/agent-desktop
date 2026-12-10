@@ -163,7 +163,7 @@ fn read_owner_flagged_group_sids() -> std::io::Result<Vec<SidBuffer>> {
     for index in 0..group_count {
         let entry_ptr = unsafe { bytes.add(groups_offset + index * entry_size) };
         let entry: SID_AND_ATTRIBUTES = unsafe { std::ptr::read_unaligned(entry_ptr.cast()) };
-        let sid = SidBuffer::copied_from_valid(entry.Sid)?;
+        let sid = unsafe { SidBuffer::copied_from_valid(entry.Sid) }?;
         let is_administrators = sid.matches(&administrators);
         if group_can_own(entry.Attributes, is_administrators) {
             owner_flagged.push(sid);

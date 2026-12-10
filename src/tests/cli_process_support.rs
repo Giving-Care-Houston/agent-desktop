@@ -82,3 +82,21 @@ fn batch_without_a_bus_stops_at_permission_preflight_without_dispatching() {
     );
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[cfg(unix)]
+pub(super) fn create_private_dir(dir: &std::path::Path) {
+    use std::os::unix::fs::DirBuilderExt;
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)
+        .expect("create state root");
+}
+
+#[cfg(target_os = "windows")]
+pub(super) fn create_private_dir(dir: &std::path::Path) {
+    use agent_desktop_core::PrivateFileOps;
+    agent_desktop_windows::WindowsPrivateFile
+        .ensure_private(dir)
+        .expect("create state root");
+}

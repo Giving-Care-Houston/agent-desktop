@@ -21,6 +21,8 @@ pub(crate) mod lifecycle_test_support;
 pub(crate) mod menu;
 pub(crate) mod permissions;
 #[cfg(target_os = "windows")]
+pub(crate) mod private_directory;
+#[cfg(target_os = "windows")]
 pub(crate) mod private_file;
 pub(crate) mod process_identity;
 pub(crate) mod process_state;

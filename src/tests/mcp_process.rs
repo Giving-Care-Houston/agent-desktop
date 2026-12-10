@@ -224,9 +224,12 @@ fn private_dir(dir: &std::path::Path) {
         .expect("home created");
 }
 
-#[cfg(not(unix))]
+#[cfg(target_os = "windows")]
 fn private_dir(dir: &std::path::Path) {
-    std::fs::create_dir_all(dir).expect("home created");
+    use agent_desktop_core::PrivateFileOps;
+    agent_desktop_windows::WindowsPrivateFile
+        .ensure_private(dir)
+        .expect("home created");
 }
 
 fn started_id(dialogue: &mut Dialogue) -> String {

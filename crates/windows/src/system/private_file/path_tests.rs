@@ -113,8 +113,8 @@ fn ensure_private_creates_a_nested_chain_that_accepts_writes() {
     )
     .unwrap();
     let file = std::fs::File::open(&artifact).unwrap();
-    crate::system::private_file::dacl::require_private(&directory).unwrap();
-    crate::system::private_file::dacl::require_private(&file).unwrap();
+    crate::system::private_file::dacl::require_protected_private(&directory).unwrap();
+    crate::system::private_file::dacl::require_protected_private(&file).unwrap();
     assert_eq!(
         ops.read_private_bounded(&artifact, 1024).unwrap(),
         b"{\"event\":1}"
@@ -134,7 +134,7 @@ fn a_new_private_leaf_does_not_inherit_a_broad_users_grant() {
         DIRECTORY_PIN_ACCESS | windows_sys::Win32::Storage::FileSystem::READ_CONTROL,
     )
     .unwrap();
-    crate::system::private_file::dacl::require_private(&directory).unwrap();
+    crate::system::private_file::dacl::require_protected_private(&directory).unwrap();
 }
 
 #[test]
@@ -148,7 +148,7 @@ fn an_existing_private_leaf_with_a_users_grant_is_refused_without_repair() {
         DIRECTORY_PIN_ACCESS | windows_sys::Win32::Storage::FileSystem::READ_CONTROL,
     )
     .unwrap();
-    assert!(crate::system::private_file::dacl::require_private(&before).is_err());
+    assert!(crate::system::private_file::dacl::require_protected_private(&before).is_err());
 
     let error = WindowsPrivateFile::new()
         .ensure_private(&nested)
@@ -176,7 +176,7 @@ fn an_existing_private_leaf_with_a_users_grant_is_refused_without_repair() {
         DIRECTORY_PIN_ACCESS | windows_sys::Win32::Storage::FileSystem::READ_CONTROL,
     )
     .unwrap();
-    assert!(crate::system::private_file::dacl::require_private(&after).is_err());
+    assert!(crate::system::private_file::dacl::require_protected_private(&after).is_err());
 }
 
 fn author_container_inherit_users_ace(root: &Path) {
@@ -291,9 +291,16 @@ fn a_leading_current_dir_component_is_skipped_and_the_write_lands_in_the_working
     let ops = WindowsPrivateFile::new();
     ops.write_atomic(&relative, b"payload")
         .expect("a leading current-dir component must be skipped, not rejected");
+    ops.write_atomic(Path::new("bare.json"), b"adjacent")
+        .expect("a bare file name lives in the working directory, not in an empty path");
 
     let landed = root.path().join("sub").join("artifact.json");
     assert_eq!(ops.read_private_bounded(&landed, 64).unwrap(), b"payload");
+    assert_eq!(
+        ops.read_private_bounded(&root.path().join("bare.json"), 64)
+            .unwrap(),
+        b"adjacent"
+    );
 }
 
 #[test]
