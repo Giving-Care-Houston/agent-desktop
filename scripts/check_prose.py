@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -36,7 +37,20 @@ def default_files(root: Path) -> list[Path]:
     files += sorted((root / "docs").glob("*.md"))
     files += sorted((root / ".agents/skills").rglob("*.md"))
     files += sorted((root / "skills").rglob("*.md"))
-    return [path for path in files if path.is_file()]
+    files = [path for path in files if path.is_file()]
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(root), "ls-files", "-z", "--", "*.md", "*.mdx"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return files
+    if result.returncode != 0:
+        return files
+    tracked = {root / item for item in result.stdout.split("\0") if item}
+    return [path for path in files if path in tracked]
 
 
 def prose_lines(path: Path) -> list[tuple[int, str]]:
@@ -102,6 +116,16 @@ def self_test() -> None:
         errors = "\n".join(check_file(path))
         for expected in ("banned word", "filler phrase", "em dash", "click here", "heading ends"):
             assert expected in errors, (expected, errors)
+
+        root = Path(temporary)
+        (root / "AGENTS.md").write_text("We delve into it.\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(root), "init", "-q"], check=True)
+        subprocess.run(["git", "-C", str(root), "add", "AGENTS.md"], check=True)
+        (root / "docs").mkdir()
+        (root / "docs/ignored.md").write_text("We delve into it.\n", encoding="utf-8")
+        repository_errors = "\n".join(check(root))
+        assert "banned word" in repository_errors, repository_errors
+        assert "ignored.md" not in repository_errors, repository_errors
     print("prose check self-test passed")
 
 
@@ -109,6 +133,7 @@ def main() -> None:
     if "--self-test" in sys.argv[1:]:
         self_test()
         return
+    self_test()
     args = [arg for arg in sys.argv[1:] if not arg.startswith("-")]
     files = [Path(arg) for arg in args] if args else default_files(ROOT)
     errors: list[str] = []

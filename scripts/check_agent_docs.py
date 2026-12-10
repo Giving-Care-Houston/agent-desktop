@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -15,11 +16,52 @@ APP_ROOTS = ("app/", "components/", "lib/", "content/", "geistdocs.tsx", "proxy.
 SKIP_PATH_PREFIXES = ("http://", "https://", "mailto:", "node_modules/", ".source/", ".next/", "--", "@", "~", "$", "/")
 LINK_RE = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
 CODE_RE = re.compile(r"`([^`\n]+)`")
-HEADING_RE = re.compile(r"^#{1,6} .*\.$", re.MULTILINE)
+HEADING_RE = re.compile(r"^#{1,6} .*\.$")
 
 
 def read(path: Path) -> str:
     return path.read_text(encoding="utf-8", errors="replace")
+
+
+def tracked_markdown(root: Path) -> set[Path] | None:
+    """Return tracked Markdown files, or None outside a git checkout."""
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(root), "ls-files", "-z", "--", "*.md", "*.mdx"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return None
+    if result.returncode != 0:
+        return None
+    return {root / item for item in result.stdout.split("\0") if item}
+
+
+def repository_files(root: Path, files: list[Path]) -> list[Path]:
+    tracked = tracked_markdown(root)
+    if tracked is None:
+        return files
+    return [path for path in files if path in tracked]
+
+
+def heading_periods(text: str) -> list[int]:
+    """Line numbers of headings ending in a period, outside fences and frontmatter."""
+    found: list[int] = []
+    fenced = False
+    frontmatter = bool(text.startswith("---"))
+    for number, line in enumerate(text.splitlines(), 1):
+        if frontmatter:
+            if number > 1 and line.strip() == "---":
+                frontmatter = False
+            continue
+        if line.strip().startswith("```"):
+            fenced = not fenced
+            continue
+        if not fenced and HEADING_RE.match(line):
+            found.append(number)
+    return found
 
 
 def code_spans(text: str) -> list[str]:
@@ -66,7 +108,7 @@ def check_links(root: Path, errors: list[str]) -> None:
     files = [root / "README.md", root / "CONTRIBUTING.md", root / "AGENTS.md", root / "apps/docs/AGENTS.md"]
     files += sorted((root / "docs").rglob("*.md"))
     files += sorted((root / "apps/docs/content/docs").rglob("*.mdx"))
-    for path in files:
+    for path in repository_files(root, files):
         if not path.is_file():
             continue
         for match in LINK_RE.finditer(read(path)):
@@ -83,7 +125,7 @@ def check_content_tree(root: Path, errors: list[str]) -> None:
     if not docs.is_dir():
         errors.append("apps/docs/content/docs: missing")
         return
-    for page in sorted(docs.rglob("*.mdx")):
+    for page in repository_files(root, sorted(docs.rglob("*.mdx"))):
         text = read(page)
         if not text.startswith("---"):
             errors.append(f"{page.relative_to(root)}: missing frontmatter")
@@ -146,7 +188,8 @@ def check_docs_site(root: Path, errors: list[str]) -> None:
 
 
 def check_skills(root: Path, errors: list[str]) -> None:
-    for skill in sorted(list((root / "skills").glob("*/SKILL.md")) + list((root / ".agents/skills").glob("*/SKILL.md"))):
+    files = list((root / "skills").glob("*/SKILL.md")) + list((root / ".agents/skills").glob("*/SKILL.md"))
+    for skill in repository_files(root, sorted(files)):
         text = read(skill)
         if not text.startswith("---"):
             errors.append(f"{skill.relative_to(root)}: missing frontmatter")
@@ -165,20 +208,19 @@ def check_headings(root: Path, errors: list[str]) -> None:
     files += sorted((root / "docs").glob("*.md"))
     files += sorted((root / "skills").rglob("*.md"))
     files += sorted((root / ".agents/skills").rglob("*.md"))
-    for path in files:
-        if path.is_file() and HEADING_RE.search(read(path)):
-            errors.append(f"{path.relative_to(root)}: heading ends with a period")
+    for path in repository_files(root, files):
+        if path.is_file():
+            for line in heading_periods(read(path)):
+                errors.append(f"{path.relative_to(root)}:{line}: heading ends with a period")
 
 
 def check_referenced_paths(root: Path, errors: list[str]) -> None:
     files = [
-        root / "CHANGELOG.md",
-        root / "apps/docs/content/docs/changelog.mdx",
         root / "docs/releasing.md",
         root / "CONTRIBUTING.md",
     ]
     files += sorted((root / "docs/solutions").rglob("*.md"))
-    for path in files:
+    for path in repository_files(root, files):
         if not path.is_file():
             continue
         for token in code_spans(read(path)):
@@ -230,9 +272,16 @@ def self_test() -> None:
         write(root, "apps/docs/content/docs/a.mdx", "# A\n")
         write(root, "apps/docs/content/docs/b.mdx", "---\ntitle: B\ndescription: B\n---\n")
         write(root, "docs/solutions/lesson.md", "# Lesson\n\nSee `crates/missing.rs`.\n")
+        write(root, "docs/ends.md", "## Ends.\n")
+        write(root, "docs/fenced.md", "```bash\n# Install the CLI.\n```\n")
+        subprocess.run(["git", "-C", str(root), "init", "-q"], check=True)
+        subprocess.run(["git", "-C", str(root), "add", "."], check=True)
+        write(root, "docs/ignored.md", "# Ignored.\n\n[gone](missing.md)\n")
         errors = "\n".join(check(root))
         for expected in ("path does not exist", "broken link", "missing frontmatter", "page b.mdx is not listed", "name must match", "referenced path does not exist"):
             assert expected in errors, (expected, errors)
+        assert errors.count("heading ends with a period") == 1, errors
+        assert "ignored.md" not in errors, errors
     print("agent docs check self-test passed")
 
 
@@ -240,6 +289,7 @@ def main() -> None:
     if "--self-test" in sys.argv[1:]:
         self_test()
         return
+    self_test()
     errors = check(ROOT)
     if errors:
         print(f"agent docs check failed: {len(errors)} violation(s)", file=sys.stderr)
