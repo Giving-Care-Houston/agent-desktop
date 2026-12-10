@@ -72,6 +72,8 @@ run_parallel_gates() {
         "Policy lane separation"
         "No application names in runtime source"
         "CI workflow and cache hygiene"
+        "Agent docs and docs-site contracts"
+        "Agent-facing prose rules"
     )
     local -a pids=()
 
@@ -84,6 +86,10 @@ run_parallel_gates() {
     scripts/check-no-app-names.sh > "$log_dir/3.log" 2>&1 &
     pids+=("$!")
     "$python" -I scripts/check_ci_hygiene.py > "$log_dir/4.log" 2>&1 &
+    pids+=("$!")
+    "$python" -I scripts/check_agent_docs.py > "$log_dir/5.log" 2>&1 &
+    pids+=("$!")
+    "$python" -I scripts/check_prose.py > "$log_dir/6.log" 2>&1 &
     pids+=("$!")
 
     failed=0

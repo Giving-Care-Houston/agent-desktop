@@ -10,17 +10,12 @@ Check the latest accepted wording before editing. Preserve the intended audience
 
 Read for progression: what does the reader know at the start of this paragraph, what do they learn, and why does the next paragraph follow? Use a transition when it expresses a real relationship. "Because," "after," "but," and "for example" are useful when their meanings fit. A stock introduction does not create continuity.
 
-## Words and phrases
+## Mechanical checks
 
-Avoid these words in newly written promotional or explanatory prose: delve, foster, leverage, utilize, facilitate, empower, streamline, robust, cutting-edge, paradigm shift, game changer, tapestry, realm, beacon, multifaceted, meticulous, intricate, paramount, transformative, elevate, embark, supercharge, harness, and ever-evolving. Check inflected forms too.
-
-Also remove unsupported ease or quality claims such as "easy," "quick," "simple," "seamless," "innovative," and "comprehensive." Replace the claim with what the reader does or what the system provides. Do not replace "robust" with an equally unsupported "reliable."
-
-Remove empty intensifiers and adverbs, including "just," "very," "basically," "obviously," "literally," "honestly," "actually," "truly," "fundamentally," "importantly," "crucially," "inherently," and "inevitably," when they add no meaning. Preserve a qualifier that communicates real scope or uncertainty. "Statistically significant" is a technical claim that needs evidence, not an interchangeable version of "large."
-
-Delete filler such as "it's worth noting," "at the end of the day," "when it comes to," "at its core," "in today's world," "the reality is," "the truth is," "going forward," and "let's dive in." Replace "in order to" with "to." Do not replace one filler phrase with another.
-
-Preserve exact names, code tokens, error messages, and necessary quotations even when they contain a flagged word. Prefer paraphrasing unnecessary quotations. Never alter an exact quote silently.
+Run `python3 scripts/check_prose.py <files>`. It owns the banned promotional words, filler phrases, em
+dashes, heading periods, and non-descriptive link text. Fix its findings instead of restating the rule.
+Preserve exact names, code tokens, error messages, and necessary quotations even when they contain a
+flagged word.
 
 ## Sentence-level review
 
@@ -60,19 +55,16 @@ Do not add opinions, first-person anecdotes, deliberate mistakes, or conversatio
 
 ## Formatting and mechanics
 
-- Use sentence-case headings with a logical hierarchy and no terminal periods. Use question headings for actual reader questions and imperative headings for tasks.
-- Bold exact UI labels. Use other emphasis sparingly. Avoid decorative emoji and repeated bold lead-ins that break narrative explanations into artificial lists.
-- Use straight quotation marks in new prose. Preserve literal syntax and required destination typography.
-- Avoid em dashes and decorative parenthetical asides. Integrate supplementary explanation into the sentence or place it in another sentence. Retain parentheses needed for acronym definitions, notation, code, or exact labels.
-- Use numerals and units consistently. Distinguish bytes from bits, duration from timestamps, and decimal from binary units where relevant. Follow the destination's established style; literal configuration syntax must remain exact.
-- Expand unfamiliar abbreviations at first use. Common developer terms such as API, HTML, CSS, URL, and HTTP usually need no expansion for a developer audience.
-- Use descriptive link text. Avoid "click here," fabricated URLs, and trailing sentences that merely announce a source link.
+Use sentence-case headings with a logical hierarchy. Bold exact UI labels; use other emphasis sparingly.
+Use straight quotation marks in new prose. Preserve literal syntax and required destination typography.
+Use descriptive link text. Follow the destination's established style for numerals, units, and
+abbreviations; literal configuration syntax must remain exact.
 
 ## Examples of contextual revision
 
 These examples illustrate editorial reasoning, not current product behavior.
 
-Original: "The validator is robust and ensures seamless releases."
+Original: "The validator is powerful and ensures effortless releases."
 
 Revision, if supported: "The validator rejects a release when the configuration omits a required field."
 

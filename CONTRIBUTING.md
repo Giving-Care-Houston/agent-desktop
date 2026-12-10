@@ -84,11 +84,11 @@ CI also checks what a local run can miss:
 
 `.githooks/pre-commit` mirrors the CI gates. The script is the authoritative list. For a commit that stages `.rs` or `.toml` files, the hook runs these over the host's package set:
 
-- `scripts/verify.sh --quick` (`scripts/check_rust_source.py`, `scripts/check_architecture.py`, `scripts/check_policy_separation.py`, `scripts/check-no-app-names.sh`, `scripts/check_ci_hygiene.py`, `cargo fmt`, `cargo clippy`, and `--lib` tests)
+- `scripts/verify.sh --quick` (`scripts/check_rust_source.py`, `scripts/check_architecture.py`, `scripts/check_policy_separation.py`, `scripts/check-no-app-names.sh`, `scripts/check_ci_hygiene.py`, `scripts/check_agent_docs.py`, `scripts/check_prose.py`, `cargo fmt`, `cargo clippy`, and `--lib` tests)
 
 When the commit touches `crates/ffi/`, the hook also runs the stub-adapter passthrough test and the cbindgen header-drift check. The drift check is skipped when cbindgen 0.29.4 is not installed. CI still runs it.
 
-A commit with no Rust or FFI changes that touches `scripts/`, `.githooks/`, `.github/workflows/` or `tests/e2e-linux/` runs the Bash 3 compatibility and CI hygiene checks.
+A commit with no Rust or FFI changes that touches `scripts/`, `.githooks/`, `.github/workflows/`, `tests/e2e-linux/`, or any Markdown, MDX, JSON, TypeScript, or MJS file runs the Bash 3 compatibility, CI hygiene, agent-docs and prose checks.
 
 Bypass the hook only in an emergency:
 
@@ -100,7 +100,7 @@ SKIP_PRECOMMIT=1 git commit -m "..."
 
 ## Engineering rules
 
-[AGENTS.md](AGENTS.md) holds the architecture, refs and output rules. The source checks enforce the rest: `scripts/check_rust_source.py` (400-line cap, no non-doc comments, `stale_ref` hygiene), `scripts/check_architecture.py` (layout, dependencies, test placement) and `scripts/check-no-app-names.sh`. Conventional Commits and the release steps are below. Run `bash scripts/verify.sh` before pushing.
+[AGENTS.md](AGENTS.md) holds the product boundary and the judgment rules that no check can decide. The source checks enforce the mechanical rules: `scripts/check_rust_source.py` (400-line cap, no non-doc comments, `stale_ref` hygiene), `scripts/check_architecture.py` (layout, dependencies, test placement), `scripts/check-no-app-names.sh`, `scripts/check_agent_docs.py` (doc budgets, paths, links, docs-site contracts) and `scripts/check_prose.py` (editorial mechanics). Conventional Commits and the release steps are below. Run `bash scripts/verify.sh` before pushing.
 
 Skills stay in sync. A new command or a changed CLI flag must update the matching skill. Cross-platform behavior goes in `skills/agent-desktop/`. Platform behavior goes in `skills/agent-desktop-macos/`, `skills/agent-desktop-windows/` or `skills/agent-desktop-linux/`. C ABI changes go in `skills/agent-desktop-ffi/`. The binary embeds these skills and agents read them, so they must match the code.
 

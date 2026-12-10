@@ -1,0 +1,253 @@
+#!/usr/bin/env python3
+"""Validate agent-facing documentation: budgets, path references, links, and docs-site contracts."""
+
+from __future__ import annotations
+
+import json
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+BUDGETS = {"AGENTS.md": 1800, "apps/docs/AGENTS.md": 3600}
+DOC_ROOTS = ("crates/", "src/", "skills/", "tests/", "docs/", "scripts/", "apps/docs/", "benchmarks/", "probes/", ".github/", ".agents/")
+APP_ROOTS = ("app/", "components/", "lib/", "content/", "geistdocs.tsx", "proxy.ts", "source.config.ts", "next.config", "package.json")
+SKIP_PATH_PREFIXES = ("http://", "https://", "mailto:", "node_modules/", ".source/", ".next/", "--", "@", "~", "$", "/")
+LINK_RE = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
+CODE_RE = re.compile(r"`([^`\n]+)`")
+HEADING_RE = re.compile(r"^#{1,6} .*\.$", re.MULTILINE)
+
+
+def read(path: Path) -> str:
+    return path.read_text(encoding="utf-8", errors="replace")
+
+
+def code_spans(text: str) -> list[str]:
+    return [match.group(1).strip().rstrip(".,;:)") for match in CODE_RE.finditer(text)]
+
+
+def normalize_path_token(token: str) -> str | None:
+    if not token or any(char.isspace() for char in token):
+        return None
+    if token.startswith(SKIP_PATH_PREFIXES):
+        return None
+    if any(char in token for char in "<>|{}"):
+        return None
+    if "[" in token and "]" not in token:
+        return None
+    return token.split("#", 1)[0] or None
+
+
+def check_paths(root: Path, relative: str, bases: tuple[Path, ...], errors: list[str]) -> None:
+    text = read(root / relative)
+    for token in code_spans(text):
+        token = normalize_path_token(token)
+        if token is None:
+            continue
+        if not token.startswith(DOC_ROOTS + APP_ROOTS):
+            continue
+        pattern = re.sub(r"\[[^\]]*\]", "*", token).replace("...", "*")
+        if not any(list(base.glob(pattern)) for base in bases):
+            errors.append(f"{relative}: path does not exist: {token}")
+
+
+def check_budget(root: Path, errors: list[str]) -> None:
+    for relative, limit in BUDGETS.items():
+        path = root / relative
+        if not path.exists():
+            errors.append(f"{relative}: missing")
+            continue
+        size = len(path.read_bytes())
+        if size > limit:
+            errors.append(f"{relative}: {size} bytes exceeds the {limit}-byte budget")
+
+
+def check_links(root: Path, errors: list[str]) -> None:
+    files = [root / "README.md", root / "CONTRIBUTING.md", root / "AGENTS.md", root / "apps/docs/AGENTS.md"]
+    files += sorted((root / "docs").rglob("*.md"))
+    files += sorted((root / "apps/docs/content/docs").rglob("*.mdx"))
+    for path in files:
+        if not path.is_file():
+            continue
+        for match in LINK_RE.finditer(read(path)):
+            raw = match.group(1).strip()
+            target = raw.split("#", 1)[0]
+            if not target or target.startswith(("http://", "https://", "mailto:", "/", "tel:")):
+                continue
+            if not (path.parent / target).exists() and not (root / target).exists():
+                errors.append(f"{path.relative_to(root)}: broken link: {raw}")
+
+
+def check_content_tree(root: Path, errors: list[str]) -> None:
+    docs = root / "apps/docs/content/docs"
+    if not docs.is_dir():
+        errors.append("apps/docs/content/docs: missing")
+        return
+    for page in sorted(docs.rglob("*.mdx")):
+        text = read(page)
+        if not text.startswith("---"):
+            errors.append(f"{page.relative_to(root)}: missing frontmatter")
+            continue
+        end = text.find("\n---", 3)
+        frontmatter = text[3:end] if end >= 0 else ""
+        for field in ("title:", "description:"):
+            if field not in frontmatter:
+                errors.append(f"{page.relative_to(root)}: frontmatter has no {field[:-1]}")
+    for meta in sorted(docs.rglob("meta.json")):
+        try:
+            pages = json.loads(read(meta)).get("pages", [])
+        except (OSError, ValueError) as error:
+            errors.append(f"{meta.relative_to(root)}: invalid JSON ({error})")
+            continue
+        folder = meta.parent
+        listed = set()
+        for entry in pages:
+            if entry == "..." or entry.startswith("---"):
+                continue
+            if entry.startswith("..."):
+                if not (folder / entry[3:]).is_dir():
+                    errors.append(f"{meta.relative_to(root)}: missing directory entry {entry}")
+                continue
+            listed.add(entry)
+            if not (folder / f"{entry}.mdx").exists() and not (folder / entry).is_dir():
+                errors.append(f"{meta.relative_to(root)}: missing page entry {entry}")
+        for page in folder.glob("*.mdx"):
+            if page.stem != "index" and page.stem not in listed:
+                errors.append(f"{meta.relative_to(root)}: page {page.name} is not listed")
+
+
+def check_docs_site(root: Path, errors: list[str]) -> None:
+    config = root / "apps/docs/next.config.mjs"
+    if not config.exists():
+        errors.append("apps/docs/next.config.mjs: missing")
+    else:
+        text = read(config)
+        for needle in ("createGeistdocs(", "cacheComponents: true", "partialPrefetching: true"):
+            if needle not in text:
+                errors.append(f"apps/docs/next.config.mjs: missing {needle}")
+    proxy = root / "apps/docs/proxy.ts"
+    if not proxy.exists():
+        errors.append("apps/docs/proxy.ts: missing")
+    elif "api(?:/|$)" not in read(proxy):
+        errors.append("apps/docs/proxy.ts: matcher must exclude /api and /api/... only")
+    for path in sorted((root / "apps/docs").rglob("*")):
+        if not path.is_file() or "node_modules" in path.parts or ".next" in path.parts:
+            continue
+        if path.suffix not in {".ts", ".tsx", ".mjs", ".js"}:
+            continue
+        text = read(path)
+        if "@vercel/geistdocs/dist" in text:
+            errors.append(f"{path.relative_to(root)}: deep import from @vercel/geistdocs/dist")
+        if re.search(r"export const (dynamic|revalidate|fetchCache)", text):
+            errors.append(f"{path.relative_to(root)}: route-level cache export")
+    agent = root / "apps/docs/AGENTS.md"
+    if agent.exists() and "BEGIN:nextjs-agent-rules" not in read(agent):
+        errors.append("apps/docs/AGENTS.md: generated Next.js agent block is missing")
+
+
+def check_skills(root: Path, errors: list[str]) -> None:
+    for skill in sorted(list((root / "skills").glob("*/SKILL.md")) + list((root / ".agents/skills").glob("*/SKILL.md"))):
+        text = read(skill)
+        if not text.startswith("---"):
+            errors.append(f"{skill.relative_to(root)}: missing frontmatter")
+            continue
+        end = text.find("\n---", 3)
+        frontmatter = text[3:end] if end >= 0 else ""
+        name = re.search(r"^name:\s*(.+)$", frontmatter, re.MULTILINE)
+        if not name or name.group(1).strip() != skill.parent.name:
+            errors.append(f"{skill.relative_to(root)}: name must match directory")
+        if not re.search(r"^description:\s*\S", frontmatter, re.MULTILINE):
+            errors.append(f"{skill.relative_to(root)}: description is empty")
+
+
+def check_headings(root: Path, errors: list[str]) -> None:
+    files = [root / "AGENTS.md", root / "apps/docs/AGENTS.md", root / "CONTRIBUTING.md", root / "README.md"]
+    files += sorted((root / "docs").glob("*.md"))
+    files += sorted((root / "skills").rglob("*.md"))
+    files += sorted((root / ".agents/skills").rglob("*.md"))
+    for path in files:
+        if path.is_file() and HEADING_RE.search(read(path)):
+            errors.append(f"{path.relative_to(root)}: heading ends with a period")
+
+
+def check_referenced_paths(root: Path, errors: list[str]) -> None:
+    files = [
+        root / "CHANGELOG.md",
+        root / "apps/docs/content/docs/changelog.mdx",
+        root / "docs/releasing.md",
+        root / "CONTRIBUTING.md",
+    ]
+    files += sorted((root / "docs/solutions").rglob("*.md"))
+    for path in files:
+        if not path.is_file():
+            continue
+        for token in code_spans(read(path)):
+            token = re.sub(r":\d+(?:-\d+)?$", "", token)
+            if not token.startswith(DOC_ROOTS) or any(char.isspace() for char in token):
+                continue
+            if any(char in token for char in "<>|{}"):
+                continue
+            pattern = re.sub(r"\[[^\]]*\]", "*", token.split("#", 1)[0]).replace("...", "*")
+            if pattern and not list(root.glob(pattern)):
+                errors.append(f"{path.relative_to(root)}: referenced path does not exist: {token}")
+
+
+def check(root: Path) -> list[str]:
+    errors: list[str] = []
+    check_budget(root, errors)
+    check_paths(root, "AGENTS.md", (root,), errors)
+    check_paths(root, "apps/docs/AGENTS.md", (root, root / "apps/docs"), errors)
+    check_links(root, errors)
+    check_content_tree(root, errors)
+    check_docs_site(root, errors)
+    check_skills(root, errors)
+    check_referenced_paths(root, errors)
+    check_headings(root, errors)
+    return errors
+
+
+def write(root: Path, relative: str, text: str) -> None:
+    path = root / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def self_test() -> None:
+    import tempfile
+
+    with tempfile.TemporaryDirectory(prefix="agent-docs-") as temporary:
+        root = Path(temporary)
+        write(root, "AGENTS.md", "# A\n\nUse `scripts/missing.py`.\n")
+        write(root, "apps/docs/AGENTS.md", "# A\n\n<!-- BEGIN:nextjs-agent-rules -->\n")
+        write(root, "apps/docs/next.config.mjs", "createGeistdocs()\n")
+        write(root, "apps/docs/proxy.ts", "matcher: ['/api(?:/|$)']\n")
+        write(root, "README.md", "[gone](missing.md)\n")
+        write(root, "CONTRIBUTING.md", "# C\n")
+        write(root, "docs/a.md", "# A\n")
+        write(root, "skills/x/SKILL.md", "---\nname: y\ndescription: d\n---\n")
+        write(root, ".agents/skills/z/SKILL.md", "---\nname: z\ndescription: d\n---\n")
+        write(root, "apps/docs/content/docs/meta.json", '{"pages":["a"]}')
+        write(root, "apps/docs/content/docs/a.mdx", "# A\n")
+        write(root, "apps/docs/content/docs/b.mdx", "---\ntitle: B\ndescription: B\n---\n")
+        write(root, "docs/solutions/lesson.md", "# Lesson\n\nSee `crates/missing.rs`.\n")
+        errors = "\n".join(check(root))
+        for expected in ("path does not exist", "broken link", "missing frontmatter", "page b.mdx is not listed", "name must match", "referenced path does not exist"):
+            assert expected in errors, (expected, errors)
+    print("agent docs check self-test passed")
+
+
+def main() -> None:
+    if "--self-test" in sys.argv[1:]:
+        self_test()
+        return
+    errors = check(ROOT)
+    if errors:
+        print(f"agent docs check failed: {len(errors)} violation(s)", file=sys.stderr)
+        for error in errors:
+            print(f"  {error}", file=sys.stderr)
+        raise SystemExit(1)
+    print("agent docs check passed")
+
+
+if __name__ == "__main__":
+    main()

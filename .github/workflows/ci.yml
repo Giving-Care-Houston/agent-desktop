@@ -182,6 +182,12 @@ jobs:
       - name: Enforce no application names in runtime source
         run: scripts/check-no-app-names.sh
 
+      - name: Enforce agent docs and docs-site contracts
+        run: python3 -I scripts/check_agent_docs.py
+
+      - name: Enforce agent-facing prose rules
+        run: python3 -I scripts/check_prose.py
+
       - name: Clippy
         run: cargo clippy --locked -p agent-desktop-core -p agent-desktop-macos -p agent-desktop -p agent-desktop-ffi --all-targets -- -D warnings
 

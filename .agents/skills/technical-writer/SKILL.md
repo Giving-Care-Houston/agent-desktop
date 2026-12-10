@@ -2,7 +2,7 @@
 name: technical-writer
 description: Write, review, and edit agent-desktop documentation, including the docs site in apps/docs served at agent-browser.dev/desktop, READMEs, the agent skills in skills/, changelog entries, commit messages, PR descriptions, and issues. Use for getting-started guides, command references, conceptual explanations, integration guides, troubleshooting, and code examples.
 metadata:
-  version: "1.3"
+  version: "1.4"
   internal: true
 ---
 
@@ -42,37 +42,17 @@ Infer routine details from the supplied material. Ask only when missing informat
 
 For an existing document, read the full relevant section, adjacent sections, and linked reference pages. Consider the page's overall purpose. Include revisions accepted in the conversation even if the file still contains older text.
 
-## Keep working notes when useful
-
-For longer tasks, save concise working notes in a task-specific temporary directory when they help preserve findings, avoid repeated investigation, or resume after a context change. Use the environment's temporary-directory facility, such as `mktemp -d`, and retain the returned absolute path. Keep scratch files outside the documentation tree and version control.
-
-Record the target package and version, relevant source paths and symbols, verified behavior, unresolved questions, accepted editorial decisions, and checks performed with their actual results. Distinguish evidence from assumptions. Update the notes at meaningful checkpoints rather than logging every action or copying whole source files. Never include credentials or secrets.
-
-Use these notes as working memory, not as authority: recheck findings when the source, target version, or requested claim changes. Temporary storage may disappear. Keep final documentation in the requested destination and include material unresolved issues in the handoff so the result does not depend on scratch files. Skip notes when the task is small enough that they add overhead.
-
-## Delegate bounded tasks when useful
-
-Use subagents, when available and permitted, for independent work that benefits from parallel investigation or a separate review. Suitable tasks include tracing a specific API's behavior, checking a code example, reviewing compatibility with a dependency, or reviewing a completed draft against the editorial standards. Keep small, tightly connected edits with the main agent.
-
-Give each subagent a clear question, the relevant repository and package paths, target version, reader context, applicable instructions, and accepted user preferences. Specify whether the task is read-only or allows edits, which files it owns, and what evidence to return. Request concise findings with source paths and symbols, qualifications, checks performed, and unresolved questions. Do not assume the subagent has the full conversation.
-
-Assign independent tasks in parallel and continue useful work while they run. Avoid duplicate investigations and concurrent edits to the same file. Use separate scratch files for research findings; delegate drafting only when sections or pages have clear boundaries and shared terminology.
-
-The main agent owns the final result. Inspect supporting evidence for consequential findings, resolve disagreements, and integrate changes into one coherent document. Review the complete page for accuracy, repetition, flow, and consistency after integration. A subagent's completion report does not replace verification or the final editorial pass.
-
 ## Work within the documentation site
 
-Before editing a repository, inspect its instructions, nearby pages, navigation configuration, and documentation tooling. Match the existing Markdown or MDX format, frontmatter fields, code-block metadata, and supported components. Read component definitions or working examples before adding unfamiliar syntax.
+Read `apps/docs/AGENTS.md` before editing the docs site. Pages are MDX in `apps/docs/content/docs/` with
+`title` and `description` frontmatter, and `meta.json` sets the sidebar order; `scripts/check_agent_docs.py`
+enforces both. Follow the page style of agent-browser's docs: no H1 in the body, `bash` code blocks with
+aligned `#` comments, and HTML `<table>` instead of pipe tables.
 
-The docs site is a Geistdocs app in `apps/docs`. Pages are MDX files in `apps/docs/content/docs/` with `title`, `navTitle`, and `description` frontmatter, and `meta.json` sets their order in the sidebar. Follow the page style of agent-browser's docs at agent-browser.dev: no H1 in the body, `bash` code blocks with aligned `#` comments, and HTML `<table>` instead of pipe tables. When a page documents behavior, update the matching skill in `skills/` and the README in the same change, because agents read those too.
-
-Place a new page where developers would expect it in the existing navigation. Link to prerequisites and canonical API references instead of duplicating their contents. Use the site's route and anchor conventions; a source-file path is not necessarily a public URL. Check links after renaming a heading or moving a page.
-
-Keep framework, language, and package-manager variants consistent when a page provides tabs. Preserve meaningful differences between variants. Do not add every possible variant when the page serves one stated environment.
-
-Use callouts for relevant constraints or warnings, and tabs for genuine alternatives. Keep required instructions visible in the main flow. Give diagrams and screenshots useful text descriptions, and do not rely on color or screen position alone.
-
-Check whether reference content is generated from types, comments, or schemas. Edit the maintained source and use the project's generation workflow when applicable. Do not overwrite generated files without identifying how they are maintained.
+A behavior change updates the matching skill in `skills/` and the README in the same change, because agents
+read those too. Place a new page where developers expect it, link to canonical references instead of copying
+them, and check links after renaming a heading or moving a page. Match existing MDX components before adding
+unfamiliar syntax.
 
 ## Ground the content
 
@@ -108,8 +88,6 @@ Write like a knowledgeable colleague helping a developer. Be professional, direc
 - Keep necessary uncertainty. Remove tentative phrasing from verified instructions, but do not turn conditional behavior into a guarantee.
 
 Let sentence length follow the thought. Keep cause and effect together when separating them would make the reader reconstruct the connection. Use short sentences for distinct facts and instructions. Do not impose a word limit per sentence or alternate sentence lengths mechanically.
-
-Do not use em dashes in newly written prose. Rebuild interruptions as connected sentences instead of replacing the dash with another punctuation mark. Use colons for lists, labels, and examples. Preserve punctuation required by code, exact quotations, identifiers, and technical notation.
 
 ## Make procedures and examples usable
 
@@ -151,7 +129,8 @@ Read the whole document for recurring patterns that a word scan misses:
 
 Fix the relationship between ideas before adjusting punctuation or sentence length. Deliberate parallelism is useful in procedures and reference material. Consistent technical terminology is useful everywhere. Do not vary terms or structures merely to seem less repetitive.
 
-Use existing project lint tools when applicable, inspect their findings, and fix real issues. Do not run a missing command or claim a check passed without executing it. Lint is an aid; documentation quality requires contextual review.
+Run `python3 scripts/check_prose.py <files>` on every prose change and fix its findings. The checker owns
+banned words, filler phrases, em dashes, heading periods, and link text; the rules below need a reader.
 
 ## Prepare the handoff
 

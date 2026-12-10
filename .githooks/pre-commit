@@ -61,14 +61,16 @@ else
 fi
 
 if [ "$HAS_RUST_CHANGES" -eq 0 ] && [ "$HAS_FFI_CHANGES" -eq 0 ]; then
-    if staged_matches '^(tests/e2e-linux/|tests/e2e/|benchmarks/|scripts/|\.githooks/|\.github/workflows/)' "$staged_files"; then
-        echo "pre-commit: checking harness and script files"
+    if staged_matches '^(tests/e2e-linux/|tests/e2e/|benchmarks/|scripts/|\.githooks/|\.github/workflows/)|\.(md|mdx|json|mjs|ts|tsx)$' "$staged_files"; then
+        echo "pre-commit: checking harness, script and agent-facing docs files"
         PYTHON="$(resolve_python)"
         scripts/check-bash3-compat.sh
         scripts/check-no-app-names.sh
         "$PYTHON" -I scripts/check_policy_separation.py "$PWD"
         "$PYTHON" -I scripts/check_ci_hygiene.py
-        echo "pre-commit: harness and script checks passed"
+        "$PYTHON" -I scripts/check_agent_docs.py
+        "$PYTHON" -I scripts/check_prose.py
+        echo "pre-commit: harness, script and agent-facing docs checks passed"
     else
         echo "pre-commit: no Rust or FFI changes staged, skipping cargo checks"
     fi
