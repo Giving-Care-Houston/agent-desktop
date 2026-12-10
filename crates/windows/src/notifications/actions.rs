@@ -35,7 +35,7 @@ pub fn dismiss_notification(
     require_foreground_policy(policy)?;
     let session = ActionCenterSession::open(policy, deadline)?;
     let result = dismiss_impl(index, app_filter, identity, session.hwnd(), deadline);
-    close_session(session, result)
+    close_session(session, result, |_| DeliverySemantics::delivered_verified())
 }
 
 /// Clears the center and reports the outcome against the identity set captured
@@ -54,7 +54,11 @@ pub fn dismiss_all(
     require_foreground_policy(policy)?;
     let session = ActionCenterSession::open(policy, deadline)?;
     let result = super::dismiss_all::dismiss_all_impl(app_filter, session.hwnd(), deadline);
-    close_session(session, result)
+    close_session(session, result, |(dismissed, failures)| {
+        let floors: Vec<DeliverySemantics> =
+            failures.iter().map(|failure| failure.disposition).collect();
+        DeliverySemantics::merged(dismissed.len(), &floors)
+    })
 }
 
 /// Invokes the named action button on the identified notification.
@@ -73,7 +77,9 @@ pub fn notification_action(
     require_foreground_policy(policy)?;
     let session = ActionCenterSession::open(policy, deadline)?;
     let result = action_impl(index, identity, action_name, session.hwnd(), deadline);
-    close_session(session, result)
+    close_session(session, result, |result: &ActionResult| {
+        result.disposition()
+    })
 }
 
 /// Removes the entry at `index` with its own dismiss control, then verifies.

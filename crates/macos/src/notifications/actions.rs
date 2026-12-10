@@ -1,6 +1,6 @@
 use agent_desktop_core::{
-    ActionResult, AdapterError, Deadline, ErrorCode, InteractionPolicy, NotificationFilter,
-    NotificationIdentity, NotificationInfo, verify_notification_identity,
+    ActionResult, AdapterError, Deadline, DeliverySemantics, ErrorCode, InteractionPolicy,
+    NotificationFilter, NotificationIdentity, NotificationInfo, verify_notification_identity,
 };
 
 use crate::actions::DeliveryTracker;
@@ -21,7 +21,7 @@ pub fn dismiss_notification(
     require_foreground_policy(policy)?;
     let session = NcSession::open(policy, deadline)?;
     let result = dismiss_impl(index, app_filter, identity, policy, session.pid(), deadline);
-    close_session(session, result)
+    close_session(session, result, |_| DeliverySemantics::delivered_verified())
 }
 
 pub fn dismiss_all(
@@ -32,7 +32,11 @@ pub fn dismiss_all(
     require_foreground_policy(policy)?;
     let session = NcSession::open(policy, deadline)?;
     let result = dismiss_all_impl(app_filter, policy, session.pid(), deadline);
-    close_session(session, result)
+    close_session(session, result, |(dismissed, failures)| {
+        let floors: Vec<DeliverySemantics> =
+            failures.iter().map(|failure| failure.disposition).collect();
+        DeliverySemantics::merged(dismissed.len(), &floors)
+    })
 }
 
 pub fn notification_action(
@@ -45,7 +49,9 @@ pub fn notification_action(
     require_foreground_policy(policy)?;
     let session = NcSession::open(policy, deadline)?;
     let result = action_impl(index, identity, action_name, session.pid(), deadline);
-    close_session(session, result)
+    close_session(session, result, |result: &ActionResult| {
+        result.disposition()
+    })
 }
 
 #[cfg(target_os = "macos")]

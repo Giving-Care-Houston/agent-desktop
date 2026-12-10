@@ -1,27 +1,15 @@
-use agent_desktop_core::{AdapterError, Deadline, InteractionPolicy, KeyCombo, ProcessIdentity};
+use agent_desktop_core::{
+    AdapterError, Deadline, DeliverySemantics, InteractionPolicy, KeyCombo, ProcessIdentity,
+};
 
 const CLEANUP_TIMEOUT_MS: u64 = 2_000;
 
 pub(crate) fn close_session<T>(
     session: NcSession,
     result: Result<T, AdapterError>,
+    delivered_floor: impl FnOnce(&T) -> DeliverySemantics,
 ) -> Result<T, AdapterError> {
-    merge_session_result(result, session.close())
-}
-
-fn merge_session_result<T>(
-    result: Result<T, AdapterError>,
-    cleanup: Result<(), AdapterError>,
-) -> Result<T, AdapterError> {
-    match (result, cleanup) {
-        (Ok(value), Ok(())) => Ok(value),
-        (Ok(_), Err(close_err)) => Err(close_err),
-        (Err(err), Ok(())) => Err(err),
-        (Err(err), Err(close_err)) => {
-            tracing::warn!(error = %close_err, "notification center cleanup also failed after the operation failed");
-            Err(err)
-        }
-    }
+    DeliverySemantics::merge_session_cleanup(result, session.close(), delivered_floor)
 }
 
 pub(crate) struct NcSession {
@@ -100,7 +88,9 @@ impl NcSession {
             }
             Err(error) => {
                 let cleanup = session.cleanup_with(ops.close, ops.reactivate);
-                merge_session_result(Err(error), cleanup)
+                DeliverySemantics::merge_session_cleanup(Err(error), cleanup, |_: &Self| {
+                    DeliverySemantics::unknown()
+                })
             }
         }
     }

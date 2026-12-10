@@ -1,5 +1,6 @@
 use agent_desktop_core::{
-    AdapterError, Deadline, ErrorCode, InteractionPolicy, SnapshotSurface, WindowInfo,
+    AdapterError, Deadline, DeliverySemantics, ErrorCode, InteractionPolicy, SnapshotSurface,
+    WindowInfo,
 };
 
 use crate::actions::chain::foreground_route_allowed;
@@ -64,7 +65,9 @@ impl ActionCenterSession {
             }),
             Err(error) => {
                 let cleanup = close_surface(SnapshotSurface::ActionCenter, cleanup_deadline()?);
-                merge_session_result(Err(error), cleanup)
+                DeliverySemantics::merge_session_cleanup(Err(error), cleanup, |_: &Self| {
+                    DeliverySemantics::unknown()
+                })
             }
         }
     }
@@ -95,23 +98,9 @@ impl Drop for ActionCenterSession {
 pub(super) fn close_session<T>(
     session: ActionCenterSession,
     result: Result<T, AdapterError>,
+    delivered_floor: impl FnOnce(&T) -> DeliverySemantics,
 ) -> Result<T, AdapterError> {
-    merge_session_result(result, session.close())
-}
-
-pub(super) fn merge_session_result<T>(
-    result: Result<T, AdapterError>,
-    cleanup: Result<(), AdapterError>,
-) -> Result<T, AdapterError> {
-    match (result, cleanup) {
-        (Ok(value), Ok(())) => Ok(value),
-        (Ok(_), Err(close_err)) => Err(close_err),
-        (Err(err), Ok(())) => Err(err),
-        (Err(err), Err(close_err)) => {
-            tracing::warn!(error = %close_err, "Action Center cleanup also failed after the operation failed");
-            Err(err)
-        }
-    }
+    DeliverySemantics::merge_session_cleanup(result, session.close(), delivered_floor)
 }
 
 fn cleanup_deadline() -> Result<Deadline, AdapterError> {
