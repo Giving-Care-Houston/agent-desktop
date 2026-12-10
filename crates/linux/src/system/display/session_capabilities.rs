@@ -14,6 +14,7 @@ use super::endpoint_socket;
 use super::finished;
 use super::session_generation::failure;
 use super::session_services::{Facts, Service, ServiceMemo, read_live};
+use crate::system::context::service_owner::PeerLocality;
 use crate::system::x11::MonitorFault;
 
 pub(crate) const DISPLAY_VARIABLE: &str = "DISPLAY";
@@ -328,11 +329,19 @@ impl SessionCapabilities {
 /// listener is reachable, a socket file nobody listens on is refusing, and a
 /// path that is no socket file at all is missing. The table never overrides
 /// the file, so a row naming a path that is not a socket file proves nothing.
-pub(super) fn reach_from(table: &[u8], path: &Path, file_is_socket: bool) -> Reach {
+/// A table that is not complete cannot refuse: a socket file with no row may
+/// have its listener in another network namespace, and the connection that
+/// follows reports a refusal itself.
+pub(super) fn reach_from(
+    table: &[u8],
+    path: &Path,
+    file_is_socket: bool,
+    table_is_complete: bool,
+) -> Reach {
     if !file_is_socket {
         return Reach::Missing;
     }
-    if endpoint_socket::is_listening(table, path) {
+    if endpoint_socket::is_listening(table, path) || !table_is_complete {
         Reach::Connected
     } else {
         Reach::Refused
@@ -348,7 +357,12 @@ pub(crate) fn unix_table() -> std::io::Result<Vec<u8>> {
 
 fn path_reach(path: &Path) -> Reach {
     let file_is_socket = endpoint_socket::open_socket(path).is_some();
-    reach_from(&unix_table().unwrap_or_default(), path, file_is_socket)
+    reach_from(
+        &unix_table().unwrap_or_default(),
+        path,
+        file_is_socket,
+        PeerLocality::table_is_complete(),
+    )
 }
 
 /// The number of a local display name, without any screen suffix (`:1`,

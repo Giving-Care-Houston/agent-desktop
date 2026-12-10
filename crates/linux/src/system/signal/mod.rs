@@ -1,3 +1,4 @@
+use crate::system::process::foreign;
 use crate::system::process::identity::Identity;
 use crate::system::process::liveness;
 use crate::system::process::process_facts;
@@ -66,6 +67,15 @@ fn refused(pid: u32, signal: Signal, errno: i32) -> AdapterError {
     .with_disposition(DeliverySemantics::not_delivered())
 }
 
+fn foreign_pid(pid: u32) -> AdapterError {
+    AdapterError::new(
+        ErrorCode::ActionFailed,
+        format!("No signal was sent: process {pid} belongs to another PID namespace"),
+    )
+    .with_suggestion("Close the application's window, which does not need a process id here.")
+    .with_disposition(DeliverySemantics::not_delivered())
+}
+
 fn unreadable(pid: u32) -> AdapterError {
     AdapterError::new(
         ErrorCode::ActionFailed,
@@ -93,6 +103,12 @@ pub(super) fn send_through(
     instance: &str,
     signal: Signal,
 ) -> Result<Sent, AdapterError> {
+    if foreign::is_foreign_instance(instance)
+        || (crate::system::process::process_instance::ProcessInstance::parse(instance).is_none()
+            && foreign::token(pid).is_some())
+    {
+        return Err(foreign_pid(pid));
+    }
     if let Some(sent) = settled(kernel.identity(pid, instance), pid)? {
         return Ok(sent);
     }

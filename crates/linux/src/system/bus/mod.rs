@@ -336,6 +336,7 @@ pub(super) mod bus_process {
     use zbus::Connection;
 
     use crate::system::classify;
+    use crate::system::context::service_owner::PeerLocality;
 
     const BUS_DAEMON: &str = "org.freedesktop.DBus";
     const BUS_DAEMON_PATH: &str = "/org/freedesktop/DBus";
@@ -348,7 +349,7 @@ pub(super) mod bus_process {
         connection: &Connection,
         bus_name: &str,
     ) -> Result<u32, zbus::Error> {
-        connection
+        let pid = connection
             .call_method(
                 Some(BUS_DAEMON),
                 BUS_DAEMON_PATH,
@@ -357,7 +358,9 @@ pub(super) mod bus_process {
                 &(bus_name,),
             )
             .await
-            .and_then(|reply| reply.body().deserialize::<u32>())
+            .and_then(|reply| reply.body().deserialize::<u32>())?;
+        PeerLocality::note_owner(connection, bus_name, pid).await;
+        Ok(pid)
     }
 
     /// The process id behind a unique bus name, asked of the bus daemon, which

@@ -1,6 +1,6 @@
 use super::identity::Identity;
 use super::proc_stat::ProcStat;
-use super::process_instance::{contradicts_run, same_run};
+use super::process_instance::{ProcessInstance, contradicts_run, same_run};
 use super::{proc_stat, process_facts};
 use crate::system::process::proc_state::ProcState;
 
@@ -75,12 +75,20 @@ pub(in crate::system) fn identity_against(
 
 /// The identity of the process id right now.
 pub(crate) fn identity(pid: u32, instance: &str) -> Identity {
-    identity_of(proc_stat::read_stat(pid), instance)
+    identity_of(read_for_instance(pid, instance), instance)
 }
 
 /// Whether the process the caller saw is running, stopped, or gone.
 pub(crate) fn liveness(pid: u32, instance: &str) -> Liveness {
-    liveness_of(proc_stat::read_stat(pid), instance)
+    liveness_of(read_for_instance(pid, instance), instance)
+}
+
+fn read_for_instance(pid: u32, instance: &str) -> Result<Option<ProcStat>, ()> {
+    if ProcessInstance::parse(instance).is_some() {
+        proc_stat::read_local_stat(pid)
+    } else {
+        proc_stat::read_stat(pid)
+    }
 }
 
 /// As [`liveness`] over one stat read. A stat that cannot be read says the

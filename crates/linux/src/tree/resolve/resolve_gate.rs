@@ -36,6 +36,7 @@ pub(crate) fn stored_window(entry: &RefEntry) -> Result<StoredWindow, AdapterErr
         .as_deref()
         .filter(|instance| !instance.is_empty())
         .ok_or_else(window_unverifiable)?;
+    crate::system::process::foreign::adopt(entry.process.pid.get(), Some(instance));
     Ok(StoredWindow {
         bus,
         path,

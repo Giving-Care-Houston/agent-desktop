@@ -128,6 +128,9 @@ pub(super) fn holds_inode(
     unreadable: impl Fn() -> AdapterError,
     stop: impl Fn() -> Option<AdapterError>,
 ) -> Result<bool, AdapterError> {
+    if super::foreign::token(pid).is_some() {
+        return Err(unreadable());
+    }
     let fds = std::fs::read_dir(format!("/proc/{pid}/fd")).map_err(|_| unreadable())?;
     for fd in fds {
         if let Some(error) = stop() {

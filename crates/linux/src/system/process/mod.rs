@@ -2,6 +2,7 @@ pub(super) mod bounded_capture;
 pub(crate) mod bounded_command;
 pub(crate) mod consent_surface;
 pub(super) mod executable_identity;
+pub(crate) mod foreign;
 pub(super) mod group_members;
 pub(crate) mod identity;
 pub(crate) mod interrupt_forwarding;

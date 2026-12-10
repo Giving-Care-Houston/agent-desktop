@@ -178,8 +178,8 @@ PASSTHROUGH_CALL = re.compile(
 PASSTHROUGH_NOT_CALLEE = re.compile(r"[A-Z]\w*|Self|Box::new|Arc::new|Rc::new|Some|Err")
 HOST_MARKER = "AGENT_DESKTOP_INTERNAL_COMMAND_HOST"
 HOST_MARKER_ALLOWLIST = {"crates/macos/src/system/process/legacy_host.rs"}
-LINUX_RUNTIME_FILE_BUDGET = 441
-LINUX_RUNTIME_LINE_BUDGET = 74836
+LINUX_RUNTIME_FILE_BUDGET = 442
+LINUX_RUNTIME_LINE_BUDGET = 75206
 
 KILL_ALLOWED = {
     "crates/linux/src/system/process/signal.rs",

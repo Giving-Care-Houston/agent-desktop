@@ -71,6 +71,13 @@ pub(crate) fn lookup(pid: u32) -> Lookup {
 }
 
 fn inspect(pid: u32) -> Lookup {
+    match super::foreign::token(pid) {
+        Some(token) => Lookup::Found(super::foreign::facts(token)),
+        None => inspect_local(pid),
+    }
+}
+
+fn inspect_local(pid: u32) -> Lookup {
     let stat = match proc_stat::read_stat(pid) {
         Ok(Some(stat)) => stat,
         Ok(None) => return Lookup::Gone,

@@ -14,11 +14,11 @@ fn a_listening_file_socket_is_reachable() {
         "0000000000000000: 00000002 00000000 00010000 0001 01 4242 /run/user/1000/wayland-0",
     ]);
     assert_eq!(
-        reach_from(&rows, Path::new("/run/user/1000/wayland-0"), true),
+        reach_from(&rows, Path::new("/run/user/1000/wayland-0"), true, true),
         Reach::Connected
     );
     assert_eq!(
-        reach_from(&rows, Path::new("/run/user/1000/wayland-0"), false),
+        reach_from(&rows, Path::new("/run/user/1000/wayland-0"), false, true),
         Reach::Missing
     );
 }
@@ -31,12 +31,18 @@ fn a_socket_file_nobody_listens_on_is_refused() {
         reach_from(
             &connected_client,
             Path::new("/run/user/1000/wayland-0"),
+            true,
             true
         ),
         Reach::Refused
     );
     assert_eq!(
-        reach_from(&table(&[]), Path::new("/run/user/1000/wayland-0"), true),
+        reach_from(
+            &table(&[]),
+            Path::new("/run/user/1000/wayland-0"),
+            true,
+            true
+        ),
         Reach::Refused
     );
 }
@@ -45,7 +51,7 @@ fn a_socket_file_nobody_listens_on_is_refused() {
 fn a_path_with_no_file_and_no_listener_is_missing() {
     let rows = table(&["0000000000000000: 00000002 00000000 00010000 0001 01 4242 /run/other"]);
     assert_eq!(
-        reach_from(&rows, Path::new("/run/user/1000/wayland-9"), false),
+        reach_from(&rows, Path::new("/run/user/1000/wayland-9"), false, true),
         Reach::Missing
     );
 }
@@ -138,7 +144,15 @@ fn a_non_utf8_socket_name_does_not_hide_a_listening_x11_socket() {
         b"0000000000000000: 00000002 00000000 00010000 0001 01 4242 /tmp/.X11-unix/X0\n",
     );
     assert_eq!(
-        reach_from(&bytes, Path::new("/tmp/.X11-unix/X0"), true),
+        reach_from(&bytes, Path::new("/tmp/.X11-unix/X0"), true, true),
         Reach::Connected
     );
+}
+
+#[test]
+fn a_socket_file_with_no_row_is_reachable_when_the_table_misses_other_namespaces() {
+    let path = Path::new("/tmp/.X11-unix/X77");
+    assert_eq!(reach_from(&table(&[]), path, true, false), Reach::Connected);
+    assert_eq!(reach_from(&table(&[]), path, true, true), Reach::Refused);
+    assert_eq!(reach_from(&table(&[]), path, false, false), Reach::Missing);
 }

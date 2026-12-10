@@ -47,6 +47,12 @@ impl Endpoints {
     pub(crate) fn session_address(&self) -> &str {
         &self.session
     }
+
+    pub(crate) fn accessibility_address(&self) -> Option<&str> {
+        self.accessibility
+            .as_deref()
+            .and_then(|value| value.to_str())
+    }
 }
 
 pub(crate) fn get(

@@ -1,3 +1,5 @@
+use super::foreign;
+
 const BOOT_ID_HEX_LEN: usize = 32;
 const UNKNOWN_BOOT: &str = "unknown";
 
@@ -78,8 +80,13 @@ impl ProcessInstance {
 }
 
 /// Whether two tokens prove one run of one process. A token that does not
-/// parse, or has an unknown boot, proves nothing.
+/// parse, or has an unknown boot, proves nothing. A bus token names one
+/// connection, which never outlives its process, so equal bus tokens prove
+/// one run and unequal ones prove two.
 pub(crate) fn same_run(left: &str, right: &str) -> bool {
+    if foreign::is_foreign_instance(left) || foreign::is_foreign_instance(right) {
+        return left == right;
+    }
     match (ProcessInstance::parse(left), ProcessInstance::parse(right)) {
         (Some(left), Some(right)) => left.proves_same_run_as(&right),
         _ => false,
@@ -90,6 +97,9 @@ pub(crate) fn same_run(left: &str, right: &str) -> bool {
 /// times differ, both boot ids are known and differ, or a token does not parse.
 /// An unknown boot id contradicts nothing, so it never ends a wait on its own.
 pub(crate) fn contradicts_run(left: &str, right: &str) -> bool {
+    if foreign::is_foreign_instance(left) || foreign::is_foreign_instance(right) {
+        return left != right;
+    }
     match (ProcessInstance::parse(left), ProcessInstance::parse(right)) {
         (Some(left), Some(right)) => left.contradicts(&right),
         _ => true,

@@ -1,4 +1,4 @@
-use super::{ProcessInstance, same_run};
+use super::{ProcessInstance, contradicts_run, same_run};
 
 const BOOT_A: &str = "10e75f56-7acd-43a7-bd90-22951064ee2f";
 const BOOT_A_SAME_PREFIX: &str = "10e75f56-0000-4000-8000-000000000000";
@@ -76,4 +76,14 @@ fn only_different_start_times_or_two_known_different_boots_contradict() {
     ] {
         assert_eq!(contradicts_run(&left, &right), wanted, "{left} {right}");
     }
+}
+
+#[test]
+fn a_bus_token_proves_its_own_run_and_contradicts_any_other() {
+    let token = "bus:guid::1.5";
+    assert!(same_run(token, token));
+    assert!(!contradicts_run(token, token));
+    assert!(contradicts_run(token, "bus:guid::1.6"));
+    assert!(!same_run(token, "bus:guid::1.6"));
+    assert!(contradicts_run(token, "0123456789abcdef0123456789abcdef:7"));
 }
