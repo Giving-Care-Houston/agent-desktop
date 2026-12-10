@@ -45,6 +45,10 @@ agent-desktop mcp --read-only
 
 The server lists `snapshot`, `find`, `get`, `is`, `wait`, `status`, `version`, `permissions`, `screenshot`, `clipboard-get`, `skills`, the `list-*` commands, `session list`, `trace show`, `sandbox list` and `sandbox status`. Every other tool is absent from `tools/list`, and calling one returns an unknown tool error. A listed tool still refuses a call that would change something, such as `desktop_screenshot` with `output_path`, `desktop_clipboard_get` with `out` or `desktop_permissions` with `request` or `guide`. Read-only stops changes, not observation: `desktop_snapshot` still reads whatever the accessibility tree exposes.
 
+## Serve three tools
+
+Some clients limit the number of tools. `agent-desktop mcp --compact` serves three: `desktop_observe` for the commands that can change nothing, `desktop_act` for every command that changes something, and `desktop_batch`. Pass `command`, such as `"snapshot"` or `"session start"`, and the command's arguments at the top level or inside `arguments`. `desktop_observe` refuses a call that would change something, such as a screenshot with `output_path`. The flag combines with `--read-only` and `--allow-headed`: the same commands are served, grouped.
+
 ## Run headed per call
 
 Commands that move the pointer, write the clipboard or require focus, such as `clipboard-set`, `hover`, `focus-window` and notification mutations, are refused without headed delivery. A plain `agent-desktop mcp` does not list them. Choose how to serve them:

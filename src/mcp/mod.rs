@@ -4,6 +4,7 @@ mod bound_session;
 mod call;
 mod calls;
 mod catalog;
+mod compact;
 
 use clap::{ArgAction, ArgMatches, Command, CommandFactory, parser::ValueSource};
 use serde_json::{Map, Value, json};
@@ -49,6 +50,12 @@ pub(crate) fn command() -> Command {
                 .help("Let a call pass headed: true; serve the tools that need headed"),
         )
         .arg(
+            clap::Arg::new("compact")
+                .long("compact")
+                .action(ArgAction::SetTrue)
+                .help("Serve three grouped tools instead of one per command"),
+        )
+        .arg(
             clap::Arg::new("read-only")
                 .long("read-only")
                 .action(ArgAction::SetTrue)
@@ -63,6 +70,7 @@ pub(crate) fn serve(matches: &ArgMatches) -> ExitCode {
     let server = Arc::new(Server {
         tools: catalog::admitted(admission),
         read_only: admission.read_only,
+        compact: matches.get_flag("compact"),
         globals: forwarded_globals(matches),
         session: bound_session::BoundSession::new(session_pinned(matches)),
         calls: calls::Calls::default(),
@@ -143,6 +151,7 @@ fn read_message(input: &mut impl BufRead) -> Option<Result<Vec<u8>, RpcError>> {
 struct Server {
     tools: Vec<catalog::Tool>,
     read_only: bool,
+    compact: bool,
     globals: Vec<String>,
     session: bound_session::BoundSession,
     calls: calls::Calls,
@@ -201,17 +210,17 @@ impl Server {
             }
         }
         let mut result = match method {
-            "initialize" => initialize(params),
+            "initialize" => initialize(params, self.instructions()),
             "server/discover" => json!({
                 "supportedVersions": supported_versions(),
                 "capabilities": { "tools": {} },
-                "instructions": INSTRUCTIONS,
+                "instructions": self.instructions(),
                 "ttlMs": TOOLS_TTL_MS,
                 "cacheScope": "public",
             }),
             "ping" => json!({}),
             "tools/list" => json!({
-                "tools": self.tools.iter().map(catalog::Tool::definition).collect::<Vec<_>>(),
+                "tools": self.definitions(),
                 "ttlMs": TOOLS_TTL_MS,
                 "cacheScope": "public",
             }),
@@ -227,16 +236,12 @@ impl Server {
         let name = params["name"]
             .as_str()
             .ok_or_else(|| RpcError::new(-32602, "tools/call requires a tool name"))?;
-        let tool = self
-            .tools
-            .iter()
-            .find(|tool| tool.name == name)
-            .ok_or_else(|| RpcError::new(-32602, format!("Unknown tool: {name}")))?;
         let arguments = match params.get("arguments") {
             None | Some(Value::Null) => Map::new(),
             Some(Value::Object(arguments)) => arguments.clone(),
             Some(_) => return Err(RpcError::new(-32602, "Tool arguments must be an object")),
         };
+        let (tool, arguments) = self.resolve(name, arguments)?;
         if self.read_only && tool.mutates(&arguments) {
             return Ok(call::error_result(&format!(
                 "{name} would change something, and this server is read-only"
@@ -251,7 +256,38 @@ impl Server {
     }
 }
 
-fn initialize(params: &Value) -> Value {
+impl Server {
+    fn instructions(&self) -> &'static str {
+        match self.compact {
+            true => compact::INSTRUCTIONS,
+            false => INSTRUCTIONS,
+        }
+    }
+
+    fn definitions(&self) -> Vec<Value> {
+        match self.compact {
+            true => compact::definitions(&self.tools),
+            false => self.tools.iter().map(catalog::Tool::definition).collect(),
+        }
+    }
+
+    fn resolve(
+        &self,
+        name: &str,
+        arguments: Map<String, Value>,
+    ) -> Result<(&catalog::Tool, Map<String, Value>), RpcError> {
+        let unknown = || RpcError::new(-32602, format!("Unknown tool: {name}"));
+        if self.compact {
+            return compact::resolve(name, &arguments, &self.tools)
+                .map_err(|message| RpcError::new(-32602, message))?
+                .ok_or_else(unknown);
+        }
+        let tool = self.tools.iter().find(|tool| tool.name == name);
+        tool.map(|tool| (tool, arguments)).ok_or_else(unknown)
+    }
+}
+
+fn initialize(params: &Value, instructions: &str) -> Value {
     let version = params["protocolVersion"]
         .as_str()
         .and_then(|requested| LEGACY_VERSIONS.iter().find(|known| **known == requested))
@@ -260,7 +296,7 @@ fn initialize(params: &Value) -> Value {
         "protocolVersion": version,
         "capabilities": { "tools": {} },
         "serverInfo": server_info(),
-        "instructions": INSTRUCTIONS,
+        "instructions": instructions,
     })
 }
 

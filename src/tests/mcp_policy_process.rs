@@ -127,3 +127,31 @@ fn every_headed_only_tool_that_needs_no_element_is_refused_headless_by_the_core_
         }
     }
 }
+
+#[test]
+fn a_compact_server_serves_three_tools_and_runs_a_command_by_name() {
+    let responses = serve(
+        &[
+            list_request(),
+            call(2, "desktop_observe", json!({ "command": "version" })),
+            call(3, "desktop_version", json!({})),
+            call(
+                4,
+                "desktop_observe",
+                json!({ "command": "screenshot", "output_path": "/tmp/x.png" }),
+            ),
+        ],
+        &["--compact"],
+    );
+    assert_eq!(
+        tool_names(&responses[0]),
+        ["desktop_observe", "desktop_act", "desktop_batch"]
+    );
+    assert_eq!(responses[1]["result"]["isError"], false, "{responses:?}");
+    assert_eq!(
+        responses[1]["result"]["structuredContent"]["command"],
+        "version"
+    );
+    assert_eq!(responses[2]["error"]["code"], -32602, "{responses:?}");
+    assert_eq!(responses[3]["error"]["code"], -32602, "{responses:?}");
+}

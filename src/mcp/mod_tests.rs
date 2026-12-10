@@ -4,6 +4,7 @@ fn server() -> Server {
     Server {
         tools: catalog::tools(),
         read_only: false,
+        compact: false,
         globals: Vec::new(),
         session: bound_session::BoundSession::new(false),
         calls: calls::Calls::default(),

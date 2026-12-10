@@ -28,6 +28,10 @@ pub(crate) fn command_access(path: &[String]) -> CommandAccess {
     }
 }
 
+pub(crate) fn has_mutating_variant(path: &[String]) -> bool {
+    matches!(path, [name] if matches!(name.as_str(), "screenshot" | "clipboard-get" | "permissions"))
+}
+
 /// Whether the core gates refuse every valid invocation without headed policy.
 pub(crate) fn needs_headed(path: &[String]) -> bool {
     let words = path.iter().map(String::as_str).collect::<Vec<_>>();
