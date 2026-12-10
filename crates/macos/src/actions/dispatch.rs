@@ -237,6 +237,10 @@ mod imp {
         Ok(ActionResult::from_execution(action, steps))
     }
 
+    /// What the click targets, decided from the element alone. A policy that
+    /// forbids the foreground never presses a status item, so it gets no surface
+    /// to read back; every policy that allows the press gets the status-item
+    /// ladder, whichever lane it arrives from.
     fn click_target(
         element: &AXElement,
         policy: agent_desktop_core::InteractionPolicy,
@@ -245,7 +249,7 @@ mod imp {
         if crate::tree::native_menu::presses_like_a_menu(element, deadline)? {
             return Ok(chain_defs::ClickTarget::NativeMenu);
         }
-        if !policy.is_headed() {
+        if !policy.allow_focus_steal {
             return Ok(chain_defs::ClickTarget::Standard);
         }
         let role =

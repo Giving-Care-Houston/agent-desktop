@@ -1,12 +1,17 @@
-use agent_desktop_core::{Action, DeliverySemantics, Effect, ErrorCode, InteractionPolicy};
+use agent_desktop_core::{
+    Action, AdapterError, DeliverySemantics, Effect, ErrorCode, InteractionPolicy,
+};
 
-use super::{PressTarget, action_effect, require};
+use crate::tree::shell_surface::StatusItemPlacement;
+
+use super::{PressTarget, action_effect, placement_shows_surface, require};
 
 fn target(role: &str, label: &str) -> Option<PressTarget> {
     Some(PressTarget {
         role: Some(role.into()),
         labels: vec![label.into()],
         in_popover: false,
+        status_item: false,
     })
 }
 
@@ -70,6 +75,49 @@ fn headless_refuses_what_the_user_would_see_and_delivers_the_rest() {
     for action in [Action::SetFocus, Action::Clear, Action::ScrollTo] {
         assert_eq!(action_effect(&action, || panic!("never read")), None);
     }
+}
+
+#[test]
+fn a_press_on_a_status_item_shows_the_surface_it_anchors() {
+    let status_item = || {
+        Some(PressTarget {
+            status_item: true,
+            ..target("AXMenuBarItem", "Tue 10:41").unwrap()
+        })
+    };
+    for (label, action) in [
+        ("click", Action::Click),
+        ("expand", Action::Expand),
+        ("toggle", Action::Toggle),
+        ("check", Action::Check),
+        ("uncheck", Action::Uncheck),
+    ] {
+        assert_eq!(
+            action_effect(&action, status_item),
+            Some("shows_menu"),
+            "{label}"
+        );
+    }
+    assert_eq!(
+        action_effect(&Action::Click, || target("AXMenuItem", "Show Wi-Fi")),
+        None,
+        "an item of an application's own menu runs its command and shows nothing"
+    );
+}
+
+#[test]
+fn an_unreadable_status_item_placement_counts_as_a_surface() {
+    assert!(placement_shows_surface(Ok(Some(
+        StatusItemPlacement::Direct
+    ))));
+    assert!(placement_shows_surface(Ok(Some(
+        StatusItemPlacement::Grouped
+    ))));
+    assert!(!placement_shows_surface(Ok(None)));
+    assert!(
+        placement_shows_surface(Err(AdapterError::timeout("the extras bar did not answer"))),
+        "an unreadable placement is never read as no"
+    );
 }
 
 #[test]

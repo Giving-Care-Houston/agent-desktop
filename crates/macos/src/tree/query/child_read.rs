@@ -45,7 +45,7 @@ impl ChildRead {
         }
     }
 
-    fn unavailable(status: ChildReadStatus) -> Self {
+    pub(crate) fn unavailable(status: ChildReadStatus) -> Self {
         Self {
             source_availability: ChildSourceAvailability::Unavailable,
             status,

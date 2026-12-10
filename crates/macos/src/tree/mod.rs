@@ -24,6 +24,7 @@ pub(crate) mod roles;
 pub(crate) mod scroll_clip;
 pub(crate) mod shell_surface;
 pub(crate) mod state_reader;
+pub(crate) mod status_item;
 pub(crate) mod surface_ids;
 pub(crate) mod surface_inventory;
 pub(crate) mod surface_kind;

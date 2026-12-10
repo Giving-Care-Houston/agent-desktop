@@ -1,8 +1,8 @@
 use std::time::Duration;
 
 use agent_desktop_core::{
-    AdapterError, AppInfo, Deadline, DeliverySemantics, ErrorCode, InteractionPolicy, MouseButton,
-    ProcessIdentity, SurfaceOpening, WindowInfo,
+    AdapterError, AppInfo, Deadline, DeliverySemantics, Effect, ErrorCode, InteractionPolicy,
+    MouseButton, ProcessIdentity, SurfaceOpening, WindowInfo,
 };
 
 use crate::actions::ax_helpers;
@@ -135,11 +135,18 @@ pub(crate) fn is_open(deadline: Deadline) -> Result<Option<i32>, AdapterError> {
 }
 
 /// Presses the Clock status item, or clicks it by bounds when the menu bar
-/// wraps it in a group.
+/// wraps it in a group. Pressing it presents the Notification Center panel, so
+/// the policy must permit the foreground before anything is sent.
 pub(crate) fn trigger_clock(
     policy: InteractionPolicy,
     deadline: Deadline,
 ) -> Result<(), AdapterError> {
+    crate::actions::background_effect::require(
+        policy,
+        Effect::FocusSteal,
+        "open-system-surface",
+        "shows_menu",
+    )?;
     let Some((clock, placement)) =
         shell_surface::find_status_item(CLOCK_STATUS_ITEM_IDENTIFIER, deadline)?
     else {

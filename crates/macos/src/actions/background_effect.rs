@@ -15,11 +15,16 @@
 //! accessibility property says that a control opens a window. A label that
 //! cannot be read counts as one. A button inside a popover runs a command
 //! that can start a service whose window the platform brings to the front (a
-//! share item opens the AirDrop panel), and nothing in the tree tells which.
+//! share item opens the AirDrop panel), and nothing in the tree tells which. A
+//! status item in the system's extras menu bar always presents the surface it
+//! anchors: its own menu, a popover, or the panel its host presents. A press on
+//! one therefore shows a menu whatever its label says, while an item of an
+//! application's own menu runs its command and shows nothing.
 
 use agent_desktop_core::{Action, AdapterError, Deadline, Effect, InteractionPolicy};
 
 use crate::tree::AXElement;
+use crate::tree::shell_surface::{self, StatusItemPlacement};
 
 const MENU_OWNER_ROLES: &[&str] = &["AXPopUpButton", "AXMenuButton", "AXComboBox"];
 const ELLIPSES: &[&str] = &["\u{2026}", "..."];
@@ -85,12 +90,16 @@ struct PressTarget {
     role: Option<String>,
     labels: Vec<String>,
     in_popover: bool,
+    status_item: bool,
 }
 
 fn press_effect(action: &Action, target: &Option<PressTarget>) -> Option<&'static str> {
     let Some(target) = target else {
         return Some(OPENS_DIALOG);
     };
+    if target.status_item {
+        return Some(SHOWS_MENU);
+    }
     let menu_owner = target
         .role
         .as_deref()
@@ -106,6 +115,28 @@ fn press_effect(action: &Action, target: &Option<PressTarget>) -> Option<&'stati
         ELLIPSES.iter().any(|ellipsis| label.ends_with(ellipsis))
     });
     (!matches!(action, Action::Expand) && opens_dialog).then_some(OPENS_DIALOG)
+}
+
+/// Whether a press on this element presents the surface a status item anchors. A
+/// menu item the application's own menu bar owns runs its command and shows
+/// nothing, and that is decided before the extras bar is read, so a bar that
+/// cannot be read never denies an ordinary in-app menu item. Every other answer
+/// fails closed: an unknown placement is never read as "no".
+fn status_item_press(element: &AXElement, role: &str, deadline: Deadline) -> bool {
+    shell_surface::is_status_item_role(Some(role))
+        && !crate::tree::native_menu::is_native_menu(element, deadline).unwrap_or(false)
+        && placement_shows_surface(shell_surface::status_item_placement(
+            element,
+            Some(role),
+            deadline,
+        ))
+}
+
+/// Whether a status item's placement says a press on it presents a surface. An
+/// unreadable placement counts as one, so an unknown answer is never read as
+/// "no" and never lets a headless press through.
+fn placement_shows_surface(placement: Result<Option<StatusItemPlacement>, AdapterError>) -> bool {
+    !matches!(placement, Ok(None))
 }
 
 fn read_target(element: &AXElement, deadline: Deadline) -> Option<PressTarget> {
@@ -132,12 +163,15 @@ fn read_target(element: &AXElement, deadline: Deadline) -> Option<PressTarget> {
         return None;
     }
     let names = read.attrs.name_evidence;
-    let in_popover = match read.attrs.role.as_deref() {
-        Some("AXButton") => inside_popover(element, deadline)?,
+    let role = read.attrs.role.as_deref()?;
+    let in_popover = match role {
+        "AXButton" => inside_popover(element, deadline)?,
         _ => false,
     };
+    let status_item = status_item_press(element, role, deadline);
     Some(PressTarget {
         in_popover,
+        status_item,
         role: read.attrs.role,
         labels: [
             names.native_title,

@@ -1,6 +1,6 @@
 use super::{
-    MAX_GROUP_DEPTH, StatusItemPlacement, has_new_surface_id, is_grouping_wrapper,
-    panel_hosts_for_status_item, placement_with, unique_status_item,
+    StatusItemPlacement, has_new_surface_id, is_grouping_wrapper, panel_hosts_for_status_item,
+    unique_status_item,
 };
 use agent_desktop_core::{AdapterError, DeliverySemantics, ErrorCode};
 
@@ -146,49 +146,6 @@ fn a_reader_that_runs_out_of_time_fails_closed() {
     let bars = [bar(vec![leaf("AXMenuBarItem", Some(CLOCK))])];
     let found = unique_status_item(&bars, CLOCK, expired, identifier_of, is_wrapper);
     assert_eq!(found.unwrap_err().code, ErrorCode::Timeout);
-}
-
-fn placement(nodes: &[(&str, Option<usize>)], index: usize) -> Option<StatusItemPlacement> {
-    placement_with(
-        &index,
-        &0,
-        |current| nodes[*current].1,
-        |current| is_grouping_wrapper(Some(nodes[*current].0)),
-        |left, right| left == right,
-    )
-}
-
-fn placed_at(depth: usize) -> Option<StatusItemPlacement> {
-    let mut nodes = vec![("AXExtrasMenuBar", None)];
-    for level in 0..depth {
-        nodes.push(("AXGroup", Some(level)));
-    }
-    let item = nodes.len();
-    nodes.push(("AXMenuItem", Some(item - 1)));
-    placement(&nodes, item)
-}
-
-#[test]
-fn a_status_item_is_placed_directly_or_through_grouping_wrappers() {
-    assert_eq!(placed_at(0), Some(StatusItemPlacement::Direct));
-    assert_eq!(placed_at(1), Some(StatusItemPlacement::Grouped));
-    assert_eq!(placed_at(3), Some(StatusItemPlacement::Grouped));
-}
-
-#[test]
-fn a_status_item_is_not_placed_through_a_non_wrapper_or_the_depth_limit() {
-    let menu = [
-        ("AXExtrasMenuBar", None),
-        ("AXMenu", None),
-        ("AXMenuItem", Some(1)),
-    ];
-
-    assert_eq!(placement(&menu, 2), None);
-    assert_eq!(
-        placed_at(MAX_GROUP_DEPTH),
-        Some(StatusItemPlacement::Grouped)
-    );
-    assert_eq!(placed_at(MAX_GROUP_DEPTH + 1), None);
 }
 
 #[test]

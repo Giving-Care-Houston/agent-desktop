@@ -162,57 +162,22 @@ fn ambiguous_status_item(identifier: &str, candidate_count: usize) -> AdapterErr
 }
 
 /// Proves that the element belongs to its own process's extras bar, directly or
-/// through at most `MAX_GROUP_DEPTH` grouping wrappers.
+/// through at most `MAX_GROUP_DEPTH` grouping wrappers. An unreadable placement
+/// counts as absent; a caller that must fail closed asks `status_item_placement`.
 pub(crate) fn is_status_item(element: &AXElement, deadline: Deadline) -> bool {
-    status_item_placement(element, deadline).is_some()
+    status_item_placement(element, None, deadline).is_ok_and(|placement| placement.is_some())
 }
 
-fn status_item_placement(element: &AXElement, deadline: Deadline) -> Option<StatusItemPlacement> {
-    let role = surface_read::string(element, "AXRole", deadline).ok()?;
-    if !is_status_item_role(role.as_deref()) {
-        return None;
-    }
-    let pid = super::properties::ax_ipc::pid(element, deadline).ok()?;
-    let extras = extras_menu_bar(pid, deadline).ok()??;
-    placement_with(
-        element,
-        &extras,
-        |current| {
-            surface_read::element(current, "AXParent", deadline)
-                .ok()
-                .flatten()
-        },
-        |current| reads_as_grouping_wrapper(current, deadline).unwrap_or(false),
-        super::same_element,
-    )
-}
-
-/// Walks from `element` to `extras` through at most `MAX_GROUP_DEPTH` grouping
-/// wrappers. A direct parent is `Direct`; any wrapper chain is `Grouped`.
-fn placement_with<T>(
-    element: &T,
-    extras: &T,
-    parent: impl Fn(&T) -> Option<T>,
-    is_wrapper: impl Fn(&T) -> bool,
-    same: impl Fn(&T, &T) -> bool,
-) -> Option<StatusItemPlacement> {
-    if is_wrapper(element) {
-        return None;
-    }
-    let mut current = parent(element)?;
-    if same(&current, extras) {
-        return Some(StatusItemPlacement::Direct);
-    }
-    for _ in 0..MAX_GROUP_DEPTH {
-        if !is_wrapper(&current) {
-            return None;
-        }
-        current = parent(&current)?;
-        if same(&current, extras) {
-            return Some(StatusItemPlacement::Grouped);
-        }
-    }
-    None
+/// Where the element sits in its own process's extras bar. `role` is the
+/// element's already-read role, or `None` to read it. `Ok(None)` only when the
+/// scan proved it is not a status item, because an incomplete scan is an error:
+/// a caller deciding what the user may see fails closed on it.
+pub(crate) fn status_item_placement(
+    element: &AXElement,
+    role: Option<&str>,
+    deadline: Deadline,
+) -> Result<Option<StatusItemPlacement>, AdapterError> {
+    super::status_item::probe(element, role, deadline)?.placement()
 }
 
 fn panel_hosts_for_status_item(

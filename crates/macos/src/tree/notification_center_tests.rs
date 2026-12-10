@@ -1,5 +1,19 @@
-use super::{is_panel_role_subrole, post_trigger_failure};
-use agent_desktop_core::{AdapterError, DeliverySemantics, ErrorCode, RetryDisposition};
+use super::{is_panel_role_subrole, post_trigger_failure, trigger_clock};
+use agent_desktop_core::{
+    AdapterError, Deadline, DeliverySemantics, ErrorCode, InteractionPolicy, RetryDisposition,
+};
+
+#[test]
+fn the_clock_is_not_pressed_when_the_policy_forbids_the_foreground() {
+    let deadline = Deadline::standard().expect("deadline");
+    let refusal = trigger_clock(InteractionPolicy::headless(), deadline).unwrap_err();
+    assert_eq!(refusal.code, ErrorCode::PolicyDenied);
+    assert_eq!(refusal.disposition, DeliverySemantics::not_delivered());
+    assert_eq!(refusal.disposition.retry(), RetryDisposition::Safe);
+    let details = refusal.details.expect("details");
+    assert_eq!(details["foreground_effect"], true);
+    assert_eq!(details["kind"], "shows_menu");
+}
 
 #[test]
 fn the_panel_is_a_system_dialog_window_only() {

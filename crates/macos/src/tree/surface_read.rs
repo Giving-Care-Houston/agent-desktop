@@ -15,11 +15,27 @@ pub(crate) fn elements(
     })
 }
 
-fn elements_with_reader(
+/// Up to `limit` children the element answered with. A list cut at `limit` is
+/// not a failure, because the caller asked for a bounded window, but a source
+/// that did not answer is an error: an unreadable list is never an empty one.
+pub(crate) fn answered_elements_bounded(
+    element: &super::AXElement,
+    attribute: &str,
+    limit: usize,
+    deadline: Deadline,
+) -> Result<Vec<super::AXElement>, AdapterError> {
+    bounded_with_reader(attribute, deadline, |attribute| {
+        super::query::child_read::read_attribute_children(element, attribute, limit, deadline)
+    })
+}
+
+/// One resilient child read, before any caller-specific judgment of it: a
+/// permission failure and an invalid element are reported as they are.
+fn read_children(
     attribute: &str,
     deadline: Deadline,
     read_attribute: impl FnMut(&str) -> super::query::child_read::ChildRead,
-) -> Result<Vec<super::AXElement>, AdapterError> {
+) -> Result<super::query::child_read::ChildRead, AdapterError> {
     let read = super::query::child_source::read_resilient(&[attribute], deadline, read_attribute);
     if read.status.api_disabled {
         return Err(map_error(attribute, accessibility_sys::kAXErrorAPIDisabled));
@@ -31,6 +47,36 @@ fn elements_with_reader(
             accessibility_sys::kAXErrorInvalidUIElement,
         ));
     }
+    Ok(read)
+}
+
+fn bounded_with_reader(
+    attribute: &str,
+    deadline: Deadline,
+    read_attribute: impl FnMut(&str) -> super::query::child_read::ChildRead,
+) -> Result<Vec<super::AXElement>, AdapterError> {
+    let read = read_children(attribute, deadline, read_attribute)?;
+    if !read.complete || !read.answered() {
+        return Err(AdapterError::new(
+            ErrorCode::AppUnresponsive,
+            format!("Accessibility source did not answer for {attribute}"),
+        )
+        .with_details(serde_json::json!({
+            "kind": "surface_array_unavailable",
+            "attribute": attribute,
+            "answered": read.answered(),
+        }))
+        .with_disposition(agent_desktop_core::DeliverySemantics::not_delivered()));
+    }
+    Ok(read.elements)
+}
+
+fn elements_with_reader(
+    attribute: &str,
+    deadline: Deadline,
+    read_attribute: impl FnMut(&str) -> super::query::child_read::ChildRead,
+) -> Result<Vec<super::AXElement>, AdapterError> {
+    let read = read_children(attribute, deadline, read_attribute)?;
     if !read.complete || read.truncated() {
         return Err(AdapterError::new(
             ErrorCode::AppUnresponsive,
@@ -244,6 +290,27 @@ mod tests {
             .expect("expired deadline must reject the successful array read")
             .code,
             ErrorCode::Timeout
+        );
+    }
+
+    #[test]
+    fn a_bounded_read_refuses_a_source_that_did_not_answer() {
+        let deadline = Deadline::after(60_000).unwrap();
+        let error = bounded_with_reader("AXChildren", deadline, |_| {
+            super::super::query::child_read::ChildRead::unanswered()
+        })
+        .err()
+        .expect("an unanswered source is never an empty answer");
+        assert_eq!(error.code, ErrorCode::AppUnresponsive);
+        assert_eq!(error.details.unwrap()["kind"], "surface_array_unavailable");
+        assert!(
+            bounded_with_reader("AXChildren", deadline, |_| {
+                let mut read = super::super::query::child_read::ChildRead::empty(true);
+                read.total_count = 10;
+                read
+            })
+            .expect("a bounded window may be shorter than the list")
+            .is_empty()
         );
     }
 
