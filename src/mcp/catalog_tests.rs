@@ -2,7 +2,7 @@ use super::*;
 use clap::Parser;
 use clap::error::ErrorKind;
 
-fn sample(schema: &Value) -> Value {
+pub(super) fn sample(schema: &Value) -> Value {
     let item = if schema["type"] == "array" {
         &schema["items"]
     } else {

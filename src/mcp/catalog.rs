@@ -1,10 +1,11 @@
 //! MCP tools derived from the clap command tree, so the CLI stays the only definition of a command.
 
-use clap::{Arg, ArgAction, Command, CommandFactory};
+use clap::{Arg, ArgAction, Command, CommandFactory, Parser};
 use serde_json::{Map, Value, json};
 use std::any::TypeId;
 
 use crate::cli::Cli;
+use crate::command_policy::{CommandAccess, command_access};
 
 const TOOL_PREFIX: &str = "desktop";
 const CLAP_HELP_SUBCOMMAND: &str = "help";
@@ -38,6 +39,14 @@ pub(crate) fn tools() -> Vec<Tool> {
     for sub in commands(&root) {
         collect(sub, Vec::new(), &mut found);
     }
+    found
+}
+
+/// The tools a server serves. A read-only server serves only the commands that can change nothing, as
+/// `command_policy` classifies them; `Tool::mutates` then refuses the calls that would.
+pub(crate) fn admitted(read_only: bool) -> Vec<Tool> {
+    let mut found = tools();
+    found.retain(|tool| !read_only || command_access(&tool.path) == CommandAccess::ReadOnly);
     found
 }
 
@@ -112,6 +121,16 @@ impl Tool {
                     .count()
                     == 1
         })
+    }
+
+    /// Whether a call with `arguments` would change something, as `Commands::is_mutating` decides for the command
+    /// it parses to. A call that does not parse changes nothing: the child refuses it with the same parser.
+    pub(crate) fn mutates(&self, arguments: &Map<String, Value>) -> bool {
+        let Ok(argv) = self.argv(arguments) else {
+            return false;
+        };
+        Cli::try_parse_from(std::iter::once("agent-desktop".to_string()).chain(argv))
+            .is_ok_and(|cli| cli.command.is_some_and(|command| command.is_mutating()))
     }
 
     /// Builds the CLI arguments, after the binary name, that run this command with `arguments`; a null value counts as omitted.
@@ -321,3 +340,7 @@ fn json_type(arg: &Arg) -> &'static str {
 #[cfg(test)]
 #[path = "catalog_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "admission_tests.rs"]
+mod admission_tests;

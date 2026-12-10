@@ -312,7 +312,7 @@ impl Commands {
             | Self::Batch(_) => true,
             Self::Screenshot(args) => args.output_path.is_some(),
             Self::ClipboardGet(args) => args.out.is_some(),
-            Self::Permissions(args) => args.request,
+            Self::Permissions(args) => args.request || args.guide,
             Self::Session(args) => {
                 !matches!(&args.action, crate::cli_args::session::SessionAction::List)
             }

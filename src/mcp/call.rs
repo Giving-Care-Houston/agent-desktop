@@ -115,7 +115,7 @@ fn take_inline_image(envelope: &mut Value) -> Option<Value> {
     Some(json!({ "type": "image", "data": encoded, "mimeType": mime_type }))
 }
 
-fn error_result(message: &str) -> Value {
+pub(crate) fn error_result(message: &str) -> Value {
     json!({ "content": [{ "type": "text", "text": message }], "isError": true })
 }
 

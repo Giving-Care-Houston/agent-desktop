@@ -35,6 +35,16 @@ A tool's arguments are its command's arguments, with hyphens as underscores: `sn
 
 The tool list is read from the CLI's own command definitions, so it always matches the installed binary.
 
+## Serve observation tools only
+
+Add `--read-only` to serve only the commands that can change nothing:
+
+```bash
+agent-desktop mcp --read-only
+```
+
+The server lists `snapshot`, `find`, `get`, `is`, `wait`, `status`, `version`, `permissions`, `screenshot`, `clipboard-get`, `skills`, the `list-*` commands, `session list`, `trace show`, `sandbox list` and `sandbox status`. Every other tool is absent from `tools/list`, and calling one returns an unknown tool error. A listed tool still refuses a call that would change something, such as `desktop_screenshot` with `output_path`, `desktop_clipboard_get` with `out` or `desktop_permissions` with `request`. Read-only stops changes, not observation: `desktop_snapshot` still reads whatever the accessibility tree exposes.
+
 ## Apply global flags once
 
 Global flags given to `mcp` apply to every call:

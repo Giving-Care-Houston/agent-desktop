@@ -73,6 +73,35 @@ fn mcp_tool_calls_run_the_cli_command_and_return_its_envelope() {
 }
 
 #[test]
+fn mcp_read_only_server_lists_no_mutating_command_and_refuses_a_mutating_call() {
+    let responses = serve(
+        &[
+            json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }),
+            call(2, "desktop_click", json!({ "ref_id": "@s8f3k2p9:e1" })),
+            call(
+                3,
+                "desktop_screenshot",
+                json!({ "output_path": "/tmp/x.png" }),
+            ),
+            call(4, "desktop_version", json!({})),
+        ],
+        &["--read-only"],
+    );
+    let names = responses[0]["result"]["tools"]
+        .as_array()
+        .expect("tools")
+        .iter()
+        .filter_map(|tool| tool["name"].as_str())
+        .collect::<Vec<_>>();
+    assert!(names.contains(&"desktop_screenshot"), "{names:?}");
+    assert!(!names.contains(&"desktop_click"), "{names:?}");
+    assert_eq!(responses[1]["error"]["code"], -32602, "{responses:?}");
+    assert_eq!(responses[2]["result"]["isError"], true, "{responses:?}");
+    assert!(responses[2]["result"].get("structuredContent").is_none());
+    assert_eq!(responses[3]["result"]["isError"], false, "{responses:?}");
+}
+
+#[test]
 fn mcp_server_global_flags_reach_every_call() {
     let responses = serve(
         &[call(1, "desktop_session_list", json!({}))],

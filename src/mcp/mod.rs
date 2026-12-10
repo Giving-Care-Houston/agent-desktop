@@ -37,16 +37,25 @@ again. Repeat an action only when its disposition.retry is \"safe\".";
 
 /// The `mcp` subcommand; it lives outside `Commands` because it serves commands rather than being one.
 pub(crate) fn command() -> Command {
-    Command::new("mcp").about(
-        "Serve every command as an MCP tool over stdio; global flags given here apply to every call",
-    )
+    Command::new("mcp")
+        .about(
+            "Serve every command as an MCP tool over stdio; global flags given here apply to every call",
+        )
+        .arg(
+            clap::Arg::new("read-only")
+                .long("read-only")
+                .action(ArgAction::SetTrue)
+                .help("Serve only commands that can change nothing, and refuse calls that would"),
+        )
 }
 
 /// Serves MCP over stdin and stdout until stdin closes, then finishes the tool calls already running.
 /// At most `MAX_CONCURRENT_CALLS` calls run at once, and a message longer than `MAX_MESSAGE_BYTES` is refused unread.
 pub(crate) fn serve(matches: &ArgMatches) -> ExitCode {
+    let read_only = matches.get_flag("read-only");
     let server = Arc::new(Server {
-        tools: catalog::tools(),
+        tools: catalog::admitted(read_only),
+        read_only,
         globals: forwarded_globals(matches),
         session: bound_session::BoundSession::new(session_pinned(matches)),
         calls: calls::Calls::default(),
@@ -126,6 +135,7 @@ fn read_message(input: &mut impl BufRead) -> Option<Result<Vec<u8>, RpcError>> {
 
 struct Server {
     tools: Vec<catalog::Tool>,
+    read_only: bool,
     globals: Vec<String>,
     session: bound_session::BoundSession,
     calls: calls::Calls,
@@ -220,6 +230,11 @@ impl Server {
             Some(Value::Object(arguments)) => arguments.clone(),
             Some(_) => return Err(RpcError::new(-32602, "Tool arguments must be an object")),
         };
+        if self.read_only && tool.mutates(&arguments) {
+            return Ok(call::error_result(&format!(
+                "{name} would change something, and this server is read-only"
+            )));
+        }
         let globals = self.session.globals(tool, &self.globals);
         let result = call::call(tool, &arguments, &globals, &self.calls, id);
         if let Some(id) = self.session.observe(tool, &result["structuredContent"]) {
