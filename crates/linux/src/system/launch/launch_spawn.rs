@@ -103,8 +103,8 @@ pub(super) fn spawn(
         .env(crate::system::process::session_origin::LAUNCH_MARKER, "1")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .process_group(0);
+        .stderr(Stdio::null());
+    unsafe { command.pre_exec(|| rustix::process::setsid().map(|_| ()).map_err(Into::into)) };
     let directory = options
         .cwd
         .as_ref()
