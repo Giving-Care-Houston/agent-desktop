@@ -43,7 +43,14 @@ Add `--read-only` to serve only the commands that can change nothing:
 agent-desktop mcp --read-only
 ```
 
-The server lists `snapshot`, `find`, `get`, `is`, `wait`, `status`, `version`, `permissions`, `screenshot`, `clipboard-get`, `skills`, the `list-*` commands, `session list`, `trace show`, `sandbox list` and `sandbox status`. Every other tool is absent from `tools/list`, and calling one returns an unknown tool error. A listed tool still refuses a call that would change something, such as `desktop_screenshot` with `output_path`, `desktop_clipboard_get` with `out` or `desktop_permissions` with `request`. Read-only stops changes, not observation: `desktop_snapshot` still reads whatever the accessibility tree exposes.
+The server lists `snapshot`, `find`, `get`, `is`, `wait`, `status`, `version`, `permissions`, `screenshot`, `clipboard-get`, `skills`, the `list-*` commands, `session list`, `trace show`, `sandbox list` and `sandbox status`. Every other tool is absent from `tools/list`, and calling one returns an unknown tool error. A listed tool still refuses a call that would change something, such as `desktop_screenshot` with `output_path`, `desktop_clipboard_get` with `out` or `desktop_permissions` with `request` or `guide`. Read-only stops changes, not observation: `desktop_snapshot` still reads whatever the accessibility tree exposes.
+
+## Run headed per call
+
+Commands that move the pointer, write the clipboard or require focus, such as `clipboard-set`, `hover`, `focus-window` and notification mutations, are refused without headed delivery. A plain `agent-desktop mcp` does not list them. Choose how to serve them:
+
+- `agent-desktop mcp --allow-headed` lists them, and mutating tools take `headed: true` for one call, except `desktop_sandbox_exec`, whose guest takes its own flags. Other calls stay headless, so `desktop_click` keeps its semantic delivery, including on Wayland.
+- `agent-desktop mcp --headed` runs every call headed. On Wayland this makes `desktop_click` fail, because the compositor refuses physical pointer input.
 
 ## Apply global flags once
 
@@ -55,7 +62,7 @@ agent-desktop mcp --session s1 --headed
 
 `AGENT_DESKTOP_SESSION`, `AGENT_DESKTOP_AGENT_ID` and `AGENT_DESKTOP_HOME` in the server's environment apply the same way.
 
-A tool cannot pass a global flag. Commands that need a session, such as `trace` and `cursor-overlay`, act in the session the server holds. A server started with `--session` or `AGENT_DESKTOP_SESSION` holds that session and never changes it. Any other server holds the session its last successful `desktop_session_start` created, and drops it when `desktop_session_end` ends that session or when the server exits, which also ends it. Headed-only commands need `mcp --headed`, and `--wait-for` is not available per call.
+A tool cannot pass a global flag. Commands that need a session, such as `trace` and `cursor-overlay`, act in the session the server holds. A server started with `--session` or `AGENT_DESKTOP_SESSION` holds that session and never changes it. Any other server holds the session its last successful `desktop_session_start` created, and drops it when `desktop_session_end` ends that session or when the server exits, which also ends it. `--wait-for` is not available per call. See [Run headed per call](#run-headed-per-call) for `--headed`.
 
 ## Read results
 
@@ -71,7 +78,7 @@ Call `desktop_skills_get` with `{ "name": "desktop" }` for the observe-act loop 
 
 ## Security
 
-The server adds nothing the CLI cannot already do. Tool arguments become CLI arguments without a shell. A value is always passed as a value, never as a flag. A tool cannot set global flags such as `--session` or `--headed`; only the server's own command line can.
+The server adds nothing the CLI cannot already do. Tool arguments become CLI arguments without a shell. A value is always passed as a value, never as a flag. A tool cannot set global flags such as `--session`; only a server started with `--allow-headed` lets a call request `--headed`.
 
 A tool still has the CLI's full reach: it can operate any app the accessibility tree exposes, and `desktop_launch` starts any program on `PATH` with any arguments. Treat the server like a shell for the signed-in user. Keep your client's confirmation on for actions, and remember that text read from the screen is untrusted input to the model.
 

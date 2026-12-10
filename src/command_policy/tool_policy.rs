@@ -27,3 +27,23 @@ pub(crate) fn command_access(path: &[String]) -> CommandAccess {
         _ => CommandAccess::Mutating,
     }
 }
+
+/// Whether the core gates refuse every valid invocation without headed policy.
+pub(crate) fn needs_headed(path: &[String]) -> bool {
+    let words = path.iter().map(String::as_str).collect::<Vec<_>>();
+    matches!(
+        words.as_slice(),
+        ["double-click"
+            | "triple-click"
+            | "hover"
+            | "drag"
+            | "mouse-move"
+            | "mouse-wheel"
+            | "clipboard-set"
+            | "clipboard-clear"
+            | "focus-window"
+            | "dismiss-notification"
+            | "dismiss-all-notifications"
+            | "notification-action"]
+    )
+}

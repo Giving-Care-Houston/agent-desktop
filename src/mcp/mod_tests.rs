@@ -119,7 +119,10 @@ fn oversized_messages_are_refused_and_the_next_message_still_reads() {
 #[test]
 fn a_read_only_server_refuses_a_mutating_call_and_hides_a_mutating_tool() {
     let server = Server {
-        tools: catalog::admitted(true),
+        tools: catalog::admitted(catalog::Admission {
+            read_only: true,
+            ..Default::default()
+        }),
         read_only: true,
         ..server()
     };

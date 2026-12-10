@@ -6,7 +6,7 @@ use crate::cli::Commands;
 
 mod tool_policy;
 
-pub(crate) use tool_policy::{CommandAccess, command_access};
+pub(crate) use tool_policy::{CommandAccess, command_access, needs_headed};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PermissionNeed {

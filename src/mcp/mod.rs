@@ -30,7 +30,8 @@ desktop_skills_get with name \"desktop\" first for the observe-act loop, and wit
 \"platform\" for what differs on this OS. The skills use CLI syntax: `agent-desktop snapshot \
 --app Finder` is desktop_snapshot with {\"app\": \"Finder\"}, and the input schema replaces \
 --help. Global flags (--session, --agent-id, --headed, --wait-for, --trace) are fixed \
-by how this server was started and cannot be passed per call; desktop_sandbox_exec gets none of \
+by how this server was started and cannot be passed per call, except that a tool with a headed \
+argument takes headed: true; desktop_sandbox_exec gets none of \
 them, so put the guest command's flags in its args. Refs such as @s8f3k2p9:e1 come from \
 desktop_snapshot and go stale when the UI changes: on STALE_REF or AMBIGUOUS_TARGET, snapshot \
 again. Repeat an action only when its disposition.retry is \"safe\".";
@@ -40,6 +41,12 @@ pub(crate) fn command() -> Command {
     Command::new("mcp")
         .about(
             "Serve every command as an MCP tool over stdio; global flags given here apply to every call",
+        )
+        .arg(
+            clap::Arg::new("allow-headed")
+                .long("allow-headed")
+                .action(ArgAction::SetTrue)
+                .help("Let a call pass headed: true; serve the tools that need headed"),
         )
         .arg(
             clap::Arg::new("read-only")
@@ -52,10 +59,10 @@ pub(crate) fn command() -> Command {
 /// Serves MCP over stdin and stdout until stdin closes, then finishes the tool calls already running.
 /// At most `MAX_CONCURRENT_CALLS` calls run at once, and a message longer than `MAX_MESSAGE_BYTES` is refused unread.
 pub(crate) fn serve(matches: &ArgMatches) -> ExitCode {
-    let read_only = matches.get_flag("read-only");
+    let admission = admission(matches);
     let server = Arc::new(Server {
-        tools: catalog::admitted(read_only),
-        read_only,
+        tools: catalog::admitted(admission),
+        read_only: admission.read_only,
         globals: forwarded_globals(matches),
         session: bound_session::BoundSession::new(session_pinned(matches)),
         calls: calls::Calls::default(),
@@ -283,6 +290,18 @@ fn forwarded_globals(matches: &ArgMatches) -> Vec<String> {
         }
     }
     globals
+}
+
+fn admission(matches: &ArgMatches) -> catalog::Admission {
+    let headed = match (matches.get_flag("headed"), matches.get_flag("allow-headed")) {
+        (true, _) => catalog::HeadedMode::Always,
+        (false, true) => catalog::HeadedMode::PerCall,
+        (false, false) => catalog::HeadedMode::Off,
+    };
+    catalog::Admission {
+        read_only: matches.get_flag("read-only"),
+        headed,
+    }
 }
 
 fn session_pinned(matches: &ArgMatches) -> bool {
