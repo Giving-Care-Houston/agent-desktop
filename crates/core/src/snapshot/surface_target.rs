@@ -133,8 +133,8 @@ pub(crate) fn surface_windows(
 fn surface_window_for(
     adapter: &dyn PlatformAdapter,
     app_name: Option<&str>,
-    surface: crate::SnapshotSurface,
-    deadline: crate::Deadline,
+    surface: SnapshotSurface,
+    deadline: Deadline,
 ) -> Result<Option<WindowInfo>, AppError> {
     let app = match app_name {
         Some(name) => resolve_app(Some(name), adapter, deadline).ok(),

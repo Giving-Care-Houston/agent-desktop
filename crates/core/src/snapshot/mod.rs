@@ -48,7 +48,63 @@ pub fn build(
 ) -> Result<SnapshotResult, AppError> {
     let owners =
         surface_target::resolve_owners(adapter, app_name, window_id, opts.surface, deadline)?;
-    build_for_owners(adapter, opts, owners, deadline, false)
+    let target = SnapshotTarget {
+        app_name,
+        window_id,
+    };
+    build_with_menu_owner(adapter, opts, &target, owners, deadline, false)
+}
+
+/// Builds for `owners`. A menu belongs to the application and not to the
+/// window picked by focus, so when an unpinned capture finds no open menu in
+/// that window, the adapter is asked which window holds one and the capture
+/// is built there.
+fn build_with_menu_owner(
+    adapter: &dyn PlatformAdapter,
+    opts: &TreeOptions,
+    target: &SnapshotTarget,
+    owners: Vec<SnapshotOwner>,
+    deadline: crate::Deadline,
+    visible_rows: bool,
+) -> Result<SnapshotResult, AppError> {
+    let surface = opts.surface;
+    use crate::SnapshotSurface;
+    let pinned_app = owners.first().map(|owner| match owner {
+        SnapshotOwner::Application(app) => app.clone(),
+        SnapshotOwner::Window(window) => crate::AppInfo {
+            name: window.app.clone(),
+            pid: window.pid,
+            bundle_id: None,
+            process_instance: window.process_instance.clone(),
+            presentation: None,
+            aliases: Vec::new(),
+        },
+    });
+    match build_for_owners(adapter, opts, owners, deadline, visible_rows) {
+        Err(error)
+            if surface == SnapshotSurface::Menu
+                && target.window_id.is_none()
+                && surface_target::is_confirmed_surface_absence(&error, surface) =>
+        {
+            let owner = pinned_app.and_then(|app| {
+                adapter
+                    .surface_window(&app, surface, deadline)
+                    .ok()
+                    .flatten()
+            });
+            match owner {
+                Some(window) => build_for_owners(
+                    adapter,
+                    opts,
+                    vec![SnapshotOwner::Window(window)],
+                    deadline,
+                    visible_rows,
+                ),
+                None => Err(error),
+            }
+        }
+        built => built,
+    }
 }
 
 pub(crate) fn build_for_owners(
@@ -183,7 +239,7 @@ pub fn run_with_context(
         opts.surface,
         deadline,
     )?;
-    let mut result = build_for_owners(adapter, opts, owners, deadline, true)?;
+    let mut result = build_with_menu_owner(adapter, opts, target, owners, deadline, true)?;
     let store = RefStore::for_session(context.session_id())?;
     let snapshot_id = result.save_refmap(&store)?;
     trace_artifacts::copy_refmap_if_full(context, &store, &snapshot_id, &result.refmap)?;
@@ -247,3 +303,7 @@ mod window_tests;
 #[cfg(test)]
 #[path = "snapshot_surface_window_tests.rs"]
 mod surface_window_tests;
+
+#[cfg(test)]
+#[path = "snapshot_menu_owner_tests.rs"]
+mod menu_owner_tests;

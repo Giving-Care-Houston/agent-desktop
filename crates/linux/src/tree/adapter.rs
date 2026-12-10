@@ -72,6 +72,20 @@ impl ObservationOps for LinuxAdapter {
         crate::tree::resolve_locator_anchor(self.bus(), entry, base, deadline)
     }
 
+    fn surface_window(
+        &self,
+        app: &agent_desktop_core::AppInfo,
+        surface: SnapshotSurface,
+        deadline: Deadline,
+    ) -> Result<Option<WindowInfo>, AdapterError> {
+        Ok(crate::system::menu::menu_anchor::menu_window(
+            self.bus(),
+            app,
+            surface,
+            deadline,
+        ))
+    }
+
     fn resolve_shell_surface(
         &self,
         surface: SnapshotSurface,

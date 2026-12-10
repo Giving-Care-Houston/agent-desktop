@@ -38,14 +38,15 @@ fn an_unrelated_process_is_not_selected_and_a_second_entry_of_the_target_is() {
 fn a_process_with_no_window_is_read_from_its_roots() {
     let found = targets(vec![root()], Vec::new()).expect("root targets do not need decoding");
     assert_eq!(found.len(), 1);
-    assert_eq!(found[0].bus_name(), ":1.9");
-    assert_eq!(found[0].path(), "/org/a11y/atspi/accessible/root");
-    assert_eq!(found[0].pid(), 7);
+    assert_eq!(found[0].0.bus_name(), ":1.9");
+    assert_eq!(found[0].0.path(), "/org/a11y/atspi/accessible/root");
+    assert_eq!(found[0].0.pid(), 7);
+    assert!(found[0].1.is_none());
 }
 
 #[test]
 fn a_closed_answer_needs_a_whole_read() {
-    assert_eq!(settle(false).ok(), Some(false));
+    assert!(settle(false).is_ok());
     let error = settle(true).expect_err("a partial read cannot say closed");
     assert_eq!(error.code, agent_desktop_core::ErrorCode::Timeout);
 }

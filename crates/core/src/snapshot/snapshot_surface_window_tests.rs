@@ -4,12 +4,12 @@ use crate::adapter::{ActionOps, InputOps, ObservationOps, SystemOps};
 use crate::locator::live_locator::{ObservationRequest, ObservationRoot};
 
 #[derive(Default)]
-struct SurfaceAdapter {
-    windows: Vec<WindowInfo>,
-    surface_on: &'static str,
-    apps: Vec<crate::AppInfo>,
-    surface_window: Option<WindowInfo>,
-    shell: Option<Result<WindowInfo, crate::AdapterError>>,
+pub(super) struct SurfaceAdapter {
+    pub(super) windows: Vec<WindowInfo>,
+    pub(super) surface_on: &'static str,
+    pub(super) apps: Vec<crate::AppInfo>,
+    pub(super) surface_window: Option<WindowInfo>,
+    pub(super) shell: Option<Result<WindowInfo, crate::AdapterError>>,
 }
 
 impl ObservationOps for SurfaceAdapter {
@@ -76,7 +76,7 @@ impl ObservationOps for SurfaceAdapter {
     fn observe_tree(
         &self,
         root: ObservationRoot<'_>,
-        _request: &ObservationRequest,
+        request: &ObservationRequest,
     ) -> Result<crate::locator::live_locator::ObservedTree, crate::AdapterError> {
         let ObservationRoot::Window(window) = root else {
             panic!("a snapshot observes a window root");
@@ -88,8 +88,8 @@ impl ObservationOps for SurfaceAdapter {
             ));
         }
         if window.id != self.surface_on {
-            return Err(crate::AdapterError::new(
-                crate::ErrorCode::ElementNotFound,
+            return Err(crate::AdapterError::surface_absent(
+                request.surface,
                 "No open alert in this window",
             ));
         }
@@ -116,7 +116,7 @@ impl SystemOps for SurfaceAdapter {
     }
 }
 
-fn app_window(id: &str, focused: bool) -> WindowInfo {
+pub(super) fn app_window(id: &str, focused: bool) -> WindowInfo {
     WindowInfo {
         id: id.into(),
         state: crate::WindowState {

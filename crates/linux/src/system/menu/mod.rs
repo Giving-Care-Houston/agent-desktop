@@ -1,5 +1,5 @@
 pub(in crate::system) mod inventory;
-pub(super) mod menu_anchor;
+pub(crate) mod menu_anchor;
 #[cfg(test)]
 pub(super) mod menu_fixture;
 pub(super) mod menu_popup;
