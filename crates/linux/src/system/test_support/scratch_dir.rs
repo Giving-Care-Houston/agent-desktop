@@ -91,3 +91,29 @@ fn scratch_path(base: &Path, label: &str) -> PathBuf {
     let pid = std::process::id();
     base.join(format!("ad-{label}-{pid}-{:016x}", hasher.finish()))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+
+    fn assert_private(path: &Path) {
+        let metadata = std::fs::metadata(path).expect("the scratch directory");
+        assert!(metadata.is_dir());
+        assert_eq!(metadata.permissions().mode() & 0o777, 0o700);
+        assert_eq!(metadata.uid(), rustix::process::geteuid().as_raw());
+    }
+
+    #[test]
+    fn a_scratch_directory_is_private_distinct_and_removed_on_drop() {
+        let first = ScratchDir::new("ad-scratch");
+        let second = ScratchDir::new("ad-scratch");
+        assert_ne!(first.path(), second.path());
+        assert_private(first.path());
+        assert_private(second.path());
+        let removed = first.path().to_path_buf();
+        drop(first);
+        assert!(!removed.exists());
+        assert!(second.path().is_dir());
+    }
+}

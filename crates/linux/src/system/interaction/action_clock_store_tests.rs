@@ -2,13 +2,14 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
 use super::{is_fresh, recent_in, record_in};
+use crate::system::test_support::scratch_dir::ScratchDir;
 
 const WINDOW: u64 = 2_000;
 
-fn scratch(_label: &str) -> PathBuf {
-    let dir = crate::system::test_support::scratch_dir::ScratchDir::new("l311-clock").into_path();
-    let _ = std::fs::remove_dir_all(&dir);
-    dir
+fn scratch(label: &str) -> (ScratchDir, PathBuf) {
+    let guard = ScratchDir::new("l311-clock");
+    let dir = guard.join(label);
+    (guard, dir)
 }
 
 fn token(pid: u32) -> Option<String> {
@@ -17,7 +18,7 @@ fn token(pid: u32) -> Option<String> {
 
 #[test]
 fn an_action_just_recorded_is_recent_for_its_process_only() {
-    let dir = scratch("recent");
+    let (_root, dir) = scratch("recent");
     record_in(&dir, 7, 10_000, &token);
     assert!(recent_in(&dir, 7, 10_500, &token));
     assert!(!recent_in(&dir, 8, 10_500, &token));
@@ -26,7 +27,7 @@ fn an_action_just_recorded_is_recent_for_its_process_only() {
 
 #[test]
 fn an_entry_older_than_the_window_is_not_recent() {
-    let dir = scratch("expired");
+    let (_root, dir) = scratch("expired");
     record_in(&dir, 7, 10_000, &token);
     assert!(!recent_in(&dir, 7, 10_000 + WINDOW, &token));
     let _ = std::fs::remove_dir_all(&dir);
@@ -34,7 +35,7 @@ fn an_entry_older_than_the_window_is_not_recent() {
 
 #[test]
 fn a_reused_process_id_does_not_match_the_entry_of_the_process_before_it() {
-    let dir = scratch("reuse");
+    let (_root, dir) = scratch("reuse");
     record_in(&dir, 7, 10_000, &token);
     let reused = |_: u32| Some("boot:other".to_owned());
     assert!(!recent_in(&dir, 7, 10_500, &reused));
@@ -43,7 +44,7 @@ fn a_reused_process_id_does_not_match_the_entry_of_the_process_before_it() {
 
 #[test]
 fn an_unreadable_or_garbled_entry_is_no_recent_action() {
-    let dir = scratch("garbled");
+    let (_root, dir) = scratch("garbled");
     std::fs::create_dir_all(&dir).expect("dir");
     std::fs::write(dir.join("7"), "not a record").expect("write");
     assert!(!recent_in(&dir, 7, 10_000, &token));
@@ -59,7 +60,7 @@ fn an_entry_from_a_later_boot_clock_is_not_recent() {
 
 #[test]
 fn the_store_is_private_and_a_write_prunes_what_is_gone_or_old() {
-    let dir = scratch("private");
+    let (_root, dir) = scratch("private");
     record_in(&dir, 7, 10_000, &token);
     record_in(&dir, 9, 10_100, &token);
     let mode = |path: &PathBuf| std::fs::metadata(path).expect("meta").permissions().mode() & 0o777;
@@ -76,7 +77,7 @@ fn the_store_is_private_and_a_write_prunes_what_is_gone_or_old() {
 
 #[test]
 fn a_scratch_file_being_written_by_another_invocation_is_not_pruned() {
-    let dir = scratch("scratch");
+    let (_root, dir) = scratch("scratch");
     std::fs::create_dir_all(&dir).expect("dir");
     std::fs::write(dir.join("7.tmp"), "").expect("scratch");
     record_in(&dir, 5, 10_000, &token);

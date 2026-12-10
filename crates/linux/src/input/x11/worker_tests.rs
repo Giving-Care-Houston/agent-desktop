@@ -187,11 +187,10 @@ fn a_failed_first_dispatch_is_uncertain_and_unsafe_to_retry() {
 fn failed_stale_recovery_blocks_the_next_plan_and_keeps_the_record() {
     for pid in [4_000_000_000, std::process::id()] {
         let logged = Logged::start();
-        let dir = crate::system::test_support::scratch_dir::ScratchDir::new(&format!(
+        let scratch = crate::system::test_support::scratch_dir::ScratchDir::new(&format!(
             "ad-stale-block-{pid}"
-        ))
-        .into_path();
-        let _ = std::fs::remove_dir_all(&dir);
+        ));
+        let dir = scratch.path().to_path_buf();
         HeldJournal::at(dir.clone(), logged.scope(), pid)
             .record(
                 &HeldInput {
@@ -228,7 +227,6 @@ fn failed_stale_recovery_blocks_the_next_plan_and_keeps_the_record() {
             .release_stale(&mut logged.sink())
             .expect("recovery can be retried");
         assert!(!pending.exists());
-        std::fs::remove_dir_all(dir).unwrap();
     }
 }
 

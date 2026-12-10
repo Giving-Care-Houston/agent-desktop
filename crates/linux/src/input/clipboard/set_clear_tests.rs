@@ -1,7 +1,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 
@@ -13,6 +13,7 @@ use crate::input::clipboard::owner::owner_files;
 use crate::input::clipboard::owner::owner_record::start_ticks_of;
 use crate::input::clipboard::test_support::test_nonce;
 use crate::input::clipboard::x11_read::Fault;
+use crate::system::test_support::scratch_dir::ScratchDir;
 
 const DISPLAY: &str = ":77";
 const WINDOW: u32 = 4242;
@@ -75,6 +76,7 @@ impl SelectionServer for FakeServer {
 }
 
 struct World {
+    _guard: ScratchDir,
     root: PathBuf,
     records: PathBuf,
     nonce: String,
@@ -82,13 +84,15 @@ struct World {
 
 impl World {
     fn new(_name: &str) -> Self {
-        let root =
-            crate::system::test_support::scratch_dir::ScratchDir::new("ad-setclear").into_path();
-        let _ = fs::remove_dir_all(&root);
+        let dir = ScratchDir::new("ad-setclear");
+        let root = dir.path().to_path_buf();
         let records = root.join("clipboard");
-        fs::create_dir_all(&records).expect("a record directory");
-        fs::set_permissions(&records, fs::Permissions::from_mode(0o700)).expect("private");
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&records)
+            .expect("a private record directory");
         Self {
+            _guard: dir,
             root,
             records,
             nonce: test_nonce(),
@@ -108,12 +112,8 @@ impl World {
         (name == "AGENT_DESKTOP_HOME").then(|| self.root.display().to_string())
     }
 
-    fn pid_file(&self) -> PathBuf {
-        self.root.join("pid")
-    }
-
     fn pid(&self) -> Option<u32> {
-        fs::read_to_string(self.pid_file())
+        fs::read_to_string(self.root.join("pid"))
             .ok()?
             .trim()
             .parse()
@@ -388,6 +388,9 @@ fn record_scan_timeout_preserves_set_and_clear_delivery_states() {
 
 #[path = "set_clear_reaper_tests.rs"]
 mod reaper_tests;
+
+#[path = "set_clear_world_tests.rs"]
+mod world_tests;
 
 #[path = "set_clear_claim_tests.rs"]
 mod claim_tests;

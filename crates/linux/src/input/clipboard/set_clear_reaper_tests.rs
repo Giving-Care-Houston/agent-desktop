@@ -133,7 +133,6 @@ fn check_failure(world: &World, helper: &Path, display: &str, server: &dyn Selec
             pid as i32
         );
     }
-    fs::remove_dir_all(&world.root).expect("remove this test's scratch");
     assert!(
         reaped,
         "startup failure must terminate and reap the helper before returning"
