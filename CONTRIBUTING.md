@@ -84,7 +84,7 @@ CI also checks what a local run can miss:
 
 `.githooks/pre-commit` mirrors the CI gates. The script is the authoritative list. For a commit that stages `.rs` or `.toml` files, the hook runs these over the host's package set:
 
-- `scripts/verify.sh --quick` (`scripts/check_rust_source.py`, `scripts/check_architecture.py`, `scripts/check_policy_separation.py`, `scripts/check-no-app-names.sh`, `scripts/check_ci_hygiene.py`, `scripts/check_agent_docs.py`, `scripts/check_prose.py`, `cargo fmt`, `cargo clippy`, and `--lib` tests)
+- `scripts/verify.sh --quick` (`scripts/check_rust_source.py`, `scripts/check_architecture.py`, `scripts/check_policy_separation.py`, `scripts/check-no-app-names.sh`, `scripts/check_ci_hygiene.py`, `scripts/check_agent_docs.py`, `scripts/check_prose.py`, the skill-claim tests, `cargo doc` with warnings denied, `cargo fmt`, `cargo clippy`, and `--lib` tests)
 
 When the commit touches `crates/ffi/`, the hook also runs the stub-adapter passthrough test and the cbindgen header-drift check. The drift check is skipped when cbindgen 0.29.4 is not installed. CI still runs it.
 

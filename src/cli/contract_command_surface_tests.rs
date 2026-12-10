@@ -245,6 +245,9 @@ mod windows_capability_claims;
 #[path = "doc_literal_drift_tests.rs"]
 mod doc_literal_drift;
 
+#[path = "skill_claim_tests.rs"]
+mod skill_claims;
+
 #[test]
 fn listing_timeout_is_accepted_in_cli_and_batch() {
     use clap::Parser;

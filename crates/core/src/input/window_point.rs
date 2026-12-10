@@ -53,7 +53,7 @@ pub fn require_plain_click(event: &MouseEvent) -> Result<(), AdapterError> {
 }
 
 /// The first element, starting at `start` and climbing at most
-/// [`ANCESTOR_DEPTH`] ancestors, that `actionable` accepts.
+/// `ANCESTOR_DEPTH` ancestors, that `actionable` accepts.
 pub fn find_actionable<T, E>(
     start: T,
     mut actionable: impl FnMut(&T) -> Result<bool, E>,

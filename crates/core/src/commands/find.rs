@@ -23,7 +23,7 @@ pub struct FindFilterArgs {
 }
 
 /// Result-shaping fields: which of the matches to return. Mutually exclusive
-/// at the CLI/batch layer (enforced by [`validate_find_mode`]).
+/// at the CLI/batch layer (enforced by `validate_find_mode`).
 pub struct FindSelectionArgs {
     pub count: bool,
     pub first: bool,

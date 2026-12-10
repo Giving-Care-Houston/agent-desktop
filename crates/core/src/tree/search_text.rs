@@ -14,7 +14,7 @@ pub(crate) fn folded(value: &str) -> impl Iterator<Item = char> + '_ {
         })
 }
 
-/// The comparison form for text searches: [`folded`] with runs of whitespace
+/// The comparison form for text searches: `folded` with runs of whitespace
 /// collapsed to one space and the ends trimmed.
 pub fn normalize(value: &str) -> String {
     let mut normalized = String::with_capacity(value.len());

@@ -188,6 +188,12 @@ jobs:
       - name: Enforce agent-facing prose rules
         run: python3 -I scripts/check_prose.py
 
+      - name: Enforce skill claims against the CLI and FFI header
+        run: scripts/cargo-test-isolated-home.sh test --locked -p agent-desktop --bin agent-desktop skill_claim
+
+      - name: Check rustdoc warnings
+        run: RUSTDOCFLAGS="-D warnings" cargo doc --no-deps -p agent-desktop-core -p agent-desktop-macos -p agent-desktop -p agent-desktop-ffi
+
       - name: Clippy
         run: cargo clippy --locked -p agent-desktop-core -p agent-desktop-macos -p agent-desktop -p agent-desktop-ffi --all-targets -- -D warnings
 

@@ -120,6 +120,8 @@ quick() {
     run_parallel_gates "$python"
     run "cargo fmt --all -- --check" cargo fmt --all -- --check
     run "cargo clippy ${HOST_PACKAGES[*]} --all-targets" cargo clippy "${HOST_PACKAGES[@]}" --all-targets -- -D warnings
+    run "Skill claims against the CLI and header" scripts/cargo-test-isolated-home.sh test -p agent-desktop --bin agent-desktop skill_claim
+    run "Rustdoc warnings" env RUSTDOCFLAGS="-D warnings" cargo doc --no-deps "${HOST_PACKAGES[@]}"
     run "cargo test --lib" scripts/cargo-test-isolated-home.sh test "${HOST_PACKAGES[@]}" --lib
 }
 
