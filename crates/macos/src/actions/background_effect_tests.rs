@@ -1,10 +1,12 @@
 use agent_desktop_core::{
-    Action, AdapterError, DeliverySemantics, Effect, ErrorCode, InteractionPolicy,
+    Action, AdapterError, DeclaredEffect, DeliverySemantics, Effect, ErrorCode, InteractionPolicy,
 };
 
 use crate::tree::shell_surface::StatusItemPlacement;
 
-use super::{PressTarget, action_effect, placement_shows_surface, require};
+use super::{
+    PressTarget, action_effect, authorize_press_fallback, placement_shows_surface, require,
+};
 
 fn target(role: &str, label: &str) -> Option<PressTarget> {
     Some(PressTarget {
@@ -118,6 +120,55 @@ fn an_unreadable_status_item_placement_counts_as_a_surface() {
         placement_shows_surface(Err(AdapterError::timeout("the extras bar did not answer"))),
         "an unreadable placement is never read as no"
     );
+}
+
+#[test]
+fn a_press_fallback_refuses_the_effect_it_predicts_then_the_activation() {
+    let declared = |kind| {
+        Some(DeclaredEffect {
+            effect: Effect::FocusSteal,
+            kind,
+        })
+    };
+    for kind in ["shows_menu", "opens_dialog", "popover_command"] {
+        let refusal =
+            authorize_press_fallback(InteractionPolicy::headless(), declared(kind)).unwrap_err();
+        assert_eq!(refusal.code, ErrorCode::PolicyDenied);
+        assert_eq!(refusal.disposition, DeliverySemantics::not_delivered());
+        let details = refusal.details.expect("details");
+        assert_eq!(details["kind"], kind);
+        assert_eq!(details["check"], "foreground");
+        assert_eq!(details["foreground_effect"], true);
+        assert_eq!(details["mechanisms"], serde_json::json!(["AXPress"]));
+    }
+    let activation = authorize_press_fallback(InteractionPolicy::headless(), None).unwrap_err();
+    assert_eq!(activation.code, ErrorCode::PolicyDenied);
+    assert_eq!(activation.disposition, DeliverySemantics::not_delivered());
+    let details = activation.details.expect("details");
+    assert_eq!(details["kind"], "activates_item");
+    assert_eq!(details["check"], "foreground");
+    assert_eq!(details["mechanisms"], serde_json::json!(["AXPress"]));
+}
+
+#[test]
+fn a_policy_that_may_take_the_foreground_sends_the_press_fallback() {
+    for policy in [
+        InteractionPolicy::headed(),
+        InteractionPolicy::focus_fallback(),
+    ] {
+        assert!(authorize_press_fallback(policy, None).is_ok(), "{policy:?}");
+        assert!(
+            authorize_press_fallback(
+                policy,
+                Some(DeclaredEffect {
+                    effect: Effect::FocusSteal,
+                    kind: "shows_menu",
+                })
+            )
+            .is_ok(),
+            "{policy:?}"
+        );
+    }
 }
 
 #[test]

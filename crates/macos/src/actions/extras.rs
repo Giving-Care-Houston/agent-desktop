@@ -22,7 +22,9 @@ pub(crate) fn select_value(
                 .map(|verified| DeliveryOutcome::observed(Some(verified)))
         }
         Some("collection") => {
-            crate::actions::select::select_menu::select_collection_item(element, value, deadline)
+            crate::actions::select::select_menu::select_collection_item(
+                element, value, policy, deadline,
+            )
         }
         _ => Err(AdapterError::new(
             ErrorCode::ActionNotSupported,

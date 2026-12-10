@@ -3,6 +3,7 @@ use agent_desktop_core::{
     ErrorCode, InteractionPolicy,
 };
 
+use super::deliver::{deliver_candidate, deliver_collection_candidate};
 use super::menu_open::{MenuOpenOutcome, menu_root};
 use super::select_search::SelectSearch;
 use crate::system::process::process_identity::ProcessIdentity;
@@ -136,6 +137,7 @@ fn after_menu_delivery(error: AdapterError) -> AdapterError {
 pub(crate) fn select_collection_item(
     element: &AXElement,
     value: &str,
+    policy: InteractionPolicy,
     deadline: Deadline,
 ) -> Result<DeliveryOutcome, AdapterError> {
     let Some(candidate) =
@@ -151,7 +153,7 @@ pub(crate) fn select_collection_item(
         .with_suggestion("Use find to inspect the collection's available items.")
         .with_disposition(DeliverySemantics::not_delivered()));
     };
-    select_collection_candidate(&candidate, deadline)
+    select_collection_candidate(&candidate, policy, deadline)
 }
 
 fn select_open_menu_item(
@@ -291,41 +293,15 @@ fn activate_menu_item(candidate: &AXElement, deadline: Deadline) -> Result<bool,
 
 fn select_collection_candidate(
     candidate: &AXElement,
+    policy: InteractionPolicy,
     deadline: Deadline,
 ) -> Result<DeliveryOutcome, AdapterError> {
-    deliver_candidate(
-        true,
+    deliver_collection_candidate(
+        policy,
         || super::container_select::select_within_container(candidate, deadline),
+        || crate::actions::background_effect::press_fallback_effect(candidate, policy, deadline),
         || press_candidate(candidate, deadline),
     )
-}
-
-fn deliver_candidate(
-    allow_selected_attribute: bool,
-    mut select_attribute: impl FnMut() -> Result<DeliveryOutcome, AdapterError>,
-    mut press: impl FnMut() -> Result<bool, AdapterError>,
-) -> Result<DeliveryOutcome, AdapterError> {
-    let selected_error = if allow_selected_attribute {
-        match select_attribute() {
-            Ok(DeliveryOutcome::NotDelivered) => None,
-            Ok(outcome) => return Ok(outcome),
-            Err(error) if error.disposition == DeliverySemantics::not_delivered() => Some(error),
-            Err(error) => return Err(error),
-        }
-    } else {
-        None
-    };
-    if press()? {
-        return Ok(DeliveryOutcome::Delivered(DeliveryObservation::Unverified));
-    }
-    if let Some(error) = selected_error {
-        return Err(error);
-    }
-    Err(AdapterError::new(
-        ErrorCode::ActionNotSupported,
-        "The matching selection item did not support AXSelected or AXPress",
-    )
-    .with_disposition(DeliverySemantics::not_delivered()))
 }
 
 fn press_candidate(candidate: &AXElement, deadline: Deadline) -> Result<bool, AdapterError> {

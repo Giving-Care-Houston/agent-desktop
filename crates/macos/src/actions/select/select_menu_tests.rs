@@ -1,4 +1,5 @@
 use super::*;
+use agent_desktop_core::DeclaredEffect;
 use std::cell::Cell;
 
 #[test]
@@ -46,31 +47,6 @@ fn menu_items_are_pressed_without_setting_selected_first() {
         DeliveryOutcome::Delivered(DeliveryObservation::Unverified)
     );
     assert_eq!(selected_calls.get(), 0);
-    assert_eq!(press_calls.get(), 1);
-}
-
-#[test]
-fn collection_selection_falls_back_to_press_when_selected_write_fails() {
-    let press_calls = Cell::new(0);
-    let verified = deliver_candidate(
-        true,
-        || {
-            Err(
-                AdapterError::new(ErrorCode::ActionFailed, "AXSelected is unavailable")
-                    .with_disposition(DeliverySemantics::not_delivered()),
-            )
-        },
-        || {
-            press_calls.set(press_calls.get() + 1);
-            Ok(true)
-        },
-    )
-    .expect("press fallback");
-
-    assert_eq!(
-        verified,
-        DeliveryOutcome::Delivered(DeliveryObservation::Unverified)
-    );
     assert_eq!(press_calls.get(), 1);
 }
 
@@ -158,5 +134,104 @@ fn a_collection_item_already_selected_sends_nothing_and_reports_satisfied() {
     .expect("already selected");
 
     assert_eq!(outcome, DeliveryOutcome::Satisfied);
+    assert_eq!(presses.get(), 0);
+}
+
+#[test]
+fn a_terminal_selection_write_failure_is_never_masked_by_the_policy() {
+    let predicts = Cell::new(0);
+    let presses = Cell::new(0);
+    let error = deliver_collection_candidate(
+        InteractionPolicy::headless(),
+        || Err(AdapterError::permission_denied()),
+        || {
+            predicts.set(predicts.get() + 1);
+            None
+        },
+        || {
+            presses.set(presses.get() + 1);
+            Ok(true)
+        },
+    )
+    .unwrap_err();
+
+    assert_eq!(error.code, ErrorCode::PermDenied);
+    assert_eq!(predicts.get(), 0, "a terminal failure is not re-decided");
+    assert_eq!(presses.get(), 0);
+}
+
+#[test]
+fn a_headless_collection_never_presses_a_candidate_it_could_not_select() {
+    for kind in [None, Some("shows_menu")] {
+        let presses = Cell::new(0);
+        let error = deliver_collection_candidate(
+            InteractionPolicy::headless(),
+            || Ok(DeliveryOutcome::NotDelivered),
+            || {
+                kind.map(|kind| DeclaredEffect {
+                    effect: Effect::FocusSteal,
+                    kind,
+                })
+            },
+            || {
+                presses.set(presses.get() + 1);
+                Ok(true)
+            },
+        )
+        .unwrap_err();
+
+        assert_eq!(error.code, ErrorCode::PolicyDenied);
+        assert_eq!(
+            error.details.expect("details")["kind"],
+            kind.unwrap_or("activates_item")
+        );
+        assert_eq!(presses.get(), 0, "a refused press fallback sends no press");
+    }
+}
+
+#[test]
+fn a_headed_collection_presses_the_candidate_it_could_not_select() {
+    let presses = Cell::new(0);
+    let outcome = deliver_collection_candidate(
+        InteractionPolicy::headed(),
+        || Ok(DeliveryOutcome::NotDelivered),
+        || None,
+        || {
+            presses.set(presses.get() + 1);
+            Ok(true)
+        },
+    )
+    .expect("headed press fallback");
+
+    assert_eq!(
+        outcome,
+        DeliveryOutcome::Delivered(DeliveryObservation::Unverified)
+    );
+    assert_eq!(presses.get(), 1);
+}
+
+#[test]
+fn a_selection_write_that_delivers_never_asks_for_an_activation() {
+    let predicts = Cell::new(0);
+    let presses = Cell::new(0);
+    let outcome = deliver_collection_candidate(
+        InteractionPolicy::headless(),
+        || Ok(DeliveryOutcome::Delivered(DeliveryObservation::Verified)),
+        || {
+            predicts.set(predicts.get() + 1);
+            None
+        },
+        || {
+            presses.set(presses.get() + 1);
+            Ok(true)
+        },
+    )
+    .expect("selection write");
+
+    assert_eq!(
+        outcome,
+        DeliveryOutcome::Delivered(DeliveryObservation::Verified)
+    );
+    assert_eq!(predicts.get(), 0);
     assert_eq!(presses.get(), 0);
 }

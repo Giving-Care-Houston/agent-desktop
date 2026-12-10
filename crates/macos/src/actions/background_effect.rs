@@ -21,7 +21,9 @@
 //! one therefore shows a menu whatever its label says, while an item of an
 //! application's own menu runs its command and shows nothing.
 
-use agent_desktop_core::{Action, AdapterError, Deadline, Effect, InteractionPolicy};
+use agent_desktop_core::{
+    Action, ActionRequest, AdapterError, Deadline, DeclaredEffect, Effect, InteractionPolicy,
+};
 
 use crate::tree::AXElement;
 use crate::tree::shell_surface::{self, StatusItemPlacement};
@@ -31,6 +33,8 @@ const ELLIPSES: &[&str] = &["\u{2026}", "..."];
 const SHOWS_MENU: &str = "shows_menu";
 const OPENS_DIALOG: &str = "opens_dialog";
 const POPOVER_COMMAND: &str = "popover_command";
+const ACTIVATES_ITEM: &str = "activates_item";
+const WITHHELD_PRESS: &str = "AXPress";
 
 /// Refuses `operation` with `POLICY_DENIED` when `policy` does not permit
 /// `effect`, and reports `kind` as the reason the action takes the foreground.
@@ -50,16 +54,51 @@ pub(crate) fn require(
 /// policy denies focus, because no other policy refuses it.
 pub(crate) fn foreground_effect(
     element: &AXElement,
-    request: &agent_desktop_core::ActionRequest,
+    request: &ActionRequest,
     deadline: Deadline,
-) -> Option<agent_desktop_core::DeclaredEffect> {
+) -> Option<DeclaredEffect> {
     if request.policy.allow_focus_steal {
         return None;
     }
     let kind = action_effect(&request.action, || read_target(element, deadline))?;
-    Some(agent_desktop_core::DeclaredEffect {
+    Some(DeclaredEffect {
         effect: Effect::FocusSteal,
         kind,
+    })
+}
+
+/// The foreground the press a selection falls back to would take, from what its
+/// candidate declares. `None` when the policy already permits the foreground.
+pub(crate) fn press_fallback_effect(
+    candidate: &AXElement,
+    policy: InteractionPolicy,
+    deadline: Deadline,
+) -> Option<DeclaredEffect> {
+    if policy.allow_focus_steal {
+        return None;
+    }
+    let mut request = ActionRequest::headless(Action::Click);
+    request.policy = policy;
+    foreground_effect(candidate, &request, deadline)
+}
+
+/// Authorizes the press a selection falls back to. The effect its candidate
+/// declares keeps its own reason, and a press that declares nothing is refused
+/// as an activation, because no selection write would have opened anything. The
+/// refusal names the withheld press, as every foreground refusal does.
+pub(crate) fn authorize_press_fallback(
+    policy: InteractionPolicy,
+    declared: Option<DeclaredEffect>,
+) -> Result<(), AdapterError> {
+    let refusal = match declared {
+        Some(declared) => require(policy, declared.effect, "select", declared.kind),
+        None => require(policy, Effect::FocusSteal, "select", ACTIVATES_ITEM),
+    };
+    refusal.map_err(|error| {
+        error.with_details(serde_json::json!({
+            "check": "foreground",
+            "mechanisms": [WITHHELD_PRESS],
+        }))
     })
 }
 
