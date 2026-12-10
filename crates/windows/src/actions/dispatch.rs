@@ -20,7 +20,7 @@ mod imp {
         NativeHandle,
     };
 
-    use crate::actions::click::click_steps;
+    use crate::actions::click::{ClickActivationPolicy, click_steps};
     use crate::actions::disclosure::disclosure_steps;
     use crate::actions::focus::focus_element;
     use crate::actions::physical_click::{
@@ -51,7 +51,12 @@ mod imp {
         corroborate_verified_process(element)?;
         match &request.action {
             Action::Click => {
-                let steps = click_steps(element, request.policy, deadline)?;
+                let steps = click_steps(
+                    element,
+                    request.policy,
+                    deadline,
+                    ClickActivationPolicy::ClassifiedByRef,
+                )?;
                 Ok(ActionResult::from_execution(&request.action, steps))
             }
             Action::SetFocus => focus_element(element, &request, deadline),

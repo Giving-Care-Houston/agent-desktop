@@ -1,5 +1,7 @@
 use super::*;
-use agent_desktop_core::ErrorCode;
+use crate::actions::foreground_effect::gated;
+use agent_desktop_core::{DeclaredEffect, DeliverySemantics, Effect, ErrorCode, InteractionPolicy};
+use std::cell::Cell;
 
 const TARGET_PID: u32 = 4;
 const TARGET_HWND: isize = 77;
@@ -75,4 +77,37 @@ fn an_unestablished_owner_is_not_covered() {
     assert_eq!(error.code, ErrorCode::ActionFailed);
     assert!(error.message.contains("could not be established"));
     assert!(!error.message.contains("covers"));
+}
+
+fn menu_declaration() -> DeclaredEffect {
+    DeclaredEffect {
+        effect: Effect::FocusSteal,
+        kind: "shows_menu",
+    }
+}
+
+#[test]
+fn a_window_click_that_declares_a_menu_is_refused_unsent_and_presses_nothing() {
+    let pressed = Cell::new(0);
+    let press = || {
+        pressed.set(pressed.get() + 1);
+        Ok(())
+    };
+
+    let error = gated(
+        InteractionPolicy::headless(),
+        Some(menu_declaration()),
+        press,
+    )
+    .expect_err("headless refusal");
+
+    assert_eq!(error.code, ErrorCode::PolicyDenied);
+    assert_eq!(error.disposition, DeliverySemantics::not_delivered());
+    let details = error.details.as_ref().expect("details");
+    assert_eq!(details["foreground_effect"], serde_json::json!(true));
+    assert_eq!(details["kind"], serde_json::json!("shows_menu"));
+    assert_eq!(pressed.get(), 0);
+
+    gated(InteractionPolicy::headed(), Some(menu_declaration()), press).expect("headed press");
+    assert_eq!(pressed.get(), 1);
 }

@@ -322,3 +322,6 @@ fn absolute_click_without_headed_policy_is_still_refused() {
 
 #[path = "mouse_click_cursor_tests.rs"]
 mod cursor;
+
+#[path = "mouse_click_window_tests.rs"]
+mod window;

@@ -10,19 +10,26 @@ use agent_desktop_core::{
 use crate::adapter::WindowsAdapter;
 
 impl ActionOps for WindowsAdapter {
+    /// `SetFocus` is the one action that moves focus whatever the target is.
+    /// Every other action declares what the element under it shows or opens,
+    /// which is nothing for an action whose handle carries no element.
     fn foreground_effect(
         &self,
-        _handle: &NativeHandle,
+        handle: &NativeHandle,
         request: &ActionRequest,
-        _deadline: Deadline,
+        deadline: Deadline,
     ) -> Result<Option<DeclaredEffect>, AdapterError> {
-        Ok(match request.action {
-            Action::SetFocus => Some(DeclaredEffect {
+        if matches!(&request.action, Action::SetFocus) {
+            return Ok(Some(DeclaredEffect {
                 effect: Effect::FocusSteal,
                 kind: "focus",
-            }),
-            _ => None,
-        })
+            }));
+        }
+        Ok(crate::tree::element::uia_element(handle)
+            .ok()
+            .and_then(|element| {
+                crate::actions::foreground_effect::declared(element, request, deadline)
+            }))
     }
 
     fn execute_action(

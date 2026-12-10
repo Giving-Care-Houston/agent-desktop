@@ -2,7 +2,9 @@
 //! only: no synthetic input, no pointer move, no focus change.
 //! The live window frame places the point, the element under it must belong to
 //! the target window's process and top-level window, and the element or a near
-//! ancestor takes the same click chain as `click <ref>`.
+//! ancestor takes the same click chain as `click <ref>`. A click whose element,
+//! or near ancestor, shows a menu, opens a popup or opens a dialog is refused
+//! unsent when the policy does not allow taking the foreground.
 
 use agent_desktop_core::{
     AdapterError, Deadline, ErrorCode, InteractionPolicy, MouseEvent, OperationReport, covered,
@@ -78,7 +80,10 @@ fn admit_hit(
 #[cfg(target_os = "windows")]
 mod live {
     use super::{HitIdentity, admit_hit};
-    use crate::actions::click::{click_steps, clickable};
+    use crate::actions::click::{ClickActivationPolicy, click_steps, clickable};
+    use crate::actions::foreground_effect::{
+        WindowScope, WindowStep, gated, window_click_effect, window_step_of,
+    };
     use crate::tree::automation::automation_client;
     use crate::tree::element::UIAElement;
     use crate::tree::hit_test::corroborate::{
@@ -91,26 +96,46 @@ mod live {
         nothing_actionable, require_plain_click, to_screen,
     };
 
+    /// The element under the point, the element that takes the press, and the
+    /// window both belong to.
+    struct Located {
+        hit: UIAElement,
+        actionable: UIAElement,
+        window: WindowScope,
+        target: OperationTarget,
+    }
+
     pub(super) fn click(
         window_id: &str,
         event: MouseEvent,
         policy: InteractionPolicy,
         deadline: Deadline,
     ) -> Result<OperationReport, AdapterError> {
-        let (element, target) = locate(window_id, event, deadline).map_err(AdapterError::unsent)?;
-        let steps = click_steps(&element, policy, deadline)?;
+        let located = locate(window_id, &event, deadline).map_err(AdapterError::unsent)?;
+        let steps = gated(
+            policy,
+            window_click_effect(&located.hit, located.window, policy, deadline),
+            || {
+                click_steps(
+                    &located.actionable,
+                    policy,
+                    deadline,
+                    ClickActivationPolicy::RequireHeadedActivation,
+                )
+            },
+        )?;
         Ok(OperationReport::new(
             ActionResult::from_execution(&Action::Click, steps),
-            target,
+            located.target,
         ))
     }
 
     fn locate(
         window_id: &str,
-        event: MouseEvent,
+        event: &MouseEvent,
         deadline: Deadline,
-    ) -> Result<(UIAElement, OperationTarget), AdapterError> {
-        require_plain_click(&event)?;
+    ) -> Result<Located, AdapterError> {
+        require_plain_click(event)?;
         let window = live_window(window_id, deadline)?;
         let handle = crate::system::window::window_ops::parse_window_id(window_id)?;
         let frame = window.bounds.ok_or_else(|| {
@@ -146,18 +171,34 @@ mod live {
             window.pid.into(),
             handle,
         )?;
+        let window_scope = WindowScope {
+            hwnd: handle,
+            pid: window.pid.get(),
+        };
         let element = find_actionable(
-            hit,
-            |element| Ok(clickable(element, deadline)),
+            hit.clone(),
             |element| {
-                parent_step(&walker, element).map_err(|()| {
+                let inside = matches!(
+                    window_step_of(element, window_scope),
+                    WindowStep::Inside | WindowStep::Boundary
+                );
+                Ok(inside && clickable(element, deadline))
+            },
+            |element| match window_step_of(element, window_scope) {
+                WindowStep::Inside => parent_step(&walker, element).map_err(|()| {
                     AdapterError::new(ErrorCode::ActionFailed, "Window ancestry read failed")
                         .unsent()
-                })
+                }),
+                WindowStep::Boundary | WindowStep::Outside | WindowStep::Unknown => Ok(None),
             },
         )?
         .ok_or_else(nothing_actionable)?;
-        Ok((element, OperationTarget::for_window(&window)?))
+        Ok(Located {
+            hit,
+            actionable: element,
+            window: window_scope,
+            target: OperationTarget::for_window(&window)?,
+        })
     }
 
     fn live_window(window_id: &str, deadline: Deadline) -> Result<WindowInfo, AdapterError> {
