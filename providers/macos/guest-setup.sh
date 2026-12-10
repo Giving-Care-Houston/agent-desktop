@@ -64,13 +64,15 @@ cat > "$plist" <<PLIST
 PLIST
 
 if loaded; then
-  start="kickstart -k $domain/$label"
+  if ! launchctl kickstart -k "$domain/$label"; then
+    echo "The guest agent could not be started. Log in to the desktop, open Terminal there, and run this script again." >&2
+    exit 1
+  fi
 else
-  start="bootstrap $domain $plist"
-fi
-if ! launchctl $start; then
-  echo "The guest agent could not be started. Log in to the desktop, open Terminal there, and run this script again." >&2
-  exit 1
+  if ! launchctl bootstrap "$domain" "$plist"; then
+    echo "The guest agent could not be started. Log in to the desktop, open Terminal there, and run this script again." >&2
+    exit 1
+  fi
 fi
 
 sleep 2
@@ -79,7 +81,39 @@ if ! launchctl print "$domain/$label" 2>/dev/null | grep -q 'state = running'; t
   exit 1
 fi
 
-echo "One step is left: when macOS asks, open System Settings > Privacy & Security > Accessibility and switch on $name."
+# The key comes from this account's own private directory, never from the agent's port: another account in the
+# guest can hold that port, and approving its key here would hand it every command the host sends.
+if ! guest_key=$("$agent" --print-key); then
+  echo "The guest agent key for this account could not be read." >&2
+  exit 1
+fi
+if [ -z "$guest_key" ]; then
+  echo "The guest agent printed no key." >&2
+  exit 1
+fi
+case $guest_key in
+  *[!0-9a-f]*)
+    echo "The guest agent printed a key that is not lowercase hex: $guest_key" >&2
+    exit 1
+    ;;
+esac
+if [ "${#guest_key}" -ne 64 ]; then
+  echo "The guest agent printed a key that is not 64 characters: $guest_key" >&2
+  exit 1
+fi
+
+echo
+echo "This account's guest agent key is:"
+echo "    $guest_key"
+echo
+echo "Approve it on the host, in the terminal you run agent-desktop from:"
+echo "    agent-desktop sandbox start <name> --set agent_key=$guest_key"
+echo
+echo "Use the sandbox name in place of <name>. Until the host approves this key, no command reaches the guest."
+echo "The key belongs to the account that ran this script. If that is not the account the sandbox should use, stop"
+echo "the sandbox and run this script again while the intended account is logged in."
+
+echo "One more step in the guest: when macOS asks, open System Settings > Privacy & Security > Accessibility and switch on $name."
 echo "For screenshots, switch it on under Screen & System Audio Recording too."
 if ! defaults read /Library/Preferences/com.apple.loginwindow autoLoginUser >/dev/null 2>&1; then
   echo "Automatic login is off. Turn it on in System Settings > Users & Groups, or the sandbox cannot reach its desktop when it starts without a window."

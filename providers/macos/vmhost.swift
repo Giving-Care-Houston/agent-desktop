@@ -64,8 +64,13 @@ enum Usage {
     }
 
     static var statusArguments: VMError {
-        VMError(message: "vmhost status takes one bundle path.",
+        VMError(message: "vmhost status takes one bundle path and an optional --expect-key with 64 hex characters.",
                 suggestion: "Run `agent-desktop sandbox status <name>` so the provider calls it correctly.")
+    }
+
+    static var expectKeyFormat: VMError {
+        VMError(message: "The guest agent key approved for this sandbox is not 64 hex characters.",
+                suggestion: "Copy the key guest-setup.sh printed in the guest, without spaces or other characters.")
     }
 
     static var execArguments: VMError {
@@ -926,18 +931,67 @@ enum Bytes {
 enum GuestCallFailure: Error {
     case silent
     case impostor
-    case unrecorded
+}
+
+/// The 64-character lowercase hex form of a 32-byte guest agent key.
+enum AgentKey {
+    static let textLength = 64
+
+    static func parse(_ text: String) -> Data? {
+        let hex = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard hex.count == textLength else { return nil }
+        var key = Data(capacity: textLength / 2)
+        var index = hex.startIndex
+        while index < hex.endIndex {
+            let end = hex.index(index, offsetBy: 2)
+            guard let byte = UInt8(hex[index..<end], radix: 16) else { return nil }
+            key.append(byte)
+            index = end
+        }
+        return key
+    }
+
+    static func hex(_ key: Data) -> String {
+        key.map { String(format: "%02x", $0) }.joined()
+    }
+}
+
+/// What `vm/agent.pub` holds. A person's approval is written as `approved-v2:<64 hex characters>`; a bare key comes
+/// from the 1.4.0 trust-on-first-use enrollment, which recorded whichever process answered first, so it is not an
+/// approval and nothing trusts it.
+enum RecordedKey {
+    case absent
+    case approved(Data)
+    case legacyUnapproved
+
+    static let approvalPrefix = "approved-v2:"
+
+    static func read(_ bundle: Bundle) -> RecordedKey {
+        guard let handle = try? FileHandle(forReadingFrom: bundle.agentKey) else { return .absent }
+        defer { try? handle.close() }
+        guard let data = try? handle.read(upToCount: 4096), let text = String(data: data, encoding: .utf8) else {
+            return .legacyUnapproved
+        }
+        let record = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if record.isEmpty { return .absent }
+        guard record.hasPrefix(approvalPrefix),
+              let key = AgentKey.parse(String(record.dropFirst(approvalPrefix.count))) else {
+            return .legacyUnapproved
+        }
+        return .approved(key)
+    }
 }
 
 /// One request to the guest agent and the frames it answers with. Any guest account can listen on the agent's
-/// port, so the agent first signs a fresh nonce with the key recorded for this sandbox at setup, and the request
-/// is sent only to a process that proves it. The guest decides what it sends back, so every frame is at most
-/// `GuestWire.frameLimit` bytes and nothing is held beyond the frame being copied.
+/// port, so the agent first signs a fresh nonce and the host compares that proof with the key the operator
+/// approved for this sandbox before it sends a request; a process that proves any other key is refused. The guest
+/// decides what it sends back, so every frame is at most `GuestWire.frameLimit` bytes and nothing is held beyond
+/// the frame being copied.
 struct GuestCall {
     let descriptor: Int32
     let key: String
 
-    static func open(_ bundle: Bundle, request: [String: Any], timeout: Int = 0, needsRecordedKey: Bool) -> Result<GuestCall, GuestCallFailure> {
+    static func open(_ bundle: Bundle, request: [String: Any], timeout: Int = 0, expectedKey: Data) -> Result<GuestCall, GuestCallFailure> {
         guard let descriptor = ControlSocket.connect(in: bundle) else { return .failure(.silent) }
         func refuse(_ failure: GuestCallFailure) -> Result<GuestCall, GuestCallFailure> {
             close(descriptor)
@@ -955,10 +1009,9 @@ struct GuestCall {
               agent.isValidSignature(proof.suffix(GuestWire.signatureSize), for: GuestWire.proofContext + nonce) else {
             return refuse(.silent)
         }
-        let key = proof.prefix(GuestWire.keySize).map { String(format: "%02x", $0) }.joined()
-        let recorded = (try? String(contentsOf: bundle.agentKey, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let recorded, recorded != key { return refuse(.impostor) }
-        if recorded == nil && needsRecordedKey { return refuse(.unrecorded) }
+        let presented = proof.prefix(GuestWire.keySize)
+        if presented != expectedKey { return refuse(.impostor) }
+        let key = AgentKey.hex(presented)
         guard let body = try? JSONSerialization.data(withJSONObject: request) else { return refuse(.silent) }
         var message = Data()
         withUnsafeBytes(of: UInt32(body.count).bigEndian) { message.append(contentsOf: $0) }
@@ -983,19 +1036,47 @@ struct GuestCommand {
     static let providerFailureStatus: Int32 = 125
 
     static func impostor(_ bundle: Bundle) -> String {
-        "The process answering in sandbox \(bundle.sandboxName) is not the guest agent that was set up, so nothing was sent to it."
+        "The process answering in sandbox \(bundle.sandboxName) did not prove the guest agent key this sandbox approved, so nothing was sent to it."
+    }
+
+    /// The key this sandbox will accept, decided before anything is read from the guest: a key a person approved on
+    /// this command, the approval the sandbox already recorded, or nil when no person has approved a key, which
+    /// leaves the guest channel closed. An approval replaces an absent or 1.4.0 record, and never replaces a
+    /// different approved key.
+    static func approvedKey(_ bundle: Bundle, approval: String?) throws -> Data? {
+        let recorded = RecordedKey.read(bundle)
+        guard let approval else {
+            if case let .approved(key) = recorded { return key }
+            return nil
+        }
+        guard let approved = AgentKey.parse(approval) else { throw Usage.expectKeyFormat }
+        if case let .approved(existing) = recorded, existing != approved {
+            Output.fail(VMError(message: "Sandbox \(bundle.sandboxName) is already enrolled with a different guest agent key, so the approved key was not used.",
+                                suggestion: "Run `agent-desktop sandbox status \(bundle.sandboxName)` to see the key this sandbox trusts. Removing the sandbox and creating it again enrolls a new key."),
+                        status: impostorStatus)
+        }
+        return approved
     }
 
     static func status(_ arguments: [String]) throws {
-        guard arguments.count == 1 else { throw Usage.statusArguments }
-        let bundle = Bundle(arguments[0])
+        guard let path = arguments.first else { throw Usage.statusArguments }
+        var approval: String?
+        if arguments.count > 1 {
+            guard arguments.count == 3, arguments[1] == "--expect-key" else { throw Usage.statusArguments }
+            approval = arguments[2]
+        }
+        let bundle = Bundle(path)
         let again = "Run `agent-desktop sandbox status \(bundle.sandboxName)` again in a few seconds."
         let silent = VMError(message: "The guest agent in sandbox \(bundle.sandboxName) is not answering.", suggestion: again)
+        guard let expectedKey = try approvedKey(bundle, approval: approval) else {
+            Output.succeed(["ok": true, "enrolled": false])
+            return
+        }
         let call: GuestCall
-        switch GuestCall.open(bundle, request: ["op": "status"], timeout: 5, needsRecordedKey: false) {
+        switch GuestCall.open(bundle, request: ["op": "status"], timeout: 5, expectedKey: expectedKey) {
         case let .success(opened): call = opened
         case .failure(.impostor): Output.fail(VMError(message: impostor(bundle), suggestion: again), status: impostorStatus)
-        case .failure: Output.fail(silent, status: silentStatus)
+        case .failure(.silent): Output.fail(silent, status: silentStatus)
         }
         var reply = Data()
         while let frame = call.frame() {
@@ -1006,7 +1087,8 @@ struct GuestCommand {
                 guard let state = try? JSONSerialization.jsonObject(with: reply) as? [String: Any],
                       let accessibility = state["accessibility"] as? Bool,
                       let agent = state["agent"] as? Int else { break }
-                Output.succeed(["ok": true, "accessibility": accessibility, "agent": agent, "key": call.key])
+                Output.succeed(["ok": true, "accessibility": accessibility, "agent": agent,
+                                "enrolled": true, "key": call.key])
                 return
             } else {
                 break
@@ -1018,12 +1100,17 @@ struct GuestCommand {
     static func exec(_ arguments: [String]) throws {
         guard arguments.count >= 2 else { throw Usage.execArguments }
         let bundle = Bundle(arguments[0])
+        let recorded: Data
+        switch RecordedKey.read(bundle) {
+        case let .approved(key): recorded = key
+        case .absent: fail("Sandbox \(bundle.sandboxName) has no approved guest agent key, so nothing was sent to it.", bundle)
+        case .legacyUnapproved: fail("Sandbox \(bundle.sandboxName) holds a guest agent key recorded by agent-desktop 1.4.0, which no person approved, so nothing was sent to it.", bundle)
+        }
         let request: [String: Any] = ["op": "exec", "build": arguments[1], "args": Array(arguments.dropFirst(2))]
         let call: GuestCall
-        switch GuestCall.open(bundle, request: request, needsRecordedKey: true) {
+        switch GuestCall.open(bundle, request: request, expectedKey: recorded) {
         case let .success(opened): call = opened
         case .failure(.impostor): fail(impostor(bundle), bundle)
-        case .failure(.unrecorded): fail("Sandbox \(bundle.sandboxName) has no recorded guest agent key.", bundle)
         case .failure(.silent): fail("The guest agent in sandbox \(bundle.sandboxName) is not answering.", bundle)
         }
         while let frame = call.frame() {

@@ -261,8 +261,18 @@ sandbox_phase() {
   fi
 }
 
+# The phases every verb reports the same way and none may act in: an install still running, a broken install, and a
+# host that has not booted the guest yet.
+reportable_phase() {
+  case $1 in
+    installing|failed|starting) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 # Answers the phases that every verb reports the same way. Returns 1 for a phase the verb handles itself.
 report_phase() {
+  if ! reportable_phase "$2"; then return 1; fi
   case $2 in
     installing)
       progress=$(last_progress)
@@ -376,12 +386,14 @@ copy_guest_share() {
   share_build "$1" >/dev/null
 }
 
-# A sandbox that was set up over SSH has no guest agent, so its setup record is dropped with its key files and
-# the next start opens the setup window once.
+# A sandbox that was set up over SSH has no approved guest agent key, so its setup record is dropped with its key
+# files and the next start opens the setup window once. Any guest agent key it held goes with them, because a
+# migrated guest is enrolled again by a person instead of inheriting trust from anything the guest said.
 retire_ssh_setup() {
   [ -e "$AD_SANDBOX_DIR/id_ed25519" ] || return 0
   rm -f "$AD_SANDBOX_DIR/setup_done" "$AD_SANDBOX_DIR/id_ed25519" "$AD_SANDBOX_DIR/id_ed25519.pub" \
-    "$AD_SANDBOX_DIR/known_hosts" "$AD_SANDBOX_DIR/guest_user" "$VM_DIR/host_key.pub" "$VM_DIR/ssh_refused"
+    "$AD_SANDBOX_DIR/known_hosts" "$AD_SANDBOX_DIR/guest_user" "$VM_DIR/host_key.pub" "$VM_DIR/ssh_refused" \
+    "$VM_DIR/agent.pub"
 }
 
 file_mtime() {
@@ -559,7 +571,7 @@ create_clone() {
     return 1
   fi
   if ! copy_guest_share "$VM_DIR" || \
-    { [ -f "$source/vm/agent.pub" ] && { ! cp "$source/vm/agent.pub" "$VM_DIR/agent.pub" || ! : > "$AD_SANDBOX_DIR/setup_done"; }; }; then
+    { approved_agent_key "$source/vm/agent.pub" >/dev/null && { ! cp "$source/vm/agent.pub" "$VM_DIR/agent.pub" || ! chmod 0600 "$VM_DIR/agent.pub" || ! : > "$AD_SANDBOX_DIR/setup_done"; }; }; then
     emit_fail ACTION_FAILED "The guest files could not be copied into sandbox $name." "Run agent-desktop sandbox rm $name, then create it again."
     return 1
   fi
@@ -582,10 +594,6 @@ needs_setup() {
 
 GUEST_STEPS='In the guest, turn on automatic login in System Settings > Users & Groups, run sh "/Volumes/My Shared Files/guest-setup.sh" in Terminal, then switch on agent-desktop-guest in System Settings > Privacy & Security > Accessibility.'
 
-setup_window() {
-  needs_setup "Sandbox $1 is open in a setup window. $GUEST_STEPS" "$1"
-}
-
 # The guest agent starts with the guest's login. Silence may be a slow start as well as a lost agent, so it never
 # drops the setup record: a guest that answers later is running again without anyone touching it.
 guest_not_answering() {
@@ -606,14 +614,96 @@ vmhost_missing() {
   emit_fail ACTION_FAILED "The macOS VM host is not installed." "Run agent-desktop sandbox install macos."
 }
 
-# Setup is complete when the guest agent reports Accessibility. Its key is recorded with it; from then on the VM
-# host sends work only to a process that proves that key, because any guest account can listen on the agent's port.
-record_setup() {
-  if [ ! -f "$VM_DIR/agent.pub" ]; then
-    agent_key=$(printf '%s\n' "$1" | sed -n 's/.*"key":"\([0-9a-f]\{64\}\)".*/\1/p')
-    [ -n "$agent_key" ] && printf '%s\n' "$agent_key" > "$VM_DIR/agent.pub" || return 1
+# needs_enrollment <sandbox> <reason>: a sandbox whose guest agent key no person has approved. Nothing is wrong with
+# it; the next step needs the operator, and no command reaches the guest until it happens.
+needs_enrollment() {
+  enroll_message=$2
+  if window_is_open; then
+    emit_ok needs_setup "$enroll_message" "agent-desktop sandbox start $1 --set agent_key=<key printed in the guest>"
+  else
+    rm -f "$AD_SANDBOX_DIR/setup_done"
+    emit_ok needs_setup "$enroll_message The sandbox is running without a window; stop it and start it again to open one." "agent-desktop sandbox stop $1"
   fi
-  [ -f "$AD_SANDBOX_DIR/setup_done" ] || printf '' > "$AD_SANDBOX_DIR/setup_done"
+}
+
+valid_agent_key() {
+  case $1 in *[!0-9a-fA-F]*) return 1 ;; esac
+  [ "${#1}" -eq 64 ]
+}
+
+# approved_agent_key <agent.pub path>: prints the approved key. One approval record is "approved-v2:<64 hex
+# characters>"; a bare key, an unreadable file, and anything else are not approvals and are never trusted.
+approved_agent_key() {
+  [ -f "$1" ] || return 1
+  approved_record=$(head -n 1 "$1" | tr -d '[:space:]')
+  case $approved_record in
+    approved-v2:*) ;;
+    *) return 1 ;;
+  esac
+  approved_key=$(printf '%s' "${approved_record#approved-v2:}" | tr 'A-F' 'a-f')
+  valid_agent_key "$approved_key" || return 1
+  printf '%s\n' "$approved_key"
+}
+
+# absent | legacy | approved: what this sandbox's key record holds.
+agent_key_state() {
+  if approved_agent_key "$VM_DIR/agent.pub" >/dev/null; then
+    printf 'approved\n'
+  elif [ -f "$VM_DIR/agent.pub" ]; then
+    printf 'legacy\n'
+  else
+    printf 'absent\n'
+  fi
+}
+
+write_agent_key() {
+  (umask 077; printf 'approved-v2:%s\n' "$1" > "$VM_DIR/agent.pub.new" && \
+    chmod 0600 "$VM_DIR/agent.pub.new" && mv -f "$VM_DIR/agent.pub.new" "$VM_DIR/agent.pub")
+}
+
+# One status question to whichever process holds the guest agent's port. With an expected key the host accepts a
+# proof of that key alone; without one it accepts a proof of the key this sandbox already recorded.
+ask_guest() {
+  guest_status=0
+  if [ -n "$1" ]; then
+    guest_state=$("$VMHOST" status "$VM_DIR" --expect-key "$1" 2>/dev/null) || guest_status=$?
+  else
+    guest_state=$("$VMHOST" status "$VM_DIR" 2>/dev/null) || guest_status=$?
+  fi
+}
+
+# The one place an approved key becomes this sandbox's trust anchor: only a process that proves the exact key the
+# operator approved is recorded, and anything else leaves the sandbox unenrolled.
+enroll_guest_agent() {
+  enroll_name=$1
+  enroll_key=$2
+  if [ ! -x "$VMHOST" ]; then
+    vmhost_missing
+    return 1
+  fi
+  ask_guest "$enroll_key"
+  if [ "$guest_status" -eq 4 ]; then
+    emit_fail ACTION_FAILED "The process answering in sandbox $enroll_name did not prove the guest agent key you approved, so no key was recorded and nothing was sent to it. Another account may be answering in the guest, or the key came from a different account." "Stop the sandbox, start it with --window, run guest-setup.sh in the account the sandbox should use, and approve the key it printed with agent-desktop sandbox start $enroll_name --set agent_key=<key>."
+    return 1
+  fi
+  if [ "$guest_status" -ne 0 ]; then
+    guest_not_answering "$enroll_name"
+    return 0
+  fi
+  if ! write_agent_key "$enroll_key"; then
+    emit_fail ACTION_FAILED "The guest agent key for sandbox $enroll_name could not be saved." "Run agent-desktop sandbox start $enroll_name --set agent_key=<key> again after checking the permissions of its directory."
+    return 1
+  fi
+  case $guest_state in
+    *'"accessibility":true'*)
+      [ -f "$AD_SANDBOX_DIR/setup_done" ] || : > "$AD_SANDBOX_DIR/setup_done"
+      emit_ok running "Sandbox $enroll_name recorded the guest agent key you approved, and guest setup is complete."
+      ;;
+    *)
+      rm -f "$AD_SANDBOX_DIR/setup_done"
+      emit_ok needs_setup "Sandbox $enroll_name recorded the guest agent key you approved. Accessibility is still off for agent-desktop-guest: in the guest, switch it on in System Settings > Privacy & Security > Accessibility, then run agent-desktop sandbox status $enroll_name." "agent-desktop sandbox status $enroll_name"
+      ;;
+  esac
 }
 
 check_guest_setup() {
@@ -622,10 +712,22 @@ check_guest_setup() {
     vmhost_missing
     return 1
   fi
-  guest_status=0
-  guest_state=$("$VMHOST" status "$VM_DIR" 2>/dev/null) || guest_status=$?
+  case $(agent_key_state) in
+    approved) ;;
+    legacy)
+      rm -f "$AD_SANDBOX_DIR/setup_done"
+      needs_enrollment "$name" "Sandbox $name recorded its guest agent key with agent-desktop 1.4.0, which accepted whichever key answered first, so that key is not approved and nothing is sent to its guest agent. $GUEST_STEPS Copy the agent key that guest-setup.sh printed in the guest, then approve it with agent-desktop sandbox start $name --set agent_key=<key>."
+      return 0
+      ;;
+    *)
+      rm -f "$AD_SANDBOX_DIR/setup_done"
+      needs_enrollment "$name" "Sandbox $name has no approved guest agent key, so nothing is sent to its guest agent. $GUEST_STEPS Copy the agent key that guest-setup.sh printed in the guest, then approve it with agent-desktop sandbox start $name --set agent_key=<key>."
+      return 0
+      ;;
+  esac
+  ask_guest ""
   if [ "$guest_status" -eq 4 ]; then
-    emit_ok needs_setup "The process answering in sandbox $name is not the guest agent that was set up, so nothing is sent to it. Stop the sandbox, start it with --window, and check which account is logged in. $GUEST_STEPS" "agent-desktop sandbox status $name"
+    emit_ok needs_setup "The process answering in sandbox $name is not the guest agent whose key this sandbox approved, so nothing is sent to it. Stop the sandbox, start it with --window, and check which account is logged in there." "agent-desktop sandbox status $name"
     return 0
   fi
   if [ "$guest_status" -ne 0 ]; then
@@ -634,13 +736,13 @@ check_guest_setup() {
   fi
   case $guest_state in
     *'"accessibility":true'*)
-      if ! record_setup "$guest_state"; then
-        emit_fail ACTION_FAILED "The setup record for sandbox $name could not be saved." "Run agent-desktop sandbox status $name again after checking directory permissions."
-        return 1
-      fi
+      [ -f "$AD_SANDBOX_DIR/setup_done" ] || : > "$AD_SANDBOX_DIR/setup_done"
       emit_ok running "Sandbox $name is running and guest setup is complete."
       ;;
-    *) needs_setup "Accessibility is off for agent-desktop-guest in sandbox $name. In the guest, switch it on in System Settings > Privacy & Security > Accessibility." "$name" ;;
+    *)
+      rm -f "$AD_SANDBOX_DIR/setup_done"
+      needs_setup "Accessibility is off for agent-desktop-guest in sandbox $name. In the guest, switch it on in System Settings > Privacy & Security > Accessibility." "$name"
+      ;;
   esac
 }
 
@@ -669,7 +771,7 @@ spawn_vmhost() {
 
 do_start() {
   name=$1
-  reject_unknown_settings "window title" || return 1
+  reject_unknown_settings "window title agent_key" || return 1
   case ${AD_SET_WINDOW:-off} in
     on|off) ;;
     *)
@@ -677,12 +779,38 @@ do_start() {
       return 1
       ;;
   esac
+  if [ "${AD_SET_AGENT_KEY+x}" = x ] && [ -z "${AD_SET_AGENT_KEY:-}" ]; then
+    emit_fail INVALID_ARGS "The agent_key setting has no value." "Run agent-desktop sandbox start $name --set agent_key=<key printed in the guest>."
+    return 1
+  fi
+  enroll_key=
+  if [ -n "${AD_SET_AGENT_KEY:-}" ]; then
+    if ! valid_agent_key "$AD_SET_AGENT_KEY"; then
+      emit_fail INVALID_ARGS "The agent_key setting is not 64 hex characters." "Copy the key guest-setup.sh printed in the guest, then run agent-desktop sandbox start $name --set agent_key=<64 hex characters>."
+      return 1
+    fi
+    enroll_key=$(printf '%s' "$AD_SET_AGENT_KEY" | tr 'A-F' 'a-f')
+    if pinned=$(approved_agent_key "$VM_DIR/agent.pub") && [ "$pinned" != "$enroll_key" ]; then
+      emit_fail INVALID_ARGS "Sandbox $name is already enrolled with a different guest agent key." "Run agent-desktop sandbox status $name to see the key this sandbox trusts. Removing the sandbox and creating it again enrolls a new key."
+      return 1
+    fi
+  fi
   phase=$(sandbox_phase "$AD_SANDBOX_DIR")
+  if [ -n "$enroll_key" ] && reportable_phase "$phase"; then
+    emit_fail ACTION_FAILED "Sandbox $name cannot approve a guest agent key in the $phase phase. Nothing was recorded and nothing was sent to the guest." "Run agent-desktop sandbox status $name, then approve the key with agent-desktop sandbox start $name --set agent_key=<key> once the sandbox is running."
+    return 1
+  fi
   if report_phase "$name" "$phase"; then return 0; fi
   if [ "$phase" = stopped ]; then retire_ssh_setup; fi
+  wants_window=off
+  if [ "${AD_SET_WINDOW:-off}" = on ] || [ -n "${AD_SET_TITLE:-}" ]; then wants_window=on; fi
+  # A guest opens in a window until a person approved its key and its Accessibility was seen, because both steps
+  # happen in that window.
   mode=headless
-  if [ ! -f "$AD_SANDBOX_DIR/setup_done" ] || [ "${AD_SET_WINDOW:-off}" = on ] || [ -n "${AD_SET_TITLE:-}" ]; then mode=window; fi
-  if [ "$phase" = running ] && [ "$mode" = window ] && ! window_is_open; then
+  if [ "$wants_window" = on ] || [ "$(agent_key_state)" != approved ] || [ ! -f "$AD_SANDBOX_DIR/setup_done" ]; then
+    mode=window
+  fi
+  if [ "$phase" = running ] && [ "$wants_window" = on ] && ! window_is_open; then
     emit_fail INVALID_ARGS "Sandbox $name is already running without a window." "Run agent-desktop sandbox stop $name, then start it again with --window."
     return 1
   fi
@@ -701,11 +829,11 @@ do_start() {
       return 1
     fi
   fi
-  if [ -f "$AD_SANDBOX_DIR/setup_done" ]; then
-    check_guest_setup "$name"
-  else
-    setup_window "$name"
+  if [ -n "$enroll_key" ]; then
+    enroll_guest_agent "$name" "$enroll_key"
+    return $?
   fi
+  check_guest_setup "$name"
 }
 
 do_stop() {
@@ -786,6 +914,15 @@ do_exec() {
   if [ "$phase" != running ]; then
     exec_failure "Sandbox $name is $phase, not running." "Run agent-desktop sandbox status $name."
   fi
+  case $(agent_key_state) in
+    approved) ;;
+    legacy)
+      exec_failure "Sandbox $name holds a guest agent key recorded by agent-desktop 1.4.0, which no person approved, so nothing was sent to it." "Run guest-setup.sh in the guest, then approve the key it printed with agent-desktop sandbox start $name --set agent_key=<key>."
+      ;;
+    *)
+      exec_failure "Sandbox $name has no approved guest agent key, so nothing was sent to it." "Run guest-setup.sh in the guest, then approve the key it printed with agent-desktop sandbox start $name --set agent_key=<key>."
+      ;;
+  esac
   if [ ! -f "$AD_SANDBOX_DIR/setup_done" ]; then
     exec_failure "Sandbox $name still needs guest setup." "Run agent-desktop sandbox status $name."
   fi

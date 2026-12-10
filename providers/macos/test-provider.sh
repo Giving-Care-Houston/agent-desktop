@@ -68,9 +68,18 @@ case $1 in
     cp "$2/Disk.img" "$3/Disk.img" 2>/dev/null || :
     ;;
   status)
+    expect_key=
+    pending=0
+    for argument do
+      if [ "$pending" = 1 ]; then expect_key=$argument; pending=0
+      elif [ "$argument" = --expect-key ]; then pending=1
+      fi
+    done
+    responder=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    if [ -n "$expect_key" ] && [ "$expect_key" != "$responder" ]; then exit 4; fi
     case ${FAKE_GUEST:-granted} in
-      granted) printf '{"accessibility":true,"agent":1,"key":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","ok":true}\n' ;;
-      denied) printf '{"accessibility":false,"agent":1,"key":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","ok":true}\n' ;;
+      granted) printf '{"accessibility":true,"agent":1,"enrolled":true,"key":"%s","ok":true}\n' "$responder" ;;
+      denied) printf '{"accessibility":false,"agent":1,"enrolled":true,"key":"%s","ok":true}\n' "$responder" ;;
       impostor) exit 4 ;;
       silent)
         printf '{"message":"The guest agent is not answering.","ok":false,"suggestion":"Run it again."}\n'
@@ -120,6 +129,10 @@ chmod 0755 "$tmp/guest/.local/bin/agent-desktop"
 PATH=$tmp/bin:$PATH
 export PATH
 
+# The guest agent key a set-up sandbox's guest proves, and one it does not prove.
+demo_key=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+other_key=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+
 fail() {
   printf 'FAIL: %s\n%s\n' "$1" "$(cat "$tmp/out" "$tmp/err" 2>/dev/null)" >&2
   exit 1
@@ -167,6 +180,7 @@ put() {
     share/guest-setup.sh share/agent-desktop install.done agent.pub; do
     : > "$dir/vm/$file"
   done
+  printf 'approved-v2:%s\n' "$demo_key" > "$dir/vm/agent.pub"
   : > "$dir/setup_done"
   case $2 in
     installing) rm "$dir/vm/install.done" "$dir/vm/Disk.img"; printf '1\n' > "$dir/vm/install.pid"; FAKE_JOB_ALIVE=1 ;;
@@ -228,6 +242,7 @@ vm_pid=$(cat "$tmp/sandboxes/demo/vm/vmhost.pid")
 expect 'start of a sandbox that was set up over SSH' 0 state needs_setup
 grep -q "vmhost run $tmp/sandboxes/demo/vm --window" "$FAKE_LOG" || fail 'a sandbox that was set up over SSH did not reopen its setup window'
 [ ! -e "$tmp/sandboxes/demo/setup_done" ] || fail 'a sandbox that was set up over SSH kept its setup record'
+[ ! -e "$tmp/sandboxes/demo/vm/agent.pub" ] || fail 'a sandbox that was set up over SSH kept a guest agent key nobody approved'
 [ -f "$tmp/sandboxes/demo/vm/share/agent-desktop-guest.app/Contents/MacOS/agent-desktop-guest" ] || fail 'start did not put the guest agent in the shared folder'
 build_id=$(ls "$tmp/sandboxes/demo/vm/share/builds")
 [ "${#build_id}" -eq 40 ] || fail "the shared builds are [$build_id], expected one 40-character id"
@@ -258,16 +273,117 @@ provider demo FAKE_BOOT=fails start demo
 expect 'a VM host that does not boot' 1 code ACTION_FAILED
 put demo stopped
 rm "$tmp/sandboxes/demo/setup_done"
+: > "$FAKE_LOG"
 provider demo start demo
 vm_pid=$(cat "$tmp/sandboxes/demo/vm/vmhost.pid")
-expect 'a sandbox that is not set up starts in a window' 0 state needs_setup
+expect 'a sandbox with a recorded key but no setup marker' 0 state running
 grep -q "vmhost run $tmp/sandboxes/demo/vm --window" "$FAKE_LOG" || fail 'setup did not open a window'
+[ -f "$tmp/sandboxes/demo/setup_done" ] || fail 'a recorded key the guest proved did not restore the setup marker'
 
+# Trust is never adopted from an answer: a plain status on an unenrolled sandbox leaves it unenrolled, however
+# confident the process answering in the guest sounds.
 put demo running
 rm "$tmp/sandboxes/demo/setup_done" "$tmp/sandboxes/demo/vm/agent.pub"
 provider demo status demo
-expect 'status records a finished setup' 0 state running
-[ -f "$tmp/sandboxes/demo/setup_done" ] && [ "$(cat "$tmp/sandboxes/demo/vm/agent.pub")" = aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ] || fail 'status did not record the finished setup and the guest agent key'
+expect 'status on an unenrolled sandbox' 0 state needs_setup
+[ ! -e "$tmp/sandboxes/demo/vm/agent.pub" ] || fail 'status recorded a guest agent key nobody approved'
+[ ! -e "$tmp/sandboxes/demo/setup_done" ] || fail 'status recorded a setup for a guest agent key nobody approved'
+grep -q 'agent_key' "$tmp/out" || fail 'status on an unenrolled sandbox did not name the approval step'
+
+put demo running
+rm "$tmp/sandboxes/demo/vm/agent.pub"
+provider demo exec demo -- version
+expect 'exec on an unenrolled sandbox' 125 code ACTION_FAILED
+field message | grep -q 'no approved guest agent key' || fail 'exec did not name the missing approved key'
+
+# The operator approves the key the intended account printed in the guest: only a process that proves exactly that
+# key is recorded, and only then is the sandbox set up.
+put demo running
+rm "$tmp/sandboxes/demo/setup_done" "$tmp/sandboxes/demo/vm/agent.pub"
+provider demo AD_SET_AGENT_KEY=$demo_key start demo
+expect 'start with the approved guest agent key' 0 state running
+[ "$(cat "$tmp/sandboxes/demo/vm/agent.pub")" = "approved-v2:$demo_key" ] || fail 'the approved key was not recorded'
+[ -f "$tmp/sandboxes/demo/setup_done" ] || fail 'an approved key the guest proved did not complete the setup'
+[ "$(stat -f %Lp "$tmp/sandboxes/demo/vm/agent.pub")" = 600 ] || fail 'the recorded guest agent key is not readable by its owner alone'
+
+put demo running
+rm "$tmp/sandboxes/demo/setup_done" "$tmp/sandboxes/demo/vm/agent.pub"
+provider demo AD_SET_AGENT_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA start demo
+expect 'an approved key written in upper case' 0 state running
+[ "$(cat "$tmp/sandboxes/demo/vm/agent.pub")" = "approved-v2:$demo_key" ] || fail 'an upper-case approved key was not recorded in lower case'
+
+put demo running
+rm "$tmp/sandboxes/demo/setup_done" "$tmp/sandboxes/demo/vm/agent.pub"
+provider demo AD_SET_AGENT_KEY=$other_key start demo
+expect 'an approved key the guest does not prove' 1 code ACTION_FAILED
+[ ! -e "$tmp/sandboxes/demo/vm/agent.pub" ] || fail 'a key the guest could not prove was recorded'
+[ ! -e "$tmp/sandboxes/demo/setup_done" ] || fail 'a key the guest could not prove completed the setup'
+
+put demo running
+rm "$tmp/sandboxes/demo/setup_done" "$tmp/sandboxes/demo/vm/agent.pub"
+provider demo FAKE_GUEST=impostor AD_SET_AGENT_KEY=$demo_key start demo
+expect 'an approved key answered by another account' 1 code ACTION_FAILED
+[ ! -e "$tmp/sandboxes/demo/vm/agent.pub" ] || fail 'an answer from another account recorded a key'
+
+# A sandbox that already trusts a key keeps it: a new approval is refused before anything is sent.
+put demo running
+provider demo AD_SET_AGENT_KEY=$other_key start demo
+expect 'a second key for an enrolled sandbox' 1 code INVALID_ARGS
+[ "$(cat "$tmp/sandboxes/demo/vm/agent.pub")" = "approved-v2:$demo_key" ] || fail 'a refused approval replaced the recorded key'
+
+# A setting that is not a key never reaches the guest.
+put demo stopped
+provider demo AD_SET_AGENT_KEY=not-a-key start demo
+expect 'an agent_key that is not 64 hex characters' 1 code INVALID_ARGS
+[ ! -e "$tmp/sandboxes/demo/vm/agent.pub.new" ] || fail 'a refused agent_key left a partial key file behind'
+provider demo AD_SET_AGENT_KEY= start demo
+expect 'an agent_key with no value' 1 code INVALID_ARGS
+
+# A phase that cannot take a key refuses it loudly instead of answering ok:true and dropping it.
+for phase in installing starting failed; do
+  put demo "$phase"
+  rm -f "$tmp/sandboxes/demo/vm/agent.pub"
+  provider demo AD_SET_AGENT_KEY=$demo_key start demo
+  expect "approving a guest agent key while $phase" 1 code ACTION_FAILED
+  if grep -q '"ok":true' "$tmp/out"; then
+    fail "approving a guest agent key while $phase answered ok:true"
+  fi
+  [ ! -e "$tmp/sandboxes/demo/vm/agent.pub" ] || fail "approving a guest agent key while $phase recorded it"
+done
+
+# A key written by agent-desktop 1.4.0 came from whichever process answered first, so it is not an approval: the
+# sandbox is unenrolled until a person approves the key the intended guest account printed.
+put demo running
+printf '%s\n' "$demo_key" > "$tmp/sandboxes/demo/vm/agent.pub"
+provider demo status demo
+expect 'status with a 1.4.0 key nobody approved' 0 state needs_setup
+[ "$(cat "$tmp/sandboxes/demo/vm/agent.pub")" = "$demo_key" ] || fail 'status rewrote a 1.4.0 guest agent key'
+[ ! -e "$tmp/sandboxes/demo/setup_done" ] || fail 'a 1.4.0 guest agent key nobody approved completed the setup'
+grep -q '1.4.0' "$tmp/out" || fail 'status did not say which version recorded the unapproved key'
+provider demo exec demo -- version
+expect 'exec with a 1.4.0 key nobody approved' 125 code ACTION_FAILED
+field message | grep -q 'no person approved' || fail 'exec did not say the recorded key was never approved'
+provider demo AD_SET_AGENT_KEY=$demo_key start demo
+expect 'approving the key a 1.4.0 setup recorded' 0 state running
+[ "$(cat "$tmp/sandboxes/demo/vm/agent.pub")" = "approved-v2:$demo_key" ] || fail 'an approved key was not recorded in the approved format'
+
+put demo running
+printf '%s\n' "$demo_key" > "$tmp/sandboxes/demo/vm/agent.pub"
+provider demo AD_SET_AGENT_KEY=$other_key start demo
+expect 'a 1.4.0 key replaced by one the guest does not prove' 1 code ACTION_FAILED
+[ "$(cat "$tmp/sandboxes/demo/vm/agent.pub")" = "$demo_key" ] || fail 'a failed approval changed a 1.4.0 guest agent key'
+
+put demo running
+printf '%s\n' "$demo_key" > "$tmp/sandboxes/demo/vm/agent.pub"
+: > "$tmp/sandboxes/demo/setup_done"
+provider demo FAKE_GUEST=denied AD_SET_AGENT_KEY=$demo_key start demo
+expect 'enrolling a legacy sandbox with Accessibility off' 0 state needs_setup
+[ "$(cat "$tmp/sandboxes/demo/vm/agent.pub")" = "approved-v2:$demo_key" ] || fail 'the approved key was not recorded'
+[ ! -e "$tmp/sandboxes/demo/setup_done" ] || fail 'a stale setup record survived an approval with Accessibility off'
+provider demo exec demo -- version
+expect 'exec right after an approval with Accessibility off' 125 code ACTION_FAILED
+
+put demo running
 provider demo FAKE_GUEST=impostor status demo
 expect 'a process that is not the recorded guest agent' 0 state needs_setup
 [ -f "$tmp/sandboxes/demo/setup_done" ] || fail 'an impostor in the guest cost the sandbox its setup record'
@@ -408,6 +524,15 @@ rm -rf "$tmp/sandboxes/old"
 rm "$tmp/sandboxes/base/vm/agent.pub"
 provider old AD_SET_FROM=base create old
 [ "$status" = 0 ] && [ ! -e "$tmp/sandboxes/old/setup_done" ] || fail 'a clone of a sandbox with no recorded guest agent key was recorded as set up'
+
+# A clone never inherits a key nobody approved, so a 1.4.0 source produces an unenrolled clone.
+put base stopped
+printf '%s\n' "$demo_key" > "$tmp/sandboxes/base/vm/agent.pub"
+rm -rf "$tmp/sandboxes/legacy"
+provider legacy AD_SET_FROM=base create legacy
+[ "$status" = 0 ] || fail "cloning a sandbox with a 1.4.0 key exited $status"
+[ ! -e "$tmp/sandboxes/legacy/vm/agent.pub" ] || fail 'a clone inherited a guest agent key nobody approved'
+[ ! -e "$tmp/sandboxes/legacy/setup_done" ] || fail 'a clone of a sandbox with a 1.4.0 key was recorded as set up'
 [ -n "$(ls "$tmp/sandboxes/new/vm/share/builds" 2>/dev/null)" ] && [ -f "$tmp/sandboxes/new/vm/share/agent-desktop-guest.app/Contents/MacOS/agent-desktop-guest" ] || fail 'the clone has no guest agent or host build in its shared folder'
 for leftover in id_ed25519 known_hosts guest_user; do
   [ ! -e "$tmp/sandboxes/new/$leftover" ] || fail "the clone holds the leftover $leftover"
