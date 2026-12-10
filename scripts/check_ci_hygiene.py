@@ -2,6 +2,7 @@
 """Enforces CI workflow efficiency, cache hygiene, and prune safety invariants."""
 
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -9,6 +10,17 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOWS_DIR = ROOT / ".github" / "workflows"
+
+
+def find_bash():
+    """Returns the bash that runs repo scripts, preferring the one shipped with git on Windows."""
+    if sys.platform == "win32":
+        git = shutil.which("git")
+        if git:
+            candidate = Path(git).resolve().parent.parent / "bin" / "bash.exe"
+            if candidate.is_file():
+                return str(candidate)
+    return shutil.which("bash") or "bash"
 
 
 def split_jobs(text):
@@ -180,7 +192,7 @@ def check_prune_script(repo_root):
             path.write_bytes(b"fixture")
 
         proc = subprocess.run(
-            ["bash", str(script), str(target)],
+            [find_bash(), script.relative_to(repo_root).as_posix(), target.as_posix()],
             cwd=str(repo_root),
             capture_output=True,
             text=True,

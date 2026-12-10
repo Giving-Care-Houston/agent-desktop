@@ -674,7 +674,10 @@ def check(repo):
                 continue
             target = os.path.realpath(os.path.join(here, lit))
             inside = target.startswith(here + os.sep)
-            in_tests = "tests" in os.path.relpath(target, os.path.realpath(repo)).split(os.sep)[:-1]
+            try:
+                in_tests = "tests" in os.path.relpath(target, os.path.realpath(repo)).split(os.sep)[:-1]
+            except ValueError:
+                in_tests = False
             if not (inside or in_tests):
                 err("G11", f"{rel}: #[path = \"{lit}\"] leaves its folder; keep the file beside its declarer or under a tests/ folder")
 
@@ -952,10 +955,10 @@ def linux_invariant_checks(repo, sources, reached, declared, err):
                     err("G21", f"{rel} calls {m.group(0).strip()} outside {CONTROL_CALLERS}; "
                                "the surface-read transaction owns the window write")
 
-    consent = os.path.join(repo, "crates/linux/src/system/process/consent_surface.rs")
+    consent = os.path.normpath(os.path.join(repo, "crates/linux/src/system/process/consent_surface.rs"))
     if consent in sources:
         for rel, named in CONSENT_ENTRY_POINTS:
-            full = os.path.join(repo, rel)
+            full = os.path.normpath(os.path.join(repo, rel))
             if full not in sources:
                 continue
             code = sources[full].code
@@ -966,7 +969,7 @@ def linux_invariant_checks(repo, sources, reached, declared, err):
                 if body is None or "consent_surface" not in body:
                     err("G22", f"{rel}::{name} does not reach consent_surface before delivery")
 
-    owner = os.path.join(repo, OWNER_DATA_CONTROL)
+    owner = os.path.normpath(os.path.join(repo, OWNER_DATA_CONTROL))
     if owner in sources:
         for m in OWNER_SPAWN.finditer(sources[owner].code):
             err("G22", f"{OWNER_DATA_CONTROL} spawns a thread for the owner write; the bound must be polled in-line, "
@@ -995,7 +998,7 @@ def linux_invariant_checks(repo, sources, reached, declared, err):
                            "again before every pressing batch")
                 break
 
-    resolve = os.path.join(repo, RESOLVE_SAVED_REF)
+    resolve = os.path.normpath(os.path.join(repo, RESOLVE_SAVED_REF))
     if resolve in sources:
         code = sources[resolve].code
         if "FullPredicate" not in code:
@@ -1300,7 +1303,7 @@ def self_test():
                 return
             os.makedirs(os.path.dirname(full), exist_ok=True)
             with open(full, "w", encoding="utf-8") as fh:
-                fh.write(text.replace("@ABS@", tmp))
+                fh.write(text.replace("@ABS@", tmp.replace(os.sep, "/")))
 
         def prune_empty_parents(path):
             parent = os.path.dirname(os.path.join(tmp, path))
