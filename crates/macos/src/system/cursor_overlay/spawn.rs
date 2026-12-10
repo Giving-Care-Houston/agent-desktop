@@ -13,6 +13,14 @@ use super::child::{MARKER, SOCKET_ENV};
 
 const MAX_INSTRUCTION_BYTES: usize = 4 * 1024;
 
+fn arrival_ms(control: &CursorOverlayControl) -> u64 {
+    control
+        .motion()
+        .map_or(CURSOR_ARRIVAL_TIMEOUT_MS, |motion| {
+            motion.arrival_timeout_ms()
+        })
+}
+
 pub(crate) fn update(control: &CursorOverlayControl) -> Result<(), AdapterError> {
     control.validate()?;
     if control.is_disable() || (control.is_transient() && control.agent_id().is_none()) {
@@ -48,14 +56,6 @@ pub(crate) fn update(control: &CursorOverlayControl) -> Result<(), AdapterError>
         return Ok(());
     }
     spawn(&socket, control, deadline)
-}
-
-fn arrival_ms(control: &CursorOverlayControl) -> u64 {
-    control
-        .motion()
-        .map_or(CURSOR_ARRIVAL_TIMEOUT_MS, |motion| {
-            motion.arrival_timeout_ms()
-        })
 }
 
 fn broadcast(control: &CursorOverlayControl) -> Result<(), AdapterError> {
