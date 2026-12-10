@@ -1,15 +1,21 @@
 use std::path::{Path, PathBuf};
+
 use std::time::Duration;
+use windows_sys::Win32::Foundation::HANDLE;
 
 use super::*;
-use super::{directory, identity};
+use super::{dacl, directory};
 use crate::system::test_support::helpers::with_interaction_lease_test_lock;
 
-/// Canonicalized before returning: `validate_final_path` compares a lease
-/// directory's resolved final path against the literal root it was joined
-/// from, so a scratch root that itself sits behind an ambient reparse point
-/// in `%TEMP%`'s chain (e.g. a redirected profile) would otherwise make
-/// every legitimate test directory look tampered.
+/// Canonicalized before returning: the final-path check compares a lease
+/// directory's resolved path against the literal root it was joined from, so
+/// a scratch root that itself sits behind an ambient reparse point in
+/// `%TEMP%`'s chain (e.g. a redirected profile) would otherwise make every
+/// legitimate test directory look tampered.
+///
+/// Created with the private three-principal DACL, which is the shape the lease
+/// requires of the profile directory above the lease folder and what lets the
+/// suite delete the scratch root again from a normal account.
 pub(super) fn scratch_root(label: &str) -> PathBuf {
     let unique = format!(
         "agent-desktop-interaction-lease-{label}-{}-{}",
@@ -17,8 +23,19 @@ pub(super) fn scratch_root(label: &str) -> PathBuf {
         unique_token()
     );
     let root = std::env::temp_dir().join(unique);
-    std::fs::create_dir_all(&root).unwrap();
+    let acl = dacl::leaf_directory_acl().expect("the private directory DACL must be buildable");
+    crate::system::private_directory::create_protected(&root, &acl)
+        .expect("the scratch root must be creatable with a private DACL");
     directory::strip_extended_prefix(&std::fs::canonicalize(&root).unwrap())
+}
+
+/// The per-user leaf a lease rooted at `root` uses.
+pub(super) fn leaf_path(root: &Path) -> PathBuf {
+    super::canonical_lock_path_at(root)
+        .expect("the lock path must resolve")
+        .parent()
+        .expect("the lock path must have a leaf directory")
+        .to_path_buf()
 }
 
 fn unique_token() -> u64 {
@@ -161,8 +178,8 @@ fn success_path_reports_earned_contention_count() {
     with_interaction_lease_test_lock(|| {
         let root = scratch_root("earned-contention");
         let path = canonical_lock_path_at(&root).unwrap();
-        directory::ensure_private(lock_directory(&path).unwrap()).unwrap();
-        let wide = identity::to_wide(&path);
+        directory::ensure_private(&root).unwrap();
+        let wide = crate::system::private_directory::wide_null(&path).unwrap();
         let holder = unsafe {
             windows_sys::Win32::Storage::FileSystem::CreateFileW(
                 wide.as_ptr(),
