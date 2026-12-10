@@ -41,32 +41,17 @@ fn gate(
     let process = process_of(scene);
     let keys = KeyTxn { bus: &scene.bus };
     require_process(&process)?;
-    let policy = InteractionPolicy::headed();
-    require_active(
-        &keys,
-        route,
-        &process,
-        exact.then_some(window),
-        policy,
-        deadline,
-    )
+    require_active(&keys, route, &process, exact.then_some(window), deadline)
 }
 
 /// The gate of an app-scoped press on a session that cannot activate a window:
 /// only the compositor's record can name the receiving window.
-fn wayland_gate(scene: &Scene, policy: InteractionPolicy) -> Result<(), AdapterError> {
+fn wayland_gate(scene: &Scene) -> Result<(), AdapterError> {
     let deadline = Deadline::after(10_000).expect("a deadline");
     let process = process_of(scene);
     let keys = KeyTxn { bus: &scene.bus };
     require_process(&process)?;
-    require_active(
-        &keys,
-        &Route::MutterRemoteDesktop,
-        &process,
-        None,
-        policy,
-        deadline,
-    )
+    require_active(&keys, &Route::MutterRemoteDesktop, &process, None, deadline)
 }
 
 /// A compositor of its own process. The display socket's listeners are the
@@ -157,7 +142,6 @@ fn run_wayland(
     test: &str,
     spec: Spec,
     handles: Option<&[(&str, bool)]>,
-    policy: InteractionPolicy,
     check: impl FnOnce(Result<(), AdapterError>),
 ) {
     let mut apps = vec![app(&spec)];
@@ -173,7 +157,7 @@ fn run_wayland(
         &apps,
         wayland(listed),
         |scene| {
-            check(wayland_gate(scene, policy));
+            check(wayland_gate(scene));
         },
     );
 }
@@ -247,7 +231,6 @@ fn a_wayland_app_press_goes_through_when_the_compositor_names_the_target_topleve
         "a_wayland_app_press_goes_through_when_the_compositor_names_the_target_toplevel",
         Spec::new(Initial::Client, &[], &[]),
         Some(&[(TITLE, true), ("Elsewhere", false)]),
-        InteractionPolicy::headed(),
         |outcome| outcome.expect("the one activated toplevel is titled like the target"),
     );
 }
@@ -258,7 +241,6 @@ fn a_frame_that_claims_active_under_another_activated_toplevel_is_refused() {
         "a_frame_that_claims_active_under_another_activated_toplevel_is_refused",
         Spec::new(Initial::Client, &[], &[]),
         Some(&[(TITLE, false), ("Elsewhere", true)]),
-        InteractionPolicy::headed(),
         |outcome| refused(outcome, "compositor_disagrees"),
     );
 }
@@ -269,7 +251,6 @@ fn a_toplevel_titled_like_the_target_beside_the_activated_one_proves_nothing() {
         "a_toplevel_titled_like_the_target_beside_the_activated_one_proves_nothing",
         Spec::new(Initial::Client, &[], &[]),
         Some(&[(TITLE, true), (TITLE, false)]),
-        InteractionPolicy::headed(),
         |outcome| refused(outcome, "compositor_disagrees"),
     );
 }
@@ -280,7 +261,6 @@ fn a_compositor_that_never_lists_a_toplevel_is_refused() {
         "a_compositor_that_never_lists_a_toplevel_is_refused",
         Spec::new(Initial::Client, &[], &[]),
         None,
-        InteractionPolicy::headed(),
         |outcome| refused(outcome, "compositor_disagrees"),
     );
 }
@@ -296,28 +276,7 @@ fn a_second_frame_of_the_session_that_claims_active_leaves_no_focus_to_prove() {
         "a_second_frame_of_the_session_that_claims_active_leaves_no_focus_to_prove",
         spec,
         Some(&[(TITLE, true)]),
-        InteractionPolicy::headed(),
         |outcome| refused(outcome, "frame_not_active"),
-    );
-}
-
-#[test]
-fn a_headless_wayland_app_press_is_refused_whatever_the_target_claims() {
-    run_wayland(
-        "a_headless_wayland_app_press_is_refused_whatever_the_target_claims",
-        Spec::new(Initial::Client, &[], &[]),
-        Some(&[(TITLE, true)]),
-        InteractionPolicy::headless(),
-        |outcome| {
-            let error = outcome.expect_err("a headless press has no proof to offer");
-            assert_eq!(cause_of(&error), Some("wayland_session"));
-            assert_eq!(error.code, ErrorCode::ActionNotSupported);
-            assert_eq!(error.disposition, DeliverySemantics::not_delivered());
-            assert_eq!(
-                error.details.as_ref().expect("details")["physical_delivery_started"],
-                false
-            );
-        },
     );
 }
 
@@ -349,6 +308,25 @@ fn a_headless_wayland_app_press_is_refused_before_the_process_or_the_bus_is_read
             assert_eq!(error.disposition, DeliverySemantics::not_delivered());
             let hint = error.suggestion.as_deref().unwrap();
             assert!(hint.contains("--headed"), "{hint}");
+            let window = WindowInfo {
+                id: "w-1".to_owned(),
+                title: TITLE.to_owned(),
+                app: "app".to_owned(),
+                pid: agent_desktop_core::ProcessId::new(0x7fff_fffe),
+                process_instance: Some("gone:1".to_owned()),
+                bounds: None,
+                state: Default::default(),
+            };
+            let windowed = press_key_for_window(
+                &scene.bus,
+                &window,
+                &combo,
+                InteractionPolicy::headless(),
+                &lease,
+            )
+            .expect_err("a headless window press on this session is refused");
+            assert_eq!(cause_of(&windowed), Some("wayland_session"));
+            assert_eq!(windowed.disposition, DeliverySemantics::not_delivered());
         },
     );
 }

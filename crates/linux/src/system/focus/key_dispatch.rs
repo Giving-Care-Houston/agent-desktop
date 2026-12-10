@@ -156,15 +156,14 @@ pub(super) fn focus_verdict(
 
 /// The gate before any key. An X11 route has the display server's answer and
 /// the accessibility bus's focus. A session that cannot activate a window has
-/// no such answer, so it takes a headless press not at all and a headed one
-/// only when the shared proof shows the compositor routes the keys to the
-/// target.
+/// no such answer, so it takes a press only when the shared proof shows the
+/// compositor routes the keys to the target; `press_display` has already
+/// refused its headless presses.
 fn require_active(
     keys: &KeyTxn,
     route: &Route,
     process: &ProcessIdentity,
     window: Option<&WindowInfo>,
-    policy: InteractionPolicy,
     deadline: Deadline,
 ) -> Result<(), AdapterError> {
     let pid = process.pid.get();
@@ -172,9 +171,6 @@ fn require_active(
     let active = x11.then(|| keys.active_client_pid(deadline)).flatten();
     if !display_active(route, active, pid) {
         return Err(inactive(process, window));
-    }
-    if !x11 && !policy.is_headed() {
-        return Err(headless_press_refusal());
     }
     let focused = keys.focused_window(pid, deadline);
     let target = window
@@ -281,10 +277,24 @@ pub(super) fn require_display(
     }
 }
 
-/// A scoped press for one application. A headless press on a session that
+/// The display a scoped press runs on. A headless press on a session that
 /// cannot activate a window is refused here, before the process, the consent
-/// surface or the accessibility tree is read: nothing but the target's own
-/// state would say which window receives the keys.
+/// surface or the accessibility tree is read: only a headed press accepts the
+/// target's own word on which window receives the keys.
+fn press_display(
+    caps: &SessionCapabilities,
+    policy: InteractionPolicy,
+    deadline: Deadline,
+) -> Result<(), AdapterError> {
+    require_display(caps, deadline)
+        .map_err(|error| error.with_disposition(DeliverySemantics::not_delivered()))?;
+    if caps.wayland_desktop() && !policy.is_headed() {
+        return Err(headless_press_refusal());
+    }
+    Ok(())
+}
+
+/// A scoped press for one application.
 pub(crate) fn press_key_for_app(
     bus: &SharedBus,
     process: ProcessIdentity,
@@ -293,11 +303,7 @@ pub(crate) fn press_key_for_app(
     lease: &InteractionLease,
 ) -> Result<ActionResult, AdapterError> {
     let caps = SessionCapabilities::current();
-    require_display(&caps, lease.deadline())
-        .map_err(|error| error.with_disposition(DeliverySemantics::not_delivered()))?;
-    if caps.wayland_desktop() && !policy.is_headed() {
-        return Err(headless_press_refusal());
-    }
+    press_display(&caps, policy, lease.deadline())?;
     let keys = KeyTxn { bus };
     let deadline = lease.deadline();
     refuse_consent_surface(process.pid.get(), deadline)?;
@@ -313,7 +319,7 @@ pub(crate) fn press_key_for_app(
             check: &|route| {
                 require_process(&process)?;
                 refuse_focused_consent_surface(&focus, deadline)?;
-                require_active(&keys, route, &process, None, policy, deadline)
+                require_active(&keys, route, &process, None, deadline)
             },
             settled: &|| require_process(&process),
         },
@@ -343,8 +349,7 @@ pub(crate) fn press_key_for_window(
     lease: &InteractionLease,
 ) -> Result<ActionResult, AdapterError> {
     let caps = SessionCapabilities::current();
-    require_display(&caps, lease.deadline())
-        .map_err(|error| error.with_disposition(DeliverySemantics::not_delivered()))?;
+    press_display(&caps, policy, lease.deadline())?;
     let instance = window
         .process_instance
         .as_deref()
@@ -367,7 +372,7 @@ pub(crate) fn press_key_for_window(
             check: &|route| {
                 require_process(&process)?;
                 refuse_focused_consent_surface(&focus, deadline)?;
-                require_active(&keys, route, &process, Some(window), policy, deadline)
+                require_active(&keys, route, &process, Some(window), deadline)
             },
             settled: &|| require_process(&process),
         },
