@@ -54,6 +54,13 @@ impl ObservedTree {
         }
     }
 
+    /// Whether some observed node reads `role` and has at least one child.
+    pub fn has_populated_node(&self, role: &str) -> bool {
+        self.nodes.iter().any(|node| {
+            !node.children.is_empty() && node.evidence.role.known().is_some_and(|r| r == role)
+        })
+    }
+
     pub fn is_complete(&self) -> bool {
         self.structurally_complete
     }

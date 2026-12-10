@@ -113,7 +113,7 @@ fn finish_observation(
     let shell_shaped = walk.outcome.tree.is_complete()
         && walk.chromium_root
         && chromium::activation_eligible(root, &request)
-        && chromium::is_shell_shaped(&walk.outcome.stats, &request);
+        && chromium::is_shell_shaped(&walk.outcome.tree, &walk.outcome.stats, &request);
     if shell_shaped {
         if request.observation_mode.force_renderer_accessibility {
             return Ok(walk.outcome.tree);
