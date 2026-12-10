@@ -96,10 +96,15 @@ fn every_physical_action_reaches_its_leg() {
 }
 
 #[test]
-fn a_null_handle_press_sends_with_no_gate_even_under_headless_policy() {
+fn a_null_handle_press_needs_only_the_consent_gate_even_under_headless_policy() {
     let xorg = Xorg::start();
-    let result = press_key_global_steps(&xorg.world(), &combo(), deadline(30_000))
-        .expect("a global press needs no frame and no focus");
+    let consent = || Ok(());
+    let result = press_key_global_steps(
+        &xorg.world().consent_verdict(&consent),
+        &combo(),
+        deadline(30_000),
+    )
+    .expect("a global press needs no frame and no focus");
     assert_eq!(result[0].label(), "XTEST.press_key");
     xorg.logged
         .wait_for(|events| events.contains(&Recorded::Key(38, false)));
@@ -160,8 +165,10 @@ fn a_release_the_key_delivery_reported_is_on_the_action_result() {
             let xorg = Xorg::start();
             let action = Action::PressKey(combo());
             let request = agent_desktop_core::ActionRequest::headed(action.clone());
+            let consent = || Ok(());
             let press = || {
-                super::deliver_in(&xorg.world(), &action, None, &request, deadline(30_000))
+                let world = xorg.world().consent_verdict(&consent);
+                super::deliver_in(&world, &action, None, &request, deadline(30_000))
                     .expect("pressed")
             };
             let quiet = press();

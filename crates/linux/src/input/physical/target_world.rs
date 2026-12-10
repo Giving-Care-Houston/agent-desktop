@@ -91,12 +91,17 @@ pub(crate) fn validate_pointer_receiver(
 #[cfg(test)]
 type CheckHook<'a> = (&'a dyn Fn(u32), std::cell::Cell<u32>);
 
+#[cfg(test)]
+type ConsentHook<'a> = &'a dyn Fn() -> Result<(), AdapterError>;
+
 pub(crate) struct LiveWorld<'a> {
     bus: &'a SharedBus,
     lease: &'a InteractionLease,
     caps: Arc<SessionCapabilities>,
     #[cfg(test)]
     before_check: Option<CheckHook<'a>>,
+    #[cfg(test)]
+    consent: Option<ConsentHook<'a>>,
     #[cfg(test)]
     receiver_proven: bool,
     #[cfg(test)]
@@ -119,6 +124,8 @@ impl<'a> LiveWorld<'a> {
             caps,
             #[cfg(test)]
             before_check: None,
+            #[cfg(test)]
+            consent: None,
             #[cfg(test)]
             receiver_proven: false,
             #[cfg(test)]
@@ -143,6 +150,14 @@ impl<'a> LiveWorld<'a> {
     #[cfg(test)]
     pub(crate) fn before_each_check(mut self, hook: &'a dyn Fn(u32)) -> Self {
         self.before_check = Some((hook, std::cell::Cell::new(0)));
+        self
+    }
+
+    /// A world whose consent answer is the caller's, for a test that flips it
+    /// between the preflight and a pressing batch.
+    #[cfg(test)]
+    pub(crate) fn consent_verdict(mut self, hook: ConsentHook<'a>) -> Self {
+        self.consent = Some(hook);
         self
     }
 }
@@ -249,6 +264,10 @@ impl LiveWorld<'_> {
         &self,
         deadline: Deadline,
     ) -> Result<(), AdapterError> {
+        #[cfg(test)]
+        if let Some(hook) = self.consent {
+            return hook();
+        }
         crate::system::process::consent_surface::refuse_focused_consent_surface(
             &self.caps, deadline,
         )

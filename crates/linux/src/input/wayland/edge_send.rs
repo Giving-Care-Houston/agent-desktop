@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::thread::sleep;
 use std::time::Duration;
 
-use agent_desktop_core::{AdapterError, Deadline, DeliverySemantics};
+use agent_desktop_core::{AdapterError, Deadline, DeliverySemantics, ErrorCode};
 use serde_json::json;
 
 use super::desktop_error::semantic_action_refusal;
@@ -127,10 +127,9 @@ pub(crate) fn drive(
     Ok(progress.events)
 }
 
-/// Whether a plan presses a key that produces text or a command. A modifier
-/// edge is modifier state only and sends no key event.
-pub(super) fn sent_nothing(error: &AdapterError) -> bool {
-    error.disposition == DeliverySemantics::not_delivered()
+/// Whether a call that sent nothing may start over; a consent refusal is terminal.
+pub(super) fn retryable(error: &AdapterError) -> bool {
+    error.disposition == DeliverySemantics::not_delivered() && error.code != ErrorCode::PolicyDenied
 }
 
 struct Call<'a> {
@@ -241,7 +240,7 @@ fn run<S: WaylandSink>(
         .and_then(|keeper| (keeper.take)());
     let reused = kept.is_some();
     let mut outcome = attempt(route, kept, call, &mut *gate);
-    if reused && outcome.as_ref().is_err_and(sent_nothing) {
+    if reused && outcome.as_ref().is_err_and(retryable) {
         outcome = attempt(route, None, call, gate);
     }
     reported(outcome)

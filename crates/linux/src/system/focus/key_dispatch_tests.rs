@@ -182,8 +182,9 @@ fn an_inactive_wayland_press_offers_manual_focus_then_a_supported_retry() {
         "{hint}"
     );
     let xorg = Xorg::start();
+    let consent = || Ok(());
     crate::input::physical::target_keyboard::press_key_global_steps(
-        &xorg.world(),
+        &xorg.world().consent_verdict(&consent),
         &combo(),
         deadline(30_000),
     )

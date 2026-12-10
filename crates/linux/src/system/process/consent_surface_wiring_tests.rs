@@ -59,6 +59,9 @@ pub(super) fn own_idle_backend_and_store(
 }
 use super::x11_tests::{consent_window, lease, x11};
 use super::{refuse_consent_surface_at, refuse_focused_consent_surface};
+use crate::actions::select::select_route::{LivePointer, Pointer};
+use crate::input::physical::target_keyboard::press_key_global_steps;
+use crate::input::physical::target_world::LiveWorld;
 use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
 use crate::system::focus::escape_popup::close_transient_surface;
 use crate::system::focus::key_dispatch::{press_key_for_app, press_key_for_window};
@@ -211,6 +214,49 @@ fn escape_popup_on_a_backend_owner_is_refused_before_the_popup_is_touched() {
                     &lease(scene),
                 )
                 .expect_err("an escape that would close a backend's popup is refused"),
+            );
+        },
+    );
+}
+
+#[test]
+fn a_select_escape_on_a_backend_owner_is_refused_before_any_key() {
+    drive(
+        &format!("{TEST}a_select_escape_on_a_backend_owner_is_refused_before_any_key"),
+        &[],
+        own_active_portal_request,
+        |scene: &Scene| {
+            let interaction = lease(scene);
+            let pointer = LivePointer {
+                bus: &scene.bus,
+                lease: &interaction,
+                policy: InteractionPolicy::headed(),
+            };
+            refused(
+                pointer
+                    .escape()
+                    .expect_err("an escape into a backend owner is refused"),
+            );
+        },
+    );
+}
+
+#[test]
+fn a_global_press_on_a_backend_owner_is_refused_before_any_key() {
+    drive(
+        &format!("{TEST}a_global_press_on_a_backend_owner_is_refused_before_any_key"),
+        &[],
+        own_active_portal_request,
+        |scene: &Scene| {
+            let interaction = lease(scene);
+            let world = LiveWorld::with_caps(&scene.bus, &interaction, Arc::new(wayland()));
+            let combo = KeyCombo {
+                key: "return".to_owned(),
+                modifiers: Vec::new(),
+            };
+            refused(
+                press_key_global_steps(&world, &combo, scene.deadline())
+                    .expect_err("a global press into a backend owner is refused"),
             );
         },
     );

@@ -82,9 +82,15 @@ fn the_step_names_the_route_that_sent_the_keys_and_is_never_verified() {
 }
 
 #[test]
-fn a_global_press_sends_with_no_gate_and_no_frame_read() {
+fn a_global_press_needs_only_the_consent_gate_and_reads_no_frame() {
     let xorg = Xorg::start();
-    let steps = press_key_global_steps(&xorg.world(), &combo(), deadline(30_000)).unwrap();
+    let consent = || Ok(());
+    let steps = press_key_global_steps(
+        &xorg.world().consent_verdict(&consent),
+        &combo(),
+        deadline(30_000),
+    )
+    .unwrap();
     assert_eq!(steps[0].label(), "XTEST.press_key");
     assert_eq!(steps[0].verified(), Some(false));
     xorg.logged
@@ -93,6 +99,60 @@ fn a_global_press_sends_with_no_gate_and_no_frame_read() {
         letter_events(&xorg),
         [Recorded::Key(38, true), Recorded::Key(38, false)]
     );
+}
+
+fn pending_consent() -> AdapterError {
+    AdapterError::new(
+        ErrorCode::PolicyDenied,
+        "A desktop portal consent dialog is showing, so no input was sent",
+    )
+    .with_details(serde_json::json!({
+        "kind": "consent_surface",
+        "physical_delivery_started": false,
+    }))
+    .with_disposition(DeliverySemantics::not_delivered())
+}
+
+#[test]
+fn a_global_press_whose_consent_check_fails_sends_nothing() {
+    let xorg = Xorg::start();
+    let consent = || Err(pending_consent());
+    let error = press_key_global_steps(
+        &xorg.world().consent_verdict(&consent),
+        &combo(),
+        deadline(30_000),
+    )
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::PolicyDenied);
+    assert_eq!(error.disposition, DeliverySemantics::not_delivered());
+    assert!(letter_events(&xorg).is_empty());
+}
+
+#[test]
+fn a_global_press_rechecks_consent_before_the_pressing_batch() {
+    let xorg = Xorg::start();
+    let checks = std::cell::Cell::new(0);
+    let consent = || {
+        checks.set(checks.get() + 1);
+        if checks.get() == 1 {
+            Ok(())
+        } else {
+            Err(pending_consent())
+        }
+    };
+    let error = press_key_global_steps(
+        &xorg.world().consent_verdict(&consent),
+        &combo(),
+        deadline(30_000),
+    )
+    .unwrap_err();
+    assert_eq!(
+        checks.get(),
+        2,
+        "the preflight and the pressing batch both ask"
+    );
+    assert_eq!(error.code, ErrorCode::PolicyDenied);
+    assert!(letter_events(&xorg).is_empty());
 }
 
 #[test]

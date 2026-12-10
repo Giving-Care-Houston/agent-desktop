@@ -22,9 +22,7 @@ use crate::input::physical::target_world::LiveWorld;
 use crate::input::physical::{target_keyboard, target_pointer};
 use crate::system::SharedBus;
 use crate::system::display::session_capabilities::SessionCapabilities;
-use crate::system::process::consent_surface::{
-    refuse_consent_surface, refuse_focused_consent_surface,
-};
+use crate::system::process::consent_surface::refuse_consent_surface;
 use crate::tree::capabilities::action_names::toggle_verbs;
 use crate::tree::{AtspiElement, atspi_element};
 
@@ -313,9 +311,6 @@ pub(crate) fn deliver(
     request: &ActionRequest,
     lease: &InteractionLease,
 ) -> Result<ActionResult, AdapterError> {
-    if let (Action::PressKey(_), None) = (action, element) {
-        refuse_focused_consent_surface(&SessionCapabilities::current(), lease.deadline())?;
-    }
     deliver_in(
         &LiveWorld::new(bus, lease),
         action,

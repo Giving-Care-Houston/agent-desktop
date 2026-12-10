@@ -115,18 +115,86 @@ fn unproven_refusal(backend: &str) -> AdapterError {
     .with_disposition(DeliverySemantics::not_delivered())
 }
 
+/// The session bus and its portal backend owners, read before the focus the
+/// keyboard decision rests on.
+struct Consent {
+    connection: zbus::Connection,
+    owners: Vec<(String, u32)>,
+}
+
+impl Consent {
+    fn read(deadline: Deadline) -> Result<Self, AdapterError> {
+        let connection = SessionBus::get(deadline).map_err(unread)?;
+        let owners = within(deadline, async {
+            backend_owners(&connection).await.map_err(unread)
+        })?;
+        Ok(Self { connection, owners })
+    }
+
+    fn refuse_pid(&self, pid: u32) -> Result<(), AdapterError> {
+        match self.owners.iter().find(|(_, owner)| *owner == pid) {
+            Some((name, _)) => Err(refusal(pid, name)),
+            None => Ok(()),
+        }
+    }
+
+    /// Refuses an unproven recipient while a consent dialog may be up: a
+    /// backend shows a frame or holds a pending request, or a foreign request
+    /// is waiting. The focus that tells a foreign request apart is read here,
+    /// after every bus read the answer rests on.
+    fn refuse_may_show(&self, deadline: Deadline) -> Result<(), AdapterError> {
+        if crate::system::permissions::grant_token::token_dir()
+            .as_deref()
+            .is_some_and(|dir| {
+                crate::system::permissions::consent_record::pending_alive(
+                    dir,
+                    crate::system::permissions::consent_record::now_ms(),
+                )
+            })
+        {
+            return Err(unproven_refusal(PORTAL_FRONTEND));
+        }
+        if let Some(own) = self.connection.unique_name() {
+            let sender = request_sender(own);
+            let own_pending = within(deadline, async {
+                has_own_pending_request(&self.connection, PORTAL_FRONTEND, &sender)
+                    .await
+                    .map_err(unread)
+            })?;
+            if own_pending {
+                return Err(unproven_refusal(PORTAL_FRONTEND));
+            }
+        }
+        let any_frontend = within(deadline, async {
+            has_pending_request(&self.connection, PORTAL_FRONTEND)
+                .await
+                .map_err(unread)
+        })?;
+        if any_frontend {
+            return Err(unproven_refusal(PORTAL_FRONTEND));
+        }
+        for (name, pid) in &self.owners {
+            let shown = match shows_frame(*pid, deadline).map_err(|error| unread(error.message))? {
+                Some(true) => true,
+                Some(false) | None => within(deadline, async {
+                    has_pending_request(&self.connection, name)
+                        .await
+                        .map_err(unread)
+                })?,
+            };
+            if shown {
+                return Err(unproven_refusal(name));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Refuses input to a window of `pid` when that process owns a portal
 /// backend name on the session bus. A bus that cannot be read refuses too:
 /// it cannot prove the window is not a consent dialog.
 pub(crate) fn refuse_consent_surface(pid: u32, deadline: Deadline) -> Result<(), AdapterError> {
-    let connection = SessionBus::get(deadline).map_err(unread)?;
-    let owners = within(deadline, async {
-        backend_owners(&connection).await.map_err(unread)
-    })?;
-    match owners.into_iter().find(|(_, owner)| *owner == pid) {
-        Some((name, _)) => Err(refusal(pid, &name)),
-        None => Ok(()),
-    }
+    Consent::read(deadline)?.refuse_pid(pid)
 }
 
 /// Whether any frame is SHOWING from the frame states: `Some(true)` for a
@@ -173,61 +241,6 @@ fn shows_frame(pid: u32, deadline: Deadline) -> Result<Option<bool>, AdapterErro
         Ok(states)
     })?;
     Ok(any_frame_showing(states.iter()))
-}
-
-/// Refuses input to an unproven recipient while a backend shows a frame,
-/// any frontend or backend request is pending, consent this tool started is
-/// pending, or a bus does not answer. Idle backends and `PermissionStore` do
-/// not block delivery. No pending request is exempt without proof of its type.
-fn refuse_if_consent_may_show(deadline: Deadline) -> Result<(), AdapterError> {
-    if crate::system::permissions::grant_token::token_dir()
-        .as_deref()
-        .is_some_and(|dir| {
-            crate::system::permissions::consent_record::pending_alive(
-                dir,
-                crate::system::permissions::consent_record::now_ms(),
-            )
-        })
-    {
-        return Err(unproven_refusal(PORTAL_FRONTEND));
-    }
-    let connection = SessionBus::get(deadline).map_err(unread)?;
-    if let Some(own) = connection.unique_name() {
-        let sender = request_sender(own);
-        let own_pending = within(deadline, async {
-            has_own_pending_request(&connection, PORTAL_FRONTEND, &sender)
-                .await
-                .map_err(unread)
-        })?;
-        if own_pending {
-            return Err(unproven_refusal(PORTAL_FRONTEND));
-        }
-    }
-    let any_frontend = within(deadline, async {
-        has_pending_request(&connection, PORTAL_FRONTEND)
-            .await
-            .map_err(unread)
-    })?;
-    if any_frontend {
-        return Err(unproven_refusal(PORTAL_FRONTEND));
-    }
-    let owners = within(deadline, async {
-        backend_owners(&connection).await.map_err(unread)
-    })?;
-    for (name, pid) in owners {
-        let shown = match shows_frame(pid, deadline).map_err(|error| unread(error.message))? {
-            Some(true) => true,
-            Some(false) | None => within(deadline, async {
-                has_pending_request(&connection, &name)
-                    .await
-                    .map_err(unread)
-            })?,
-        };
-        if shown {
-            return Err(unproven_refusal(&name));
-        }
-    }
-    Ok(())
 }
 
 fn client_list(caps: &SessionCapabilities, deadline: Deadline) -> Option<ClientList> {
@@ -302,19 +315,18 @@ fn placement_at(list: &ClientList, stack: &[u32], point: &Point) -> Placement {
     }
 }
 
-/// Refuses keys for the focused window. Its owner is read on X11 from
-/// `_NET_ACTIVE_WINDOW` and `_NET_WM_PID`, and a window of a portal backend
-/// refuses. When the owner cannot be proven (Wayland, an unreadable client
-/// list, a window with no pid, no active window, a held keyboard grab, or
-/// input focus outside the window), keys are refused while a consent dialog may
-/// be up.
+/// Refuses keys for the focused window. The session bus and every portal
+/// backend owner are read first and the native focus sample after them, so a
+/// focus change cannot slip behind a bus round trip; an unproven owner refuses
+/// while a consent dialog may be up.
 pub(crate) fn refuse_focused_consent_surface(
     caps: &SessionCapabilities,
     deadline: Deadline,
 ) -> Result<(), AdapterError> {
+    let consent = Consent::read(deadline)?;
     match focus_of(caps, deadline) {
-        Focus::Owner(pid) => refuse_consent_surface(pid, deadline),
-        Focus::Unproven => refuse_if_consent_may_show(deadline),
+        Focus::Owner(pid) => consent.refuse_pid(pid),
+        Focus::Unproven => consent.refuse_may_show(deadline),
     }
 }
 
@@ -331,19 +343,16 @@ fn proven_stack(caps: &SessionCapabilities, deadline: Deadline) -> Option<(Clien
     complete.then_some((list, stack))
 }
 
-/// Refuses pointer input at any of `points`, each read at the pixel it lands on.
-/// On X11 each point is checked against the window under it: a window of a
-/// portal backend refuses, a point on no window passes, and a window with no
-/// known pid refuses while a consent dialog may be up. When the window under a
-/// point cannot be proven (Wayland, an unreadable or incomplete X11 list, or a
-/// held pointer grab), input is refused while a consent dialog may be up.
+/// Refuses pointer input at any of `points`, each quantized to its landing pixel.
+/// Portal-backend windows refuse; empty points pass; unowned or unproven points
+/// refuse while a consent dialog may show.
 pub(crate) fn refuse_consent_surface_at(
     caps: &SessionCapabilities,
     points: &[&Point],
     deadline: Deadline,
 ) -> Result<(), AdapterError> {
     let Some((list, stack)) = proven_stack(caps, deadline) else {
-        return refuse_if_consent_may_show(deadline);
+        return Consent::read(deadline)?.refuse_may_show(deadline);
     };
     deadline.ensure_remaining()?;
     points
@@ -351,7 +360,7 @@ pub(crate) fn refuse_consent_surface_at(
         .map(|point| (*point).clone().pixel())
         .try_for_each(|point| match placement_at(&list, &stack, &point) {
             Placement::Owner(pid) => refuse_consent_surface(pid, deadline),
-            Placement::Unowned => refuse_if_consent_may_show(deadline),
+            Placement::Unowned => Consent::read(deadline)?.refuse_may_show(deadline),
             Placement::Empty => Ok(()),
         })
 }

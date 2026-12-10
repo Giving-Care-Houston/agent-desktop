@@ -9,7 +9,7 @@ use agent_desktop_core::{AdapterError, Deadline, DeliverySemantics};
 
 use super::edge_plan::{DRAIN, keysym_stream_batches, lead_batches};
 use super::edge_report::{pointer_progress, with_progress};
-use super::edge_send::{KEPT, Keeper, RECOVERY_BUDGET_MS, Route, drive, sent_nothing};
+use super::edge_send::{KEPT, Keeper, RECOVERY_BUDGET_MS, Route, drive, retryable};
 use super::eis_sink::EisSink;
 use super::layout::{refuse_unmapped, refuse_unreachable};
 use super::remote_desktop::RemoteDesktop;
@@ -246,7 +246,7 @@ impl<S: WaylandSink> StreamState<S> {
     }
 
     fn can_retry(&self, error: &AdapterError) -> bool {
-        self.reused && !self.retried && self.delivered == 0 && sent_nothing(error)
+        self.reused && !self.retried && self.delivered == 0 && retryable(error)
     }
 
     pub(crate) fn send_chunk(

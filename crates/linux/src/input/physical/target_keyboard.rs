@@ -70,20 +70,18 @@ fn send_action(
     }
 }
 
+/// Presses a chord on the seat behind the consent gate, which answers once
+/// before the session opens and again before every pressing batch.
 pub(crate) fn press_key_global_steps(
     world: &LiveWorld<'_>,
     combo: &KeyCombo,
     deadline: Deadline,
 ) -> Result<Vec<ActionStep>, AdapterError> {
     ensure_budget(deadline)?;
+    let mut gate = || world.confirm_keyboard_recipient(deadline);
+    gate()?;
     let route = world.route(Intent::Keyboard, deadline)?;
-    let delivery = send_combo(
-        world,
-        &route,
-        &Chord::to_seat(combo),
-        &mut || Ok(()),
-        deadline,
-    )?;
+    let delivery = send_combo(world, &route, &Chord::to_seat(combo), &mut gate, deadline)?;
     crate::input::held_sweep::keep_reported(&delivery);
     Ok(vec![physical_step(&route, "press_key")])
 }
