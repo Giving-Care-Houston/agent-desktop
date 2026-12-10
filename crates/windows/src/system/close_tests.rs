@@ -93,7 +93,7 @@ fn windowless_alive_graceful_is_action_failed_not_delivered_without_terminate() 
         process_instance: Some(token.clone()),
         presentation: None,
     };
-    let windows = super::top_level_windows_for_pid(pid).expect("enumerate");
+    let windows = super::close_targets_for_pid(pid).expect("enumerate");
     assert!(
         windows.is_empty(),
         "CREATE_NO_WINDOW child must present an empty top-level set"
@@ -141,4 +141,21 @@ fn an_exit_code_of_still_active_is_still_observed_as_gone() {
         super::process_observed_gone(pid, &token).expect("liveness"),
         "a process that exited with 259 must not read as still running"
     );
+}
+
+#[test]
+fn visible_windows_alone_get_the_close_request() {
+    let windows = [(1, false), (2, true), (3, false), (4, true)];
+    assert_eq!(super::prefer_visible(&windows), vec![2, 4]);
+}
+
+#[test]
+fn only_hidden_windows_all_get_the_close_request() {
+    let windows = [(1, false), (2, false)];
+    assert_eq!(super::prefer_visible(&windows), vec![1, 2]);
+}
+
+#[test]
+fn no_windows_means_no_targets() {
+    assert!(super::prefer_visible(&[]).is_empty());
 }

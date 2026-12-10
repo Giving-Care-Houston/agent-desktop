@@ -91,7 +91,7 @@ fn graceful_close(
     deadline: Deadline,
 ) -> Result<CloseDispatch, AdapterError> {
     deadline.ensure_remaining().map_err(before_termination)?;
-    let windows = top_level_windows_for_pid(pid).map_err(before_termination)?;
+    let windows = close_targets_for_pid(pid).map_err(before_termination)?;
     if windows.is_empty() {
         return windowless_graceful_fallback(pid, instance, deadline);
     }
@@ -274,16 +274,35 @@ pub(crate) fn process_observed_gone(pid: ProcessId, instance: &str) -> Result<bo
     Ok(!process_identity::matches_instance(pid, instance)?)
 }
 
+/// The windows a graceful close should reach: the process's visible top-level
+/// windows, the ones a user's click on Close reaches. Hidden toolkit and
+/// input-method helper windows are not the app's UI, and a close request sent
+/// to them can stop the app from shutting down. A process whose windows are
+/// all hidden, such as an app parked in the tray, has no visible window to
+/// ask, so its hidden windows get the request instead.
 #[cfg(target_os = "windows")]
-fn top_level_windows_for_pid(pid: ProcessId) -> Result<Vec<isize>, AdapterError> {
-    let mut handles = Vec::new();
+fn close_targets_for_pid(pid: ProcessId) -> Result<Vec<isize>, AdapterError> {
+    let mut windows = Vec::new();
     super::window::window_enum::enumerate_top_level(|window| {
         if super::window::frame_identity::application_pid(window.handle) == Some(pid) {
-            handles.push(window.handle as isize);
+            windows.push((window.handle as isize, window.visible));
         }
         true
     })?;
-    Ok(handles)
+    Ok(prefer_visible(&windows))
+}
+
+#[cfg(any(test, target_os = "windows"))]
+fn prefer_visible(windows: &[(isize, bool)]) -> Vec<isize> {
+    let visible: Vec<isize> = windows
+        .iter()
+        .filter(|(_, visible)| *visible)
+        .map(|(handle, _)| *handle)
+        .collect();
+    if visible.is_empty() {
+        return windows.iter().map(|(handle, _)| *handle).collect();
+    }
+    visible
 }
 
 #[cfg(target_os = "windows")]
