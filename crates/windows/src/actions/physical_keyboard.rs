@@ -20,11 +20,10 @@ use crate::actions::echo_typing::{self, TypingAttachment, paces_with_echo};
 #[cfg(target_os = "windows")]
 use crate::actions::edit_replace::{insert_text, native_edit};
 #[cfg(target_os = "windows")]
-use crate::actions::focus::keyboard_focus_ready;
-#[cfg(target_os = "windows")]
 use crate::actions::physical_target::ensure_elevation_allows;
 use crate::actions::physical_target::{
     ensure_keyboard_delivery_ready, ensure_keyboard_policy, focus_lost_before_delivery,
+    keyboard_focus_ready,
 };
 #[cfg(target_os = "windows")]
 use crate::actions::value_write::{invoke_value_set, value_writable};
@@ -103,7 +102,7 @@ pub(crate) fn type_text_steps(
         if !ensure_keyboard_delivery_ready(element, deadline)? {
             return Err(focus_lost_before_delivery());
         }
-        let verify = |_deadline: Deadline| match keyboard_focus_ready(element)? {
+        let verify = |deadline: Deadline| match keyboard_focus_ready(element, deadline)? {
             true => Ok(()),
             false => Err(focus_lost_before_delivery()),
         };

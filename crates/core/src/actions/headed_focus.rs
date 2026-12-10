@@ -26,9 +26,9 @@ impl HeadedFocus {
 }
 
 /// Focuses the window a ref came from and returns whether it did. A ref
-/// captured through a process owner, or from a surface the platform presents
-/// beside its windows rather than as one of them, has no census window to
-/// raise, so it returns `false`; any other ref without a window id is refused.
+/// captured through a process owner, or from an application surface that names
+/// no window of its own, has no window to raise, so it returns `false`; a
+/// surface that does name its presenting window is raised like any other ref.
 pub(crate) fn focus_entry_window(
     entry: &crate::RefEntry,
     adapter: &dyn PlatformAdapter,
@@ -43,7 +43,8 @@ pub(crate) fn focus_entry_window(
         .with_details(json!({ "physical_delivery_started": false }))
     })?;
     if entry.source.is_process_owned()
-        || adapter.is_application_surface(entry.source.source_surface)
+        || (adapter.is_application_surface(entry.source.source_surface)
+            && entry.source.source_window_id.is_none())
     {
         return Ok(false);
     }

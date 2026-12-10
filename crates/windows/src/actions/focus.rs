@@ -6,12 +6,13 @@
 //! element to the target.
 
 use agent_desktop_core::{
-    Action, ActionResult, AdapterError, Deadline, actions::action_request::ActionRequest,
+    Action, ActionResult, AdapterError, Deadline, ProcessIdentity,
+    actions::action_request::ActionRequest,
 };
 
 #[cfg(target_os = "windows")]
 mod imp {
-    use super::{Action, ActionRequest, ActionResult, AdapterError, Deadline};
+    use super::{Action, ActionRequest, ActionResult, AdapterError, Deadline, ProcessIdentity};
     use crate::actions::chain::{offered, rung};
     use crate::actions::mutation::{classify_mutation, classify_success};
     use crate::tree::automation::{automation_client, failure_of};
@@ -61,7 +62,23 @@ mod imp {
         }
     }
 
-    pub(crate) fn keyboard_focus_ready(element: &UIAElement) -> Result<bool, AdapterError> {
+    /// Whether the element is the keyboard target and the operating system
+    /// confirms its own window holds the focus. The provider's focus flag is
+    /// only a hint; a target-supplied flag alone never licenses typing.
+    pub(crate) fn keyboard_focus_ready(
+        element: &UIAElement,
+        target: &ProcessIdentity,
+        deadline: Deadline,
+    ) -> Result<bool, AdapterError> {
+        if !element_reports_focus(element)? {
+            return Ok(false);
+        }
+        Ok(crate::actions::keyboard_owner::is_verified(
+            element, target, deadline,
+        ))
+    }
+
+    fn element_reports_focus(element: &UIAElement) -> Result<bool, AdapterError> {
         if read_one(element, TreeProperty::HasKeyboardFocus).flag() == Some(true) {
             return Ok(true);
         }

@@ -7,8 +7,9 @@ use agent_desktop_core::typing::{
 };
 use agent_desktop_core::{ActionResult, AdapterError, Deadline, ErrorCode};
 
-use crate::actions::focus::keyboard_focus_ready;
-use crate::actions::physical_target::{ensure_elevation_allows, focus_lost_before_delivery};
+use crate::actions::physical_target::{
+    ensure_elevation_allows, focus_lost_before_delivery, keyboard_focus_ready,
+};
 use crate::input::keyboard::{planned_chunks, post_chunk, with_progress};
 use crate::tree::echo_text::{EchoProbe, MAX_ECHO_FIELD_UTF16};
 use crate::tree::element::UIAElement;
@@ -64,8 +65,12 @@ pub(crate) fn type_paced(
     let Some(probe) = EchoProbe::prepare(element, deadline) else {
         return Ok(None);
     };
-    let mut transport =
-        WindowsEchoTransport::new(|| keyboard_focus_ready(element), probe, text, deadline)?;
+    let mut transport = WindowsEchoTransport::new(
+        || keyboard_focus_ready(element, deadline),
+        probe,
+        text,
+        deadline,
+    )?;
     let report = execute(text, deadline, &mut transport)?;
     if observed_nothing(&report) {
         return Ok(None);

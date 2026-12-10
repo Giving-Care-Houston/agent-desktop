@@ -2,7 +2,8 @@
 //! elevation gate, window foreground, and bounds-derived delivery points.
 
 use agent_desktop_core::{
-    AdapterError, Deadline, DeliverySemantics, ErrorCode, InteractionPolicy, Point, ProcessId, Rect,
+    AdapterError, Deadline, DeliverySemantics, ErrorCode, InteractionPolicy, Point, ProcessId,
+    ProcessIdentity, Rect,
 };
 
 use crate::input::elevation::ensure_target_integrity_allows_input;
@@ -69,7 +70,25 @@ pub(crate) fn ensure_keyboard_delivery_ready(
     deadline.ensure_remaining()?;
     corroborate_verified_process(element)?;
     ensure_elevation_allows(element)?;
-    crate::actions::focus::keyboard_focus_ready(element)
+    keyboard_focus_ready(element, deadline)
+}
+
+/// Whether the element's verified process instance still owns the desktop's
+/// keyboard, or `false` when the element carries no verified identity to check.
+pub(crate) fn keyboard_focus_ready(
+    element: &UIAElement,
+    deadline: Deadline,
+) -> Result<bool, AdapterError> {
+    let Some(target) = verified_target(element) else {
+        return Ok(false);
+    };
+    crate::actions::focus::keyboard_focus_ready(element, &target, deadline)
+}
+
+pub(crate) fn verified_target(element: &UIAElement) -> Option<ProcessIdentity> {
+    element
+        .verified_process()
+        .map(|(pid, token)| ProcessIdentity::new(ProcessId::new(pid), token))
 }
 
 pub(crate) fn delivery_point(
