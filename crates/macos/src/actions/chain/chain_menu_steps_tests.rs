@@ -4,7 +4,7 @@ use agent_desktop_core::{
     AdapterError, Deadline, DeliveryObservation, DeliveryOutcome, DeliverySemantics,
 };
 
-use super::{first_menu_outcome, show_menu_after};
+use super::{first_menu_outcome, opens_menu, settle_by_menu_witness, show_menu_after};
 use crate::tree::AXElement;
 
 const SENT: DeliveryOutcome = DeliveryOutcome::Delivered(DeliveryObservation::Unverified);
@@ -87,4 +87,58 @@ fn a_route_failing_after_an_unverified_send_keeps_the_send_on_record() {
     let error = first_menu_outcome(&mut [&mut first, &mut second], &mut || false).unwrap_err();
 
     assert_eq!(error.disposition, DeliverySemantics::delivered_unverified());
+}
+
+#[test]
+fn only_menu_openers_use_the_menu_witness() {
+    for (role, child_menu, expected) in [
+        (Some("AXMenuItem"), false, false),
+        (Some("AXMenuItem"), true, true),
+        (Some("AXMenuBarItem"), false, true),
+        (Some("AXButton"), true, false),
+        (None, true, false),
+    ] {
+        let witness = opens_menu(role, || child_menu);
+        let probed = std::cell::Cell::new(false);
+        let outcome = if witness {
+            settle_by_menu_witness(SENT, || {
+                probed.set(true);
+                Some(false)
+            })
+        } else {
+            SENT
+        };
+        assert_eq!(outcome, if expected { NOTHING } else { SENT });
+        assert_eq!(probed.get(), expected);
+    }
+}
+
+#[test]
+fn menu_witness_settles_every_outcome_and_witness_pair() {
+    let unread = DeliveryOutcome::Delivered(DeliveryObservation::Unread);
+    for (outcome, witness, expected, probed) in [
+        (SENT, Some(true), SEEN, true),
+        (SENT, Some(false), NOTHING, true),
+        (SENT, None, SENT, true),
+        (SEEN, Some(true), SEEN, false),
+        (SEEN, Some(false), SEEN, false),
+        (NOTHING, Some(true), NOTHING, false),
+        (NOTHING, Some(false), NOTHING, false),
+        (unread, Some(true), unread, false),
+        (unread, Some(false), unread, false),
+        (
+            DeliveryOutcome::Satisfied,
+            Some(false),
+            DeliveryOutcome::Satisfied,
+            false,
+        ),
+    ] {
+        let asked = std::cell::Cell::new(false);
+        let settled = settle_by_menu_witness(outcome, || {
+            asked.set(true);
+            witness
+        });
+        assert_eq!(settled, expected, "{outcome:?} witness {witness:?}");
+        assert_eq!(asked.get(), probed, "{outcome:?} witness {witness:?}");
+    }
 }

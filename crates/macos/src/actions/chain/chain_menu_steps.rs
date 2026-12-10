@@ -188,6 +188,88 @@ fn show_menu_or_press(
     Ok(DeliveryOutcome::NotDelivered)
 }
 
+pub(crate) fn target_opens_menu(element: &AXElement, deadline: Deadline) -> bool {
+    let role = crate::tree::surface_read::string(element, "AXRole", deadline)
+        .ok()
+        .flatten();
+    opens_menu(role.as_deref(), || {
+        crate::tree::surface_read::elements(element, "AXChildren", deadline)
+            .ok()
+            .is_some_and(|children| {
+                children.iter().any(|child| {
+                    crate::tree::surface_read::string(child, "AXRole", deadline)
+                        .ok()
+                        .flatten()
+                        .as_deref()
+                        == Some("AXMenu")
+                })
+            })
+    })
+}
+
+fn opens_menu(role: Option<&str>, has_menu_child: impl FnOnce() -> bool) -> bool {
+    match role {
+        Some("AXMenuBarItem") => true,
+        Some("AXMenuItem") => has_menu_child(),
+        _ => false,
+    }
+}
+
+/// Settles a menu-open rung that was sent without a read-back by asking the
+/// application whether a menu opened: one that opened ends the ladder as
+/// verified, one that did not lets the next rung run.
+pub(crate) fn witness_menu_open<'a>(
+    mut rung: agent_desktop_core::ChainRung<'a>,
+    element: &'a AXElement,
+    deadline: Deadline,
+) -> agent_desktop_core::ChainRung<'a> {
+    let mut run = std::mem::replace(
+        &mut rung.run,
+        Box::new(|| Ok(DeliveryOutcome::NotDelivered)),
+    );
+    rung.run = Box::new(move || {
+        let outcome = run()?;
+        let pid = crate::system::app::app_ops::pid_from_element(element, deadline);
+        Ok(settle_by_menu_witness(outcome, || {
+            menu_opened_by(element, pid, deadline)
+        }))
+    });
+    rung
+}
+
+/// An unverified send is settled by the menu witness: a menu that opened makes
+/// it verified and a menu that did not makes it undelivered, so the next rung
+/// of the ladder runs. A witness that cannot be read, and every other outcome,
+/// keep the outcome as it is.
+pub(crate) fn settle_by_menu_witness(
+    outcome: DeliveryOutcome,
+    menu_opened: impl FnOnce() -> Option<bool>,
+) -> DeliveryOutcome {
+    if outcome != DeliveryOutcome::Delivered(DeliveryObservation::Unverified) {
+        return outcome;
+    }
+    match menu_opened() {
+        Some(true) => DeliveryOutcome::Delivered(DeliveryObservation::Verified),
+        Some(false) => DeliveryOutcome::NotDelivered,
+        None => outcome,
+    }
+}
+
+/// Whether the target's own menu or the application's menu opened, polled for
+/// a short while. `None` when the target's menu could not be read and no menu
+/// was seen.
+fn menu_opened_by(element: &AXElement, pid: Option<i32>, deadline: Deadline) -> Option<bool> {
+    deadline.poll_until(
+        std::time::Duration::from_millis(600),
+        std::time::Duration::from_millis(25),
+        || match crate::actions::owned_menu::menu_open(element, deadline) {
+            Some(false) | None if pid.is_some_and(|pid| menu_probe(pid, deadline)) => Some(true),
+            own => own,
+        },
+        |opened| *opened != Some(false),
+    )
+}
+
 pub(crate) fn wait_for_new_menu(pid: i32, deadline: Deadline) -> bool {
     deadline.poll_until(
         std::time::Duration::from_millis(600),

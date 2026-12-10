@@ -33,11 +33,19 @@ pub(crate) fn click_rungs<'a>(
 ) -> Vec<ChainRung<'a>> {
     let deadline = ctx.deadline;
     if target == ClickTarget::NativeMenu {
+        let opens_menu = chain_menu_steps::target_opens_menu(element, deadline);
         return MENU_OPEN_LADDER
             .into_iter()
-            .map(|name| match name {
-                "AXOpen" => open_unless_chosen_by_container(element, deadline),
-                name => action(name, element, deadline),
+            .map(|name| {
+                let rung = match name {
+                    "AXOpen" => open_unless_chosen_by_container(element, deadline),
+                    name => action(name, element, deadline),
+                };
+                if opens_menu {
+                    chain_menu_steps::witness_menu_open(rung, element, deadline)
+                } else {
+                    rung
+                }
             })
             .collect();
     }
