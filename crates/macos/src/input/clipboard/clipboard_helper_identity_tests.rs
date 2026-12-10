@@ -62,6 +62,70 @@ fn helper_identity_rejects_acl_write_access_on_helper() {
     std::fs::remove_dir(root).unwrap();
 }
 
+#[test]
+fn a_fifo_in_place_of_the_helper_is_rejected_without_blocking() {
+    let root = fixture_root();
+    let helper = root.join(protocol::HELPER_BASENAME);
+    create_helper(&helper);
+    let identity = HelperIdentity::read(helper.clone()).unwrap();
+
+    std::fs::remove_file(&helper).unwrap();
+    make_fifo(&helper);
+
+    assert_helper_invalid(&identity.revalidate().unwrap_err());
+    assert_helper_invalid(&open_on_background(identity));
+
+    std::fs::remove_file(helper).unwrap();
+    std::fs::remove_dir(root).unwrap();
+}
+
+#[test]
+fn open_verified_rejects_a_fifo_whose_recorded_identity_matches() {
+    use std::os::unix::fs::MetadataExt;
+    let root = fixture_root();
+    let helper = root.join(protocol::HELPER_BASENAME);
+    make_fifo(&helper);
+    let metadata = std::fs::symlink_metadata(&helper).unwrap();
+    let identity = HelperIdentity {
+        path: helper.clone(),
+        device: metadata.dev(),
+        inode: metadata.ino(),
+        owner: metadata.uid(),
+        mode: metadata.mode(),
+        links: metadata.nlink(),
+        ancestors: Vec::new(),
+    };
+
+    assert_helper_invalid(&open_on_background(identity));
+
+    std::fs::remove_file(helper).unwrap();
+    std::fs::remove_dir(root).unwrap();
+}
+
+fn make_fifo(path: &std::path::Path) {
+    let native = CString::new(path.as_os_str().as_bytes()).unwrap();
+    assert_eq!(unsafe { libc::mkfifo(native.as_ptr(), 0o700) }, 0);
+}
+
+fn open_on_background(identity: HelperIdentity) -> AdapterError {
+    let (send, receive) = std::sync::mpsc::channel();
+    std::thread::spawn(move || send.send(identity.open_verified()).unwrap());
+    receive
+        .recv_timeout(std::time::Duration::from_secs(2))
+        .expect("opening a substituted helper must not block waiting for a writer")
+        .expect_err("a FIFO is never a valid clipboard helper")
+}
+
+fn assert_helper_invalid(error: &AdapterError) {
+    assert_eq!(error.code, ErrorCode::ActionNotSupported);
+    let kind = error
+        .details
+        .as_ref()
+        .and_then(|details| details.get("kind"))
+        .and_then(serde_json::Value::as_str);
+    assert_eq!(kind, Some("clipboard_helper_invalid"), "{}", error.message);
+}
+
 fn fixture_root() -> std::path::PathBuf {
     use std::sync::atomic::{AtomicUsize, Ordering};
     static NEXT: AtomicUsize = AtomicUsize::new(0);

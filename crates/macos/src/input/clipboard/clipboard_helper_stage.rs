@@ -13,7 +13,12 @@ use super::clipboard_helper_protocol as protocol;
 const GROUP_WRITE: u32 = 0o020;
 const WORLD_WRITE: u32 = 0o002;
 const STICKY: u32 = 0o1000;
-const PRIVATE_FLAGS: i32 = libc::O_NOFOLLOW | libc::O_CLOEXEC;
+/// Flags for every open inside the private staging directory. The open is
+/// non-blocking so a FIFO in place of a staged entry is rejected by the
+/// following metadata read instead of waiting for a peer: a read-only open
+/// succeeds at once and a write-only one fails with `ENXIO`, while regular
+/// files ignore the flag.
+const PRIVATE_FLAGS: i32 = libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK;
 
 /// An executable helper path that is safe to spawn: the original path when no
 /// shared directory can swap it, or a verified copy inside a private 0o700

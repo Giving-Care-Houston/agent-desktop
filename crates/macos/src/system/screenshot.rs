@@ -205,7 +205,7 @@ mod imp {
         deadline.ensure_remaining()?;
         let file = std::fs::OpenOptions::new()
             .read(true)
-            .custom_flags(libc::O_CLOEXEC | libc::O_NOFOLLOW)
+            .custom_flags(libc::O_CLOEXEC | libc::O_NOFOLLOW | libc::O_NONBLOCK)
             .open(path)
             .map_err(|error| AdapterError::internal(format!("open screenshot: {error}")))?;
         let metadata = file

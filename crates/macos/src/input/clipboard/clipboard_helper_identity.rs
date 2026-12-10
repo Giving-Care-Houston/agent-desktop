@@ -60,14 +60,17 @@ impl HelperIdentity {
 
     /// Opens the helper without following a symlink and proves the open file
     /// descriptor still matches the verified identity, so a replacement in a
-    /// shared directory cannot redirect the bytes that get staged.
+    /// shared directory cannot redirect the bytes that get staged. The open is
+    /// non-blocking so a FIFO substituted for the helper returns immediately
+    /// instead of waiting for a writer before the regular-file check rejects
+    /// it; regular-file reads ignore `O_NONBLOCK`.
     pub(crate) fn open_verified(&self) -> Result<std::fs::File, AdapterError> {
         let path = CString::new(self.path.as_os_str().as_bytes())
             .map_err(|_| invalid("Helper path contains an interior NUL byte"))?;
         let fd = unsafe {
             libc::open(
                 path.as_ptr(),
-                libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+                libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK,
             )
         };
         if fd < 0 {
