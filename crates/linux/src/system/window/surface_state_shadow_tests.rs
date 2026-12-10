@@ -23,6 +23,7 @@ fn twin_windows(active: &[bool]) -> Vec<ListedWindow> {
         ToolkitId {
             name: Some("gtk".to_owned()),
             version: Some("4.14.5".to_owned()),
+            ..Default::default()
         },
     );
     let nodes = active
@@ -59,6 +60,7 @@ fn windows(toolkit: (&str, &str)) -> Vec<ListedWindow> {
         ToolkitId {
             name: Some(toolkit.0.to_owned()),
             version: Some(toolkit.1.to_owned()),
+            ..Default::default()
         },
     );
     let mut node = read_of(23, "Doc", &[]).node;

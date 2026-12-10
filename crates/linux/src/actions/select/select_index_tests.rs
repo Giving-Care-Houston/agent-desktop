@@ -6,6 +6,7 @@ fn toolkit(name: &str) -> ToolkitId {
     ToolkitId {
         name: Some(name.into()),
         version: Some("4.14.5".into()),
+        ..Default::default()
     }
 }
 

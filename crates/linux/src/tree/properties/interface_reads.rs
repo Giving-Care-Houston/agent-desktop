@@ -2,6 +2,7 @@ use super::absence::Liveness;
 use super::node_read::{COMPONENT_INTERFACE, Reply, call, deserialize, field};
 use crate::system::bus::bus_slice::within_slice;
 use crate::system::{ACCESSIBLE_INTERFACE, PROPERTIES_INTERFACE};
+use crate::tree::placement::extents::aimable;
 use crate::tree::{AtspiElement, Extents, Field};
 use agent_desktop_core::AdapterError;
 use futures_util::stream::{self, StreamExt};
@@ -17,6 +18,7 @@ const ACTION_SLICE: Duration = Duration::from_millis(300);
 const MAX_INDEXED_ACTIONS: i32 = 1024;
 const GET_ACTIONS_UNANSWERED: &str = "GetActions did not answer in time";
 pub(in crate::tree) const SCREEN_COORDINATES: u32 = 0;
+const PARENT_COORDINATES: u32 = 2;
 
 /// `None` when the interface is advertised and its reads should go ahead.
 /// When the interface list itself could not be read, nothing is known about
@@ -79,6 +81,50 @@ pub(in crate::tree) async fn fetch_extents(
         get_extents(connection, element, SCREEN_COORDINATES).await,
         liveness,
     )
+}
+
+/// Whether a rectangle is the negative size a toolkit answers when it has no
+/// screen extents to give.
+fn unreadable(rect: Extents) -> bool {
+    rect.width < 0 || rect.height < 0
+}
+
+async fn parent_extents(connection: &Connection, frame: &AtspiElement) -> Option<Extents> {
+    get_extents(connection, frame, PARENT_COORDINATES)
+        .await
+        .ok()
+        .filter(|rect| aimable(*rect))
+}
+
+/// The rectangle of a top-level frame in parent coordinates, which for a frame
+/// with no parent are the desktop's, when its screen extents are unreadable.
+pub(in crate::tree) async fn desktop_extents(
+    connection: &Connection,
+    frame: &AtspiElement,
+) -> Option<Extents> {
+    let screen = get_extents(connection, frame, SCREEN_COORDINATES)
+        .await
+        .ok()?;
+    if unreadable(screen) {
+        parent_extents(connection, frame).await
+    } else {
+        None
+    }
+}
+
+/// A frame's screen extents, or its desktop extents when the screen read
+/// is unreadable.
+pub(in crate::tree) async fn with_desktop_fallback(
+    connection: &Connection,
+    frame: &AtspiElement,
+    screen: Field<Extents>,
+) -> Field<Extents> {
+    match screen {
+        Field::Present(rect) if unreadable(rect) => parent_extents(connection, frame)
+            .await
+            .map_or(Field::Present(rect), Field::Present),
+        other => other,
+    }
 }
 
 async fn bounded_call<B>(

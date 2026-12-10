@@ -174,6 +174,7 @@ fn gtk4() -> ToolkitId {
     ToolkitId {
         name: Some("gtk".to_owned()),
         version: Some("4.12.0".to_owned()),
+        ..Default::default()
     }
 }
 
@@ -214,6 +215,7 @@ fn other_toolkit() -> ToolkitId {
     ToolkitId {
         name: Some("qt".to_owned()),
         version: Some("6.5.0".to_owned()),
+        ..Default::default()
     }
 }
 

@@ -21,6 +21,7 @@ fn recovery_requires_the_retained_bus_and_object_identity() {
     let toolkit = crate::tree::properties::toolkit_id::ToolkitId {
         name: Some("GTK".to_owned()),
         version: Some("4.14.5".to_owned()),
+        ..Default::default()
     };
     let mut entry = crate::tree::test_support::helpers::ref_entry("incrementor");
     entry.identity.retained_object =

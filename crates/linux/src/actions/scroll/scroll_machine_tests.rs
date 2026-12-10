@@ -102,6 +102,7 @@ impl World {
             Request::Toolkit => Reply::Toolkit(ToolkitId {
                 name: Some(self.toolkit.to_owned()),
                 version: None,
+                ..Default::default()
             }),
             Request::Geometry => Reply::Geometry(self.geometry),
             Request::Observe if self.observe_stale => Reply::Failed(stale()),

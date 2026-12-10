@@ -17,6 +17,7 @@ fn menu_regression_gtk3_popup_visibility_uses_the_native_popup() {
         toolkit: crate::tree::properties::toolkit_id::ToolkitId {
             name: Some("GTK".to_owned()),
             version: Some("3.24.41".to_owned()),
+            ..Default::default()
         },
         ..Placement::default()
     };

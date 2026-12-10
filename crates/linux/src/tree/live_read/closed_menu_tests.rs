@@ -40,6 +40,7 @@ fn toolkit(name: &str) -> ToolkitId {
     ToolkitId {
         name: Some(name.to_owned()),
         version: Some("5.15.13".to_owned()),
+        ..Default::default()
     }
 }
 

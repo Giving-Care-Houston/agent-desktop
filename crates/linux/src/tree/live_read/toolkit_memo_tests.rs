@@ -16,6 +16,7 @@ fn toolkit(name: &str) -> ToolkitId {
     ToolkitId {
         name: Some(name.to_owned()),
         version: None,
+        ..Default::default()
     }
 }
 
