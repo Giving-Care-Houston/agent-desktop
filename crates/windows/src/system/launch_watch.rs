@@ -1,5 +1,5 @@
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use agent_desktop_core::{
@@ -7,7 +7,7 @@ use agent_desktop_core::{
     system::launch_options::LaunchOptions,
 };
 
-use super::super::process_identity;
+use super::super::process_identity::{self, has_package_identity};
 use super::super::process_table::{ProcessRow, process_snapshot};
 use super::super::window::window_ops::list_windows_live;
 use super::after_launch;
@@ -89,6 +89,24 @@ pub(super) struct Target<'a> {
 pub(super) struct Resident {
     pub(super) image: PathBuf,
     pub(super) known_windows: HashSet<String>,
+}
+
+impl Resident {
+    /// What a launch from `executable` that another process may take over looks
+    /// for. The program is the image the launched process runs, which can differ
+    /// from the path it was started from: a Store alias starts a stub that runs
+    /// the packaged executable, and a request to a running instance of it opens
+    /// its window there.
+    pub(super) fn of_launch(
+        executable: &Path,
+        pid: ProcessId,
+        known_windows: HashSet<String>,
+    ) -> Self {
+        Self {
+            image: image_of(pid).unwrap_or_else(|| executable.to_path_buf()),
+            known_windows,
+        }
+    }
 }
 
 /// The ids of the windows open now, or `None` when the desktop could not be
@@ -255,22 +273,34 @@ fn exact_window(target: &Target<'_>, deadline: Deadline) -> Result<Option<Seen>,
     Ok(target
         .resident
         .as_ref()
-        .and_then(|resident| new_window_of_image(windows, resident))
+        .and_then(|resident| new_window_of_launch(windows, resident, target.started_ms))
         .map(|window| Seen {
             window,
             origin: Origin::Resident,
         }))
 }
 
-/// A window that did not exist before the launch and belongs to a running
-/// process of the launched program. A launcher that forwards to a single-instance
-/// application leaves exactly this behind.
-fn new_window_of_image(windows: Vec<WindowInfo>, resident: &Resident) -> Option<WindowInfo> {
+/// A window that did not exist before the launch and that the launch caused
+/// without owning the process: one of a running process of the launched
+/// program, which a launcher that forwards to a single-instance application
+/// leaves behind, or one of an application the shell activated since the
+/// launcher started, which has no parent to find it by. Its pid is the
+/// application's, the hosted process behind a frame host window.
+fn new_window_of_launch(
+    windows: Vec<WindowInfo>,
+    resident: &Resident,
+    started_ms: u64,
+) -> Option<WindowInfo> {
     windows.into_iter().find(|window| {
         window.process_instance.is_some()
             && !resident.known_windows.contains(&window.id)
-            && image_of(window.pid).is_some_and(|image| same_file(&image, &resident.image))
+            && (image_of(window.pid).is_some_and(|image| same_file(&image, &resident.image))
+                || activated_since(window.pid, started_ms))
     })
+}
+
+fn activated_since(pid: ProcessId, since_ms: u64) -> bool {
+    has_package_identity(pid) && started_ms_of(pid.get()).is_some_and(|started| started >= since_ms)
 }
 
 #[cfg(test)]

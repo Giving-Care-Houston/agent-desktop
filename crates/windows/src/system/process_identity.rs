@@ -25,6 +25,30 @@ pub(crate) fn wide_buffer_to_string(buffer: &[u16]) -> String {
     String::from_utf16_lossy(&buffer[..end])
 }
 
+/// Whether the process runs with a package identity, as a Store or MSIX
+/// application does. The shell activates such an application, so no launcher
+/// is its parent.
+#[cfg(target_os = "windows")]
+pub(crate) fn has_package_identity(pid: ProcessId) -> bool {
+    use windows_sys::Win32::Foundation::{CloseHandle, ERROR_INSUFFICIENT_BUFFER};
+    use windows_sys::Win32::Storage::Packaging::Appx::GetPackageFamilyName;
+    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+
+    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, u32::from(pid)) };
+    if handle.is_null() {
+        return false;
+    }
+    let mut length = 0u32;
+    let status = unsafe { GetPackageFamilyName(handle, &mut length, std::ptr::null_mut()) };
+    unsafe { CloseHandle(handle) };
+    status == ERROR_INSUFFICIENT_BUFFER
+}
+
+#[cfg(not(target_os = "windows"))]
+pub(crate) fn has_package_identity(_pid: ProcessId) -> bool {
+    false
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ProcessIdentity {
     pid: ProcessId,

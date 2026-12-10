@@ -74,10 +74,7 @@ pub(crate) fn launch_app_impl(
         pid,
         process_instance: &token,
         started_ms,
-        resident: known_windows.map(|known_windows| Resident {
-            image: executable.clone(),
-            known_windows,
-        }),
+        resident: known_windows.map(|known| Resident::of_launch(&executable, pid, known)),
     };
     let sighting = observe_window(&target, options, deadline)?;
     drop(lease);

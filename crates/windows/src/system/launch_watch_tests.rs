@@ -93,3 +93,25 @@ fn a_forwardable_launch_keeps_looking_for_the_forwarded_window_after_its_launche
     assert!(!forward_search_over(true, exited, exited));
     assert!(forward_search_over(true, exited, exited + FORWARD_GRACE));
 }
+
+#[test]
+fn a_forwardable_launch_looks_for_the_image_its_process_runs() {
+    let pid = ProcessId::from(std::process::id());
+    let started_from = Path::new("no-such-launcher.exe");
+    let resident = Resident::of_launch(started_from, pid, HashSet::new());
+    let running = std::env::current_exe().expect("the test knows its own image");
+    assert!(same_file(&resident.image, &running));
+}
+
+#[test]
+fn a_process_without_a_package_identity_is_not_an_activated_application() {
+    let pid = ProcessId::from(std::process::id());
+    assert!(!activated_since(pid, 0));
+}
+
+#[test]
+fn a_launch_keeps_its_starting_path_when_the_launched_image_is_unreadable() {
+    let started_from = Path::new("launcher.exe");
+    let resident = Resident::of_launch(started_from, ProcessId::from(u32::MAX), HashSet::new());
+    assert_eq!(resident.image, started_from);
+}
