@@ -3,12 +3,34 @@
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+GIT_REPOSITORY_ENV = (
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR",
+    "GIT_NAMESPACE",
+    "GIT_PREFIX",
+)
+
+
+@contextmanager
+def isolated_git_environment():
+    """Keep fixture git commands out of the caller's repository and index."""
+    saved = {key: os.environ.pop(key) for key in GIT_REPOSITORY_ENV if key in os.environ}
+    try:
+        yield
+    finally:
+        os.environ.update(saved)
 BANNED = (
     "delve", "foster", "leverage", "utilize", "facilitate", "empower", "streamline",
     "cutting-edge", "paradigm shift", "game changer", "tapestry", "realm", "beacon",
@@ -119,13 +141,24 @@ def self_test() -> None:
 
         root = Path(temporary)
         (root / "AGENTS.md").write_text("We delve into it.\n", encoding="utf-8")
-        subprocess.run(["git", "-C", str(root), "init", "-q"], check=True)
-        subprocess.run(["git", "-C", str(root), "add", "AGENTS.md"], check=True)
-        (root / "docs").mkdir()
-        (root / "docs/ignored.md").write_text("We delve into it.\n", encoding="utf-8")
-        repository_errors = "\n".join(check(root))
-        assert "banned word" in repository_errors, repository_errors
-        assert "ignored.md" not in repository_errors, repository_errors
+        caller_index = root / "caller-index"
+        previous_index = os.environ.get("GIT_INDEX_FILE")
+        os.environ["GIT_INDEX_FILE"] = str(caller_index)
+        try:
+            with isolated_git_environment():
+                subprocess.run(["git", "-C", str(root), "init", "-q"], check=True)
+                subprocess.run(["git", "-C", str(root), "add", "AGENTS.md"], check=True)
+                (root / "docs").mkdir()
+                (root / "docs/ignored.md").write_text("We delve into it.\n", encoding="utf-8")
+                repository_errors = "\n".join(check(root))
+                assert "banned word" in repository_errors, repository_errors
+                assert "ignored.md" not in repository_errors, repository_errors
+                assert not caller_index.exists(), "self-test wrote the caller's git index"
+        finally:
+            if previous_index is None:
+                os.environ.pop("GIT_INDEX_FILE", None)
+            else:
+                os.environ["GIT_INDEX_FILE"] = previous_index
     print("prose check self-test passed")
 
 

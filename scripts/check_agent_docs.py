@@ -4,9 +4,11 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -21,6 +23,28 @@ HEADING_RE = re.compile(r"^#{1,6} .*\.$")
 
 def read(path: Path) -> str:
     return path.read_text(encoding="utf-8", errors="replace")
+
+
+GIT_REPOSITORY_ENV = (
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR",
+    "GIT_NAMESPACE",
+    "GIT_PREFIX",
+)
+
+
+@contextmanager
+def isolated_git_environment():
+    """Keep fixture git commands out of the caller's repository and index."""
+    saved = {key: os.environ.pop(key) for key in GIT_REPOSITORY_ENV if key in os.environ}
+    try:
+        yield
+    finally:
+        os.environ.update(saved)
 
 
 def tracked_markdown(root: Path) -> set[Path] | None:
@@ -274,14 +298,25 @@ def self_test() -> None:
         write(root, "docs/solutions/lesson.md", "# Lesson\n\nSee `crates/missing.rs`.\n")
         write(root, "docs/ends.md", "## Ends.\n")
         write(root, "docs/fenced.md", "```bash\n# Install the CLI.\n```\n")
-        subprocess.run(["git", "-C", str(root), "init", "-q"], check=True)
-        subprocess.run(["git", "-C", str(root), "add", "."], check=True)
-        write(root, "docs/ignored.md", "# Ignored.\n\n[gone](missing.md)\n")
-        errors = "\n".join(check(root))
-        for expected in ("path does not exist", "broken link", "missing frontmatter", "page b.mdx is not listed", "name must match", "referenced path does not exist"):
-            assert expected in errors, (expected, errors)
-        assert errors.count("heading ends with a period") == 1, errors
-        assert "ignored.md" not in errors, errors
+        caller_index = root / "caller-index"
+        previous_index = os.environ.get("GIT_INDEX_FILE")
+        os.environ["GIT_INDEX_FILE"] = str(caller_index)
+        try:
+            with isolated_git_environment():
+                subprocess.run(["git", "-C", str(root), "init", "-q"], check=True)
+                subprocess.run(["git", "-C", str(root), "add", "."], check=True)
+                write(root, "docs/ignored.md", "# Ignored.\n\n[gone](missing.md)\n")
+                errors = "\n".join(check(root))
+                for expected in ("path does not exist", "broken link", "missing frontmatter", "page b.mdx is not listed", "name must match", "referenced path does not exist"):
+                    assert expected in errors, (expected, errors)
+                assert errors.count("heading ends with a period") == 1, errors
+                assert "ignored.md" not in errors, errors
+                assert not caller_index.exists(), "self-test wrote the caller's git index"
+        finally:
+            if previous_index is None:
+                os.environ.pop("GIT_INDEX_FILE", None)
+            else:
+                os.environ["GIT_INDEX_FILE"] = previous_index
     print("agent docs check self-test passed")
 
 
