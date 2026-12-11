@@ -31,6 +31,10 @@ interactive-tests = []
 name = "agent-desktop-macos-helper"
 path = "src/bin/agent-desktop-macos-helper.rs"
 
+[[bin]]
+name = "agent-desktop-apple-alert"
+path = "src/bin/agent-desktop-apple-alert.rs"
+
 [[example]]
 name = "ax_probe"
 required-features = ["dev-tools"]
