@@ -129,8 +129,9 @@ fn merge_property_schema(existing: &mut Value, incoming: &Value) {
         }) {
             if same["type"] == "string"
                 && (same.get("enum").is_none() || candidate.get("enum").is_none())
+                && let Some(object) = same.as_object_mut()
             {
-                same.as_object_mut().expect("schema object").remove("enum");
+                object.remove("enum");
             }
         } else {
             merged.push(candidate);
