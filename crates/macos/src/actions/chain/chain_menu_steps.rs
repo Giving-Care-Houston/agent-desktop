@@ -188,7 +188,13 @@ fn show_menu_or_press(
     Ok(DeliveryOutcome::NotDelivered)
 }
 
-pub(crate) fn target_opens_menu(element: &AXElement, deadline: Deadline) -> bool {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MenuOpener {
+    MenuBarItem,
+    SubmenuItem,
+}
+
+pub(crate) fn target_opens_menu(element: &AXElement, deadline: Deadline) -> Option<MenuOpener> {
     let role = crate::tree::surface_read::string(element, "AXRole", deadline)
         .ok()
         .flatten();
@@ -207,11 +213,11 @@ pub(crate) fn target_opens_menu(element: &AXElement, deadline: Deadline) -> bool
     })
 }
 
-fn opens_menu(role: Option<&str>, has_menu_child: impl FnOnce() -> bool) -> bool {
+fn opens_menu(role: Option<&str>, has_menu_child: impl FnOnce() -> bool) -> Option<MenuOpener> {
     match role {
-        Some("AXMenuBarItem") => true,
-        Some("AXMenuItem") => has_menu_child(),
-        _ => false,
+        Some("AXMenuBarItem") => Some(MenuOpener::MenuBarItem),
+        Some("AXMenuItem") if has_menu_child() => Some(MenuOpener::SubmenuItem),
+        _ => None,
     }
 }
 
@@ -221,6 +227,7 @@ fn opens_menu(role: Option<&str>, has_menu_child: impl FnOnce() -> bool) -> bool
 pub(crate) fn witness_menu_open<'a>(
     mut rung: agent_desktop_core::ChainRung<'a>,
     element: &'a AXElement,
+    opener: MenuOpener,
     deadline: Deadline,
 ) -> agent_desktop_core::ChainRung<'a> {
     let mut run = std::mem::replace(
@@ -229,9 +236,11 @@ pub(crate) fn witness_menu_open<'a>(
     );
     rung.run = Box::new(move || {
         let outcome = run()?;
-        let pid = crate::system::app::app_ops::pid_from_element(element, deadline);
         Ok(settle_by_menu_witness(outcome, || {
-            menu_opened_by(element, pid, deadline)
+            let pid = (opener == MenuOpener::MenuBarItem)
+                .then(|| crate::system::app::app_ops::pid_from_element(element, deadline))
+                .flatten();
+            menu_opened_by(element, opener, pid, deadline)
         }))
     });
     rung
@@ -255,16 +264,42 @@ pub(crate) fn settle_by_menu_witness(
     }
 }
 
-/// Whether the target's own menu or the application's menu opened, polled for
-/// a short while. `None` when the target's menu could not be read and no menu
-/// was seen.
-fn menu_opened_by(element: &AXElement, pid: Option<i32>, deadline: Deadline) -> Option<bool> {
+fn witness_reading(
+    own: Option<bool>,
+    opener: MenuOpener,
+    app_menu_open: impl FnOnce() -> bool,
+) -> Option<bool> {
+    match opener {
+        MenuOpener::SubmenuItem => own,
+        MenuOpener::MenuBarItem => match own {
+            Some(true) => Some(true),
+            own => {
+                if app_menu_open() {
+                    Some(true)
+                } else {
+                    own
+                }
+            }
+        },
+    }
+}
+
+/// Polls for the menu opened by the target, using the application menu only for menu-bar items.
+fn menu_opened_by(
+    element: &AXElement,
+    opener: MenuOpener,
+    pid: Option<i32>,
+    deadline: Deadline,
+) -> Option<bool> {
     deadline.poll_until(
         std::time::Duration::from_millis(600),
         std::time::Duration::from_millis(25),
-        || match crate::actions::owned_menu::menu_open(element, deadline) {
-            Some(false) | None if pid.is_some_and(|pid| menu_probe(pid, deadline)) => Some(true),
-            own => own,
+        || {
+            witness_reading(
+                crate::actions::owned_menu::menu_open(element, deadline),
+                opener,
+                || pid.is_some_and(|pid| menu_probe(pid, deadline)),
+            )
         },
         |opened| *opened != Some(false),
     )

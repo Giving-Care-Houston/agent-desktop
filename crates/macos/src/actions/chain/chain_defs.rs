@@ -41,8 +41,8 @@ pub(crate) fn click_rungs<'a>(
                     "AXOpen" => open_unless_chosen_by_container(element, deadline),
                     name => action(name, element, deadline),
                 };
-                if opens_menu {
-                    chain_menu_steps::witness_menu_open(rung, element, deadline)
+                if let Some(opener) = opens_menu {
+                    chain_menu_steps::witness_menu_open(rung, element, opener, deadline)
                 } else {
                     rung
                 }

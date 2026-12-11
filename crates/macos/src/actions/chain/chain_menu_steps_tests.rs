@@ -4,7 +4,10 @@ use agent_desktop_core::{
     AdapterError, Deadline, DeliveryObservation, DeliveryOutcome, DeliverySemantics,
 };
 
-use super::{first_menu_outcome, opens_menu, settle_by_menu_witness, show_menu_after};
+use super::{
+    MenuOpener, first_menu_outcome, opens_menu, settle_by_menu_witness, show_menu_after,
+    witness_reading,
+};
 use crate::tree::AXElement;
 
 const SENT: DeliveryOutcome = DeliveryOutcome::Delivered(DeliveryObservation::Unverified);
@@ -92,15 +95,16 @@ fn a_route_failing_after_an_unverified_send_keeps_the_send_on_record() {
 #[test]
 fn only_menu_openers_use_the_menu_witness() {
     for (role, child_menu, expected) in [
-        (Some("AXMenuItem"), false, false),
-        (Some("AXMenuItem"), true, true),
-        (Some("AXMenuBarItem"), false, true),
-        (Some("AXButton"), true, false),
-        (None, true, false),
+        (Some("AXMenuItem"), false, None),
+        (Some("AXMenuItem"), true, Some(MenuOpener::SubmenuItem)),
+        (Some("AXMenuBarItem"), false, Some(MenuOpener::MenuBarItem)),
+        (Some("AXButton"), true, None),
+        (None, true, None),
     ] {
         let witness = opens_menu(role, || child_menu);
+        assert_eq!(witness, expected);
         let probed = std::cell::Cell::new(false);
-        let outcome = if witness {
+        let outcome = if witness.is_some() {
             settle_by_menu_witness(SENT, || {
                 probed.set(true);
                 Some(false)
@@ -108,9 +112,31 @@ fn only_menu_openers_use_the_menu_witness() {
         } else {
             SENT
         };
-        assert_eq!(outcome, if expected { NOTHING } else { SENT });
-        assert_eq!(probed.get(), expected);
+        assert_eq!(outcome, if expected.is_some() { NOTHING } else { SENT });
+        assert_eq!(probed.get(), expected.is_some());
     }
+}
+
+#[test]
+fn submenu_witness_ignores_open_parent_menu() {
+    let probed = std::cell::Cell::new(false);
+    let settled = settle_by_menu_witness(SENT, || {
+        witness_reading(Some(false), MenuOpener::SubmenuItem, || {
+            probed.set(true);
+            true
+        })
+    });
+    assert_eq!(settled, NOTHING);
+    assert!(!probed.get());
+
+    let settled = settle_by_menu_witness(SENT, || {
+        witness_reading(Some(false), MenuOpener::MenuBarItem, || {
+            probed.set(true);
+            true
+        })
+    });
+    assert_eq!(settled, SEEN);
+    assert!(probed.get());
 }
 
 #[test]
