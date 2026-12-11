@@ -47,6 +47,10 @@ pub(crate) fn instance_of(guid: &str, unique_name: &str) -> String {
     format!("{PREFIX}{guid}:{unique_name}")
 }
 
+fn parse_token(token: &str) -> Option<(&str, &str)> {
+    token.strip_prefix(PREFIX)?.split_once(':')
+}
+
 pub(crate) fn record(pid: u32, token: String) {
     if pid == std::process::id() {
         return;
@@ -55,14 +59,13 @@ pub(crate) fn record(pid: u32, token: String) {
     let entries = foreign.get_or_insert_with(HashMap::new);
     match entries.get_mut(&pid) {
         Some(entry) => {
-            let is_unique = |token: &str| {
-                token
-                    .strip_prefix(PREFIX)
-                    .and_then(|rest| rest.split_once(':'))
-                    .is_some_and(|(_, name)| name.starts_with(':'))
-            };
-            if !entry.adopted && !is_unique(&entry.primary) && is_unique(&token) {
+            if let (Some((old_guid, old_name)), Some((new_guid, new_name))) =
+                (parse_token(&entry.primary), parse_token(&token))
+                && new_name.starts_with(':')
+                && (old_guid == new_guid || (!entry.adopted && !old_name.starts_with(':')))
+            {
                 entry.primary = token;
+                entry.adopted = false;
             }
         }
         None => {

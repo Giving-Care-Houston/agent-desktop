@@ -25,9 +25,26 @@ fn adopted_token_is_not_overwritten() {
 #[test]
 fn unique_name_is_not_overwritten() {
     record(4_000_005, instance_of("g1", ":1.42"));
+    record(4_000_005, instance_of("g1", "org.gnome.Shell"));
+    assert_eq!(token(4_000_005).as_deref(), Some("bus:g1::1.42"));
     record(4_000_005, instance_of("g2", "org.gnome.Shell"));
+    assert_eq!(token(4_000_005).as_deref(), Some("bus:g1::1.42"));
     record(4_000_005, instance_of("g3", ":1.99"));
     assert_eq!(token(4_000_005).as_deref(), Some("bus:g1::1.42"));
+}
+
+#[test]
+fn same_bus_reused_pid_updates_recorded_token() {
+    record(4_000_007, instance_of("g1", ":1.5"));
+    record(4_000_007, instance_of("g1", ":1.9"));
+    assert_eq!(token(4_000_007).as_deref(), Some("bus:g1::1.9"));
+}
+
+#[test]
+fn same_bus_reused_pid_updates_adopted_token() {
+    adopt(4_000_008, Some("bus:g1::1.5"));
+    record(4_000_008, instance_of("g1", ":1.9"));
+    assert_eq!(token(4_000_008).as_deref(), Some("bus:g1::1.9"));
 }
 
 #[test]

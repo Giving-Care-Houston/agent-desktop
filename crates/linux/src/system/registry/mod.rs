@@ -160,6 +160,9 @@ async fn read_known(connection: &Connection, root: AtspiElement, query: &AppQuer
     }
     let foreign_instance = (!matches!(PeerLocality::of(connection).await, PeerLocality::Local(_)))
         .then(|| foreign::instance_of(&connection.server_guid().to_string(), root.bus_name()));
+    if let Some(instance) = &foreign_instance {
+        foreign::record(pid, instance.clone());
+    }
     let lookup = || match &foreign_instance {
         Some(instance) => Lookup::Found(foreign::facts(instance.clone())),
         None => process_facts::lookup(pid),
