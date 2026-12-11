@@ -145,3 +145,168 @@ fn another_alert_quoting_the_sign_in_title_with_an_allow_button_is_left_alone() 
     ]);
     assert_eq!(classify(&alert), None);
 }
+
+use super::{AlertDesk, PressOutcome, press_sign_in};
+use agent_desktop_core::AdapterError;
+use std::cell::{Cell, RefCell};
+
+/// A fake screen: `before` is what a read shows until Allow is pressed, `after` what it shows
+/// once pressed (Err = the read fails). Windows are (identity, tree) pairs.
+struct FakeDesk {
+    apple_signed: bool,
+    before: Vec<(u32, AlertNode)>,
+    after: Result<Vec<(u32, AlertNode)>, String>,
+    pressed: Cell<Option<u32>>,
+    reads: RefCell<usize>,
+}
+
+impl FakeDesk {
+    fn new(before: Vec<(u32, AlertNode)>, after: Result<Vec<(u32, AlertNode)>, String>) -> Self {
+        FakeDesk {
+            apple_signed: true,
+            before,
+            after,
+            pressed: Cell::new(None),
+            reads: RefCell::new(0),
+        }
+    }
+}
+
+impl AlertDesk for FakeDesk {
+    type Window = u32;
+    fn windows(&self, _pid: i32) -> Result<Vec<(u32, AlertNode)>, AdapterError> {
+        *self.reads.borrow_mut() += 1;
+        if self.pressed.get().is_none() {
+            return Ok(self.before.clone());
+        }
+        self.after.clone().map_err(AdapterError::internal)
+    }
+    fn drawn_by_apple(&self, _pid: i32) -> Result<bool, AdapterError> {
+        Ok(self.apple_signed)
+    }
+    fn press_allow(&self, window: &u32) -> Result<i32, AdapterError> {
+        self.pressed.set(Some(*window));
+        Ok(0)
+    }
+}
+
+#[test]
+fn press_keeps_the_unconfirmed_state_when_the_read_after_the_press_fails() {
+    let desk = FakeDesk::new(
+        vec![(7, sign_in_request())],
+        Err("AX read failed: cannot complete".into()),
+    );
+    let outcome =
+        press_sign_in(&desk, 501, 1).expect("a failed check after a sent press is not an error");
+    assert_eq!(desk.pressed.get(), Some(7));
+    assert!(
+        matches!(
+            outcome,
+            PressOutcome::Unconfirmed {
+                ax_error: 0,
+                read_error: Some(_)
+            }
+        ),
+        "got {outcome:?}"
+    );
+}
+
+/// The sign-in request is window 2; while Allow is pressed, window 1 closes, so the still-open
+/// request is now window 1. It is the same window, so the press is not confirmed.
+#[test]
+fn press_confirms_by_window_identity_not_by_index() {
+    let desk = FakeDesk::new(
+        vec![(3, unrelated_allow()), (9, sign_in_request())],
+        Ok(vec![(9, sign_in_request())]),
+    );
+    let outcome = press_sign_in(&desk, 501, 2).unwrap();
+    assert_eq!(desk.pressed.get(), Some(9));
+    assert!(
+        matches!(
+            outcome,
+            PressOutcome::Unconfirmed {
+                read_error: None,
+                ..
+            }
+        ),
+        "got {outcome:?}"
+    );
+    let gone = FakeDesk::new(
+        vec![(3, unrelated_allow()), (9, sign_in_request())],
+        Ok(vec![(3, unrelated_allow())]),
+    );
+    assert_eq!(
+        press_sign_in(&gone, 501, 2).unwrap(),
+        PressOutcome::Confirmed
+    );
+}
+
+/// A lookalike with the same exact title and an Allow button, but not Apple's layout (a different
+/// body and an extra button), and Apple's exact layout drawn by a program that is not Apple's own
+/// signed binary: neither is pressed.
+#[test]
+fn a_spoofed_sign_in_request_is_never_pressed() {
+    let lookalike = window(vec![
+        text("Apple Account Sign in Requested"),
+        text("Click Allow to keep your account safe."),
+        button("Cancel"),
+        button("Don't Allow"),
+        button("Allow"),
+    ]);
+    assert_eq!(classify(&lookalike), None);
+    let desk = FakeDesk::new(vec![(1, lookalike)], Ok(Vec::new()));
+    assert_eq!(
+        press_sign_in(&desk, 501, 1).unwrap(),
+        PressOutcome::NotAppleSignIn
+    );
+    assert_eq!(desk.pressed.get(), None);
+
+    let mut unsigned = FakeDesk::new(vec![(1, sign_in_request())], Ok(Vec::new()));
+    unsigned.apple_signed = false;
+    assert_eq!(
+        press_sign_in(&unsigned, 501, 1).unwrap(),
+        PressOutcome::NotAppleSignIn
+    );
+    assert_eq!(unsigned.pressed.get(), None);
+}
+
+/// AuthKit's strings write "Apple\u{a0}Account" with a no-break space.
+#[test]
+fn apple_titles_with_a_no_break_space_still_read() {
+    let code = window(vec![
+        text("Apple\u{a0}Account Verification Code"),
+        text("Enter this verification code on your other device to sign in. 482 913"),
+    ]);
+    assert_eq!(classify(&code), Some(AppleAlert::Code("482913".into())));
+    let request = window(vec![
+        text("Apple\u{a0}Account Sign in Requested"),
+        text("Your Apple\u{a0}Account is being used to sign in to a Mac near Houston, TX."),
+        button("Don\u{2019}t Allow"),
+        button("Allow"),
+    ]);
+    assert_eq!(classify(&request), Some(AppleAlert::SignInRequest));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn only_apples_own_alert_program_passes_the_signature_check() {
+    use super::live::signed_by_apple;
+    assert!(
+        !signed_by_apple(std::process::id() as i32),
+        "this test binary is not Apple's"
+    );
+    assert!(
+        !signed_by_apple(1),
+        "launchd is Apple's, but not an alert program"
+    );
+    let out = std::process::Command::new("/usr/bin/pgrep")
+        .args(["-x", "UserNotificationCenter"])
+        .output()
+        .unwrap();
+    if let Some(pid) = String::from_utf8_lossy(&out.stdout)
+        .split_whitespace()
+        .next()
+    {
+        assert!(signed_by_apple(pid.parse().unwrap()));
+    }
+}

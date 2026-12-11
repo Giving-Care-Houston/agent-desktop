@@ -2,11 +2,15 @@
 //! trees and presses Allow on Apple's own sign-in request. Mirrors apple_dialog_ax.py's `_windows`,
 //! `_text` and `press`.
 
-use agent_desktop_core::{AdapterError, Deadline};
-use core_foundation::base::TCFType;
-use core_foundation::string::CFString;
+use std::ffi::c_void;
 
-use super::{AlertNode, AppleAlert, MAX_DEPTH, classify};
+use agent_desktop_core::{AdapterError, Deadline};
+use core_foundation::base::{CFEqual, CFType, CFTypeRef, TCFType};
+use core_foundation::dictionary::{CFDictionary, CFDictionaryRef};
+use core_foundation::number::CFNumber;
+use core_foundation::string::{CFString, CFStringRef};
+
+use super::{AlertDesk, AlertNode, AppleAlert, MAX_DEPTH, PressOutcome, classify, press_sign_in};
 use crate::tree::{AXElement, element_for_pid, surface_read};
 
 /// The processes that draw Apple's sign-in alerts (strings from AuthKit.framework, macOS 27).
@@ -39,21 +43,13 @@ fn pids_named(name: &str) -> Result<Vec<i32>, AdapterError> {
     }
 }
 
-/// Every `AXWindow` child of every drawing process, as (pid, index, window). The application's
-/// `AXWindows` list leaves these windows out, so they are read from `AXChildren`.
-fn drawing_windows(deadline: Deadline) -> Result<Vec<(i32, usize, AXElement)>, AdapterError> {
+/// Every `AXWindow` child of `pid`, in order. The application's `AXWindows` list leaves these
+/// windows out, so they are read from `AXChildren`.
+fn pid_windows(pid: i32, deadline: Deadline) -> Result<Vec<AXElement>, AdapterError> {
     let mut windows = Vec::new();
-    for name in DRAWING_PROCESSES {
-        for pid in pids_named(name)? {
-            let app = element_for_pid(pid);
-            let mut index = 0;
-            for child in surface_read::elements(&app, "AXChildren", deadline)? {
-                if surface_read::string(&child, "AXRole", deadline)?.as_deref() == Some("AXWindow")
-                {
-                    index += 1;
-                    windows.push((pid, index, child));
-                }
-            }
+    for child in surface_read::elements(&element_for_pid(pid), "AXChildren", deadline)? {
+        if surface_read::string(&child, "AXRole", deadline)?.as_deref() == Some("AXWindow") {
+            windows.push(child);
         }
     }
     Ok(windows)
@@ -95,72 +91,128 @@ fn read_node(
 pub(crate) fn open_alerts() -> Result<Vec<OpenAlert>, AdapterError> {
     let deadline = Deadline::after(READ_TIMEOUT_MS)?;
     let mut alerts = Vec::new();
-    for (pid, index, window) in drawing_windows(deadline)? {
-        let node = read_node(&window, 0, deadline, &mut None)?;
-        alerts.push(OpenAlert { pid, index, node });
+    for name in DRAWING_PROCESSES {
+        for pid in pids_named(name)? {
+            for (i, window) in pid_windows(pid, deadline)?.iter().enumerate() {
+                let node = read_node(window, 0, deadline, &mut None)?;
+                alerts.push(OpenAlert {
+                    pid,
+                    index: i + 1,
+                    node,
+                });
+            }
+        }
     }
     Ok(alerts)
 }
 
-fn sign_in_still_open(pid: i32, index: usize) -> Result<bool, AdapterError> {
-    Ok(open_alerts()?.iter().any(|alert| {
-        alert.pid == pid
-            && alert.index == index
-            && classify(&alert.node) == Some(AppleAlert::SignInRequest)
-    }))
+/// A live window plus the Allow button read inside it. Two are equal when they are the same
+/// Accessibility element (CFEqual), not merely the same text.
+pub(crate) struct LiveWindow {
+    window: AXElement,
+    allow: Option<AXElement>,
 }
 
-/// Why `press_allow` did or did not press.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum PressOutcome {
-    /// Allow was pressed and a read afterwards no longer finds the sign-in request.
-    Confirmed,
-    /// AXPress was sent, but the sign-in request still reads as open (or AXPress did not answer
-    /// in time); the caller reads again before retrying.
-    Unconfirmed(i32),
-    /// The window is gone, or it is not Apple's own sign-in request: nothing was pressed.
-    NotAppleSignIn,
-    /// AXPress refused with this AX error code: nothing was pressed.
-    Refused(i32),
-}
-
-const AX_ERROR_CANNOT_COMPLETE: i32 = -25204;
-
-/// Presses Allow on window `index` of `pid`, only after reading that window again and finding
-/// Apple's sign-in request there.
-pub(crate) fn press_allow(pid: i32, index: usize) -> Result<PressOutcome, AdapterError> {
-    let deadline = Deadline::after(READ_TIMEOUT_MS)?;
-    let Some((_, _, window)) = drawing_windows(deadline)?
-        .into_iter()
-        .find(|(p, i, _)| *p == pid && *i == index)
-    else {
-        return Ok(PressOutcome::NotAppleSignIn);
-    };
-    let mut allow = None;
-    let node = read_node(&window, 0, deadline, &mut allow)?;
-    let (Some(AppleAlert::SignInRequest), Some(button)) = (classify(&node), allow) else {
-        return Ok(PressOutcome::NotAppleSignIn);
-    };
-    let action = CFString::new("AXPress");
-    let error = crate::tree::properties::ax_ipc::perform_action(
-        &button,
-        action.as_concrete_TypeRef(),
-        deadline,
-    )?;
-    if error != 0 && error != AX_ERROR_CANNOT_COMPLETE {
-        return Ok(PressOutcome::Refused(error));
+impl PartialEq for LiveWindow {
+    fn eq(&self, other: &Self) -> bool {
+        unsafe { CFEqual(self.window.0 as CFTypeRef, other.window.0 as CFTypeRef) != 0 }
     }
-    Ok(if sign_in_still_open(pid, index)? {
-        PressOutcome::Unconfirmed(error)
-    } else {
-        PressOutcome::Confirmed
-    })
+}
+
+/// Apple's own platform binaries for the two alert programs (TN3127 code-signing requirement
+/// language; the identifiers are what `codesign -dv` shows on macOS 27).
+const APPLE_ALERT_REQUIREMENT: &str = "anchor apple and (identifier \"com.apple.UserNotificationCenter\" \
+     or identifier \"com.apple.authkit.AuthKitHeadlessUIHelper\")";
+
+#[link(name = "Security", kind = "framework")]
+unsafe extern "C" {
+    static kSecGuestAttributePid: CFStringRef;
+    fn SecCodeCopyGuestWithAttributes(
+        host: *const c_void,
+        attributes: CFDictionaryRef,
+        flags: u32,
+        guest: *mut CFTypeRef,
+    ) -> i32;
+    fn SecRequirementCreateWithString(
+        text: CFStringRef,
+        flags: u32,
+        requirement: *mut CFTypeRef,
+    ) -> i32;
+    fn SecCodeCheckValidity(code: CFTypeRef, flags: u32, requirement: CFTypeRef) -> i32;
+}
+
+/// True when the running process `pid` passes `APPLE_ALERT_REQUIREMENT`: its signature is valid
+/// and anchored at Apple itself. Any failure (no such process, not Apple's) is false.
+pub(crate) fn signed_by_apple(pid: i32) -> bool {
+    let attributes = CFDictionary::from_CFType_pairs(&[(
+        unsafe { CFString::wrap_under_get_rule(kSecGuestAttributePid) }.as_CFType(),
+        CFNumber::from(pid).as_CFType(),
+    )]);
+    let mut code: CFTypeRef = std::ptr::null();
+    let mut requirement: CFTypeRef = std::ptr::null();
+    let text = CFString::new(APPLE_ALERT_REQUIREMENT);
+    unsafe {
+        if SecCodeCopyGuestWithAttributes(
+            std::ptr::null(),
+            attributes.as_concrete_TypeRef(),
+            0,
+            &mut code,
+        ) != 0
+            || code.is_null()
+        {
+            return false;
+        }
+        let code = CFType::wrap_under_create_rule(code);
+        if SecRequirementCreateWithString(text.as_concrete_TypeRef(), 0, &mut requirement) != 0
+            || requirement.is_null()
+        {
+            return false;
+        }
+        let requirement = CFType::wrap_under_create_rule(requirement);
+        SecCodeCheckValidity(code.as_CFTypeRef(), 0, requirement.as_CFTypeRef()) == 0
+    }
+}
+
+/// The real screen, read through Accessibility.
+struct LiveDesk;
+
+impl AlertDesk for LiveDesk {
+    type Window = LiveWindow;
+
+    fn windows(&self, pid: i32) -> Result<Vec<(LiveWindow, AlertNode)>, AdapterError> {
+        let deadline = Deadline::after(READ_TIMEOUT_MS)?;
+        let mut windows = Vec::new();
+        for window in pid_windows(pid, deadline)? {
+            let mut allow = None;
+            let node = read_node(&window, 0, deadline, &mut allow)?;
+            windows.push((LiveWindow { window, allow }, node));
+        }
+        Ok(windows)
+    }
+
+    fn drawn_by_apple(&self, pid: i32) -> Result<bool, AdapterError> {
+        Ok(signed_by_apple(pid))
+    }
+
+    fn press_allow(&self, window: &LiveWindow) -> Result<i32, AdapterError> {
+        let button = window
+            .allow
+            .as_ref()
+            .ok_or_else(|| AdapterError::internal("the sign-in request has no Allow button"))?;
+        let action = CFString::new("AXPress");
+        crate::tree::properties::ax_ipc::perform_action(
+            button,
+            action.as_concrete_TypeRef(),
+            Deadline::after(READ_TIMEOUT_MS)?,
+        )
+    }
 }
 
 const USAGE: &str = "usage: agent-desktop-apple-alert read | code | press PID N
   read          one \"@@window<TAB>pid<TAB>index\" line per window, then its text (same as apple_dialog_ax.py)
   code          the six digits of Apple's open verification-code alert; exit 1 when none is open
-  press PID N   presses Allow on window N of PID, only if it is Apple's own sign-in request";
+  press PID N   presses Allow on window N of PID, only if PID is Apple's own signed alert program and
+                the window has Apple's exact sign-in request layout";
 
 /// The `agent-desktop-apple-alert` command. Returns the process exit code.
 pub fn entry(args: &[String]) -> i32 {
@@ -193,17 +245,27 @@ pub fn entry(args: &[String]) -> i32 {
             }
         }),
         ["press", pid, index] => match (pid.parse(), index.parse()) {
-            (Ok(pid), Ok(index)) => press_allow(pid, index).map(|outcome| match outcome {
+            (Ok(pid), Ok(index)) => press_sign_in(&LiveDesk, pid, index).map(|outcome| match outcome {
                 PressOutcome::Confirmed => {
                     println!("pressed");
                     0
                 }
-                PressOutcome::Unconfirmed(error) => {
-                    println!("press sent (AX {error}) but the sign-in request still reads as open; read again before retrying");
+                PressOutcome::Unconfirmed {
+                    ax_error,
+                    read_error: None,
+                } => {
+                    println!("press sent (AX {ax_error}) but the sign-in request still shows; read again before retrying");
+                    3
+                }
+                PressOutcome::Unconfirmed {
+                    ax_error,
+                    read_error: Some(error),
+                } => {
+                    println!("press sent (AX {ax_error}) but the check afterwards failed ({error}); read again before retrying");
                     3
                 }
                 PressOutcome::NotAppleSignIn => {
-                    println!("not pressed: that alert is gone or is not Apple's sign-in request");
+                    println!("not pressed: that alert is gone, is not Apple's sign-in request, or its program is not Apple's own");
                     1
                 }
                 PressOutcome::Refused(error) => {
