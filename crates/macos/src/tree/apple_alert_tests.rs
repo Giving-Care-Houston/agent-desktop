@@ -303,10 +303,13 @@ fn only_apples_own_alert_program_passes_the_signature_check() {
         .args(["-x", "UserNotificationCenter"])
         .output()
         .unwrap();
-    if let Some(pid) = String::from_utf8_lossy(&out.stdout)
-        .split_whitespace()
-        .next()
-    {
-        assert!(signed_by_apple(pid.parse().unwrap()));
+    match out.status.code() {
+        Some(0) => {
+            let pid = String::from_utf8_lossy(&out.stdout);
+            let pid = pid.split_whitespace().next().unwrap();
+            assert!(signed_by_apple(pid.parse().unwrap()));
+        }
+        Some(1) => eprintln!("UserNotificationCenter is not running; positive check skipped"),
+        _ => panic!("pgrep could not list processes: {out:?}"),
     }
 }
