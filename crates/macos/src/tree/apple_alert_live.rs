@@ -71,7 +71,7 @@ fn read_node(
         _ => None,
     }
     .unwrap_or_default();
-    if role == "AXButton" && label == "Allow" && allow.is_none() {
+    if role == "AXButton" && super::plain(&label) == "allow" && allow.is_none() {
         *allow = Some(element.clone());
     }
     let mut children = Vec::new();
