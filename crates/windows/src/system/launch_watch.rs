@@ -7,7 +7,7 @@ use agent_desktop_core::{
     system::launch_options::LaunchOptions,
 };
 
-use super::super::process_identity::{self, has_package_identity};
+use super::super::process_identity::{self, package_family_name};
 use super::super::process_table::{ProcessRow, process_snapshot};
 use super::super::window::window_ops::list_windows_live;
 use super::after_launch;
@@ -88,6 +88,7 @@ pub(super) struct Target<'a> {
 
 pub(super) struct Resident {
     pub(super) image: PathBuf,
+    pub(super) package_family: Option<String>,
     pub(super) known_windows: HashSet<String>,
 }
 
@@ -104,6 +105,7 @@ impl Resident {
     ) -> Self {
         Self {
             image: image_of(pid).unwrap_or_else(|| executable.to_path_buf()),
+            package_family: package_family_name(pid),
             known_windows,
         }
     }
@@ -273,34 +275,41 @@ fn exact_window(target: &Target<'_>, deadline: Deadline) -> Result<Option<Seen>,
     Ok(target
         .resident
         .as_ref()
-        .and_then(|resident| new_window_of_launch(windows, resident, target.started_ms))
+        .and_then(|resident| new_window_of_launch(windows, resident))
         .map(|window| Seen {
             window,
             origin: Origin::Resident,
         }))
 }
 
-/// A window that did not exist before the launch and that the launch caused
-/// without owning the process: one of a running process of the launched
-/// program, which a launcher that forwards to a single-instance application
-/// leaves behind, or one of an application the shell activated since the
-/// launcher started, which has no parent to find it by. Its pid is the
-/// application's, the hosted process behind a frame host window.
-fn new_window_of_launch(
-    windows: Vec<WindowInfo>,
-    resident: &Resident,
-    started_ms: u64,
-) -> Option<WindowInfo> {
+/// Finds a new window belonging to the launched image or package family.
+fn new_window_of_launch(windows: Vec<WindowInfo>, resident: &Resident) -> Option<WindowInfo> {
     windows.into_iter().find(|window| {
         window.process_instance.is_some()
             && !resident.known_windows.contains(&window.id)
-            && (image_of(window.pid).is_some_and(|image| same_file(&image, &resident.image))
-                || activated_since(window.pid, started_ms))
+            && matches_resident(
+                image_of(window.pid).as_deref(),
+                resident
+                    .package_family
+                    .as_ref()
+                    .and_then(|_| package_family_name(window.pid))
+                    .as_deref(),
+                &resident.image,
+                resident.package_family.as_deref(),
+            )
     })
 }
 
-fn activated_since(pid: ProcessId, since_ms: u64) -> bool {
-    has_package_identity(pid) && started_ms_of(pid.get()).is_some_and(|started| started >= since_ms)
+fn matches_resident(
+    candidate_image: Option<&Path>,
+    candidate_family: Option<&str>,
+    resident_image: &Path,
+    resident_family: Option<&str>,
+) -> bool {
+    candidate_image.is_some_and(|image| same_file(image, resident_image))
+        || resident_family.is_some_and(|family| {
+            candidate_family.is_some_and(|candidate| candidate.eq_ignore_ascii_case(family))
+        })
 }
 
 #[cfg(test)]

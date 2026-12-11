@@ -104,9 +104,67 @@ fn a_forwardable_launch_looks_for_the_image_its_process_runs() {
 }
 
 #[test]
-fn a_process_without_a_package_identity_is_not_an_activated_application() {
+fn a_matching_image_is_considered_the_same_launch_target() {
+    let resident = std::env::current_exe().expect("the test knows its own image");
+
+    assert!(matches_resident(
+        Some(&resident),
+        None,
+        &resident,
+        Some("family")
+    ));
+}
+
+#[test]
+fn an_unpackaged_launch_rejects_a_different_packaged_image() {
+    let resident = std::env::current_exe().expect("the test knows its own image");
+    let candidate = resident.with_file_name("different.exe");
+
+    assert!(!matches_resident(
+        Some(&candidate),
+        Some("family"),
+        &resident,
+        None
+    ));
+}
+
+#[test]
+fn packaged_launches_match_across_images_when_the_family_matches_case_insensitively() {
+    let resident = std::env::current_exe().expect("the test knows its own image");
+    let candidate = resident.with_file_name("different.exe");
+
+    assert!(matches_resident(
+        Some(&candidate),
+        Some("contoso.app"),
+        &resident,
+        Some("CONTOSO.APP")
+    ));
+}
+
+#[test]
+fn packaged_launches_reject_different_or_missing_families() {
+    let resident = std::env::current_exe().expect("the test knows its own image");
+    let candidate = resident.with_file_name("different.exe");
+
+    assert!(!matches_resident(
+        Some(&candidate),
+        Some("contoso.app"),
+        &resident,
+        Some("other.app")
+    ));
+    assert!(!matches_resident(
+        Some(&candidate),
+        None,
+        &resident,
+        Some("contoso.app")
+    ));
+}
+
+#[test]
+fn the_current_process_has_no_package_family_name() {
     let pid = ProcessId::from(std::process::id());
-    assert!(!activated_since(pid, 0));
+
+    assert_eq!(package_family_name(pid), None);
 }
 
 #[test]
