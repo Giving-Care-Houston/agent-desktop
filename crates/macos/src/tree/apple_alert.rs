@@ -71,7 +71,8 @@ fn has_button(node: &AlertNode, title: &str, depth: usize) -> bool {
                 .any(|c| has_button(c, title, depth + 1)))
 }
 
-/// The Apple alert this window is, or None for any other alert.
+/// The Apple alert this window is, or None for any other alert. A sign-in request must open with
+/// Apple's exact title, so another alert that only mentions it in its text is never answered.
 pub(crate) fn classify(window: &AlertNode) -> Option<AppleAlert> {
     let text = alert_text(window);
     let lower = text.to_lowercase();
@@ -80,7 +81,8 @@ pub(crate) fn classify(window: &AlertNode) -> Option<AppleAlert> {
             return Some(AppleAlert::Code(code));
         }
     }
-    if SIGN_IN_TITLES.iter().any(|title| lower.contains(title)) && has_button(window, "Allow", 0) {
+    let first_line = text.lines().next().unwrap_or("").trim().to_lowercase();
+    if SIGN_IN_TITLES.contains(&first_line.as_str()) && has_button(window, "Allow", 0) {
         return Some(AppleAlert::SignInRequest);
     }
     None

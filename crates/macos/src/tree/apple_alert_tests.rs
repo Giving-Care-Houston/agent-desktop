@@ -135,3 +135,13 @@ fn text_deeper_than_six_levels_is_not_read() {
     }
     assert_eq!(alert_text(&node("AXWindow", "", vec![deep])), "");
 }
+
+#[test]
+fn another_alert_quoting_the_sign_in_title_with_an_allow_button_is_left_alone() {
+    let alert = window(vec![
+        text("Helper would like to continue"),
+        text("Apple Account Sign in Requested"),
+        button("Allow"),
+    ]);
+    assert_eq!(classify(&alert), None);
+}
