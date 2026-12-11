@@ -1,8 +1,7 @@
 //! The toplevel handles a compositor lists, read once per call. Properties:
 //! the foreign-toplevel manager is bound where advertised and the list
-//! protocol otherwise; a compositor that advertises neither is "no list" and
-//! a missing socket or a registry read that does not finish is an error, so
-//! only an answered registry can stand for an unpublished list; an advertised manager with no
+//! protocol otherwise; a compositor that advertises neither, a missing socket
+//! and a broken stream are "no answer"; an advertised manager with no
 //! toplevel is an empty list; a handle that closed inside the read is dropped;
 //! nothing survives the call, because the connection ends with it. The handles
 //! carry a title and an app id and nothing that proves which window they name.
@@ -29,7 +28,6 @@ use wayland_protocols_wlr::foreign_toplevel::v1::client::zwlr_foreign_toplevel_m
 use super::toplevel_hint::{HintMatch, ToplevelHint, activated_agrees, classify};
 use crate::system::display::session_capabilities::{DesktopTransport, SessionCapabilities};
 use crate::system::display::wayland_registry::{HoldsRegistry, Link, RegistryRecord, open};
-use crate::system::menu::overview::overview_open;
 
 const MANAGER_INTERFACE: &str = "zwlr_foreign_toplevel_manager_v1";
 const LIST_INTERFACE: &str = "ext_foreign_toplevel_list_v1";
@@ -37,20 +35,16 @@ const MANAGER_VERSION: u32 = 3;
 const LIST_VERSION: u32 = 1;
 const HINT_READ: std::time::Duration = std::time::Duration::from_millis(500);
 
-/// The open toplevels of the compositor on `path`, or `None` when its registry
-/// answered and advertises neither protocol. No answer is an error.
+/// The open toplevels of the compositor on `path`, or `None` when nothing
+/// there answers or neither protocol is advertised.
 pub(crate) fn read_path(
     path: &Path,
     deadline: Deadline,
 ) -> Result<Option<Vec<ToplevelHint>>, AdapterError> {
     match open::<State>(path, deadline)? {
         Some(link) => read_handles(link, deadline),
-        None => Err(no_answer()),
+        None => Ok(None),
     }
-}
-
-fn no_answer() -> AdapterError {
-    AdapterError::timeout("The compositor did not finish listing its toplevels")
 }
 
 /// How far the window ties to a toplevel handle on a Wayland desktop; a read
@@ -69,20 +63,15 @@ pub(crate) fn hint_for(
     }
 }
 
-/// Whether the compositor's own record agrees the toplevel titled `title` is
-/// the activated one. A compositor that lists toplevels answers through its
-/// activation state. One that publishes no toplevel protocol, as Mutter does,
-/// answers through GNOME Shell's record that no Overview holds the keyboard
-/// away from the windows. No Wayland transport, an unreadable list or no
-/// record at all cannot prove it.
+/// Whether the compositor's activated toplevel is the one titled `title`. No
+/// Wayland transport, no answer, or no activation state cannot prove it.
 pub(crate) fn activated_for(caps: &SessionCapabilities, title: &str, deadline: Deadline) -> bool {
     let DesktopTransport::Wayland(path) = caps.desktop() else {
         return false;
     };
     match read_path(path, deadline.capped(HINT_READ)) {
         Ok(Some(handles)) => activated_agrees(title, &handles),
-        Ok(None) => overview_open() == Some(false),
-        Err(_) => false,
+        _ => false,
     }
 }
 
@@ -92,7 +81,7 @@ fn read_handles(
 ) -> Result<Option<Vec<ToplevelHint>>, AdapterError> {
     let mut state = State::default();
     if !link.roundtrip(&mut state, deadline)? {
-        return Err(no_answer());
+        return Ok(None);
     }
     let qh = link.handle();
     let manager = state.record.advertised(MANAGER_INTERFACE).first().copied();
@@ -111,7 +100,7 @@ fn read_handles(
                     .bind(global, version.min(LIST_VERSION), &qh, ())
             });
     if !link.roundtrip(&mut state, deadline)? {
-        return Err(no_answer());
+        return Ok(None);
     }
     Ok(Some(
         state

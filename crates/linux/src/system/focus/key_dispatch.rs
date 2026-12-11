@@ -154,11 +154,8 @@ pub(super) fn focus_verdict(
     }
 }
 
-/// The gate before any key. An X11 route has the display server's answer and
-/// the accessibility bus's focus. A session that cannot activate a window has
-/// no such answer, so it takes a press only when the shared proof shows the
-/// compositor routes the keys to the target; `press_display` has already
-/// refused its headless presses.
+/// Requires display and accessibility focus proof before delivering a key.
+/// Non-X11 routes also require compositor proof of the target window.
 fn require_active(
     keys: &KeyTxn,
     route: &Route,
@@ -277,10 +274,8 @@ pub(super) fn require_display(
     }
 }
 
-/// The display a scoped press runs on. A headless press on a session that
-/// cannot activate a window is refused here, before the process, the consent
-/// surface or the accessibility tree is read: only a headed press accepts the
-/// target's own word on which window receives the keys.
+/// A headless Wayland press cannot activate a window and is refused before the
+/// accessibility tree is read. A headed press still requires compositor focus proof.
 fn press_display(
     caps: &SessionCapabilities,
     policy: InteractionPolicy,

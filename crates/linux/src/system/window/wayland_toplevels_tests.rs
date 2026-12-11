@@ -187,15 +187,6 @@ fn a_compositor_that_advertises_neither_protocol_is_no_answer() {
 }
 
 #[test]
-fn a_compositor_that_hangs_up_before_answering_is_an_error_not_no_list() {
-    let (client, compositor) = UnixStream::pair().expect("a socket pair");
-    let thread = spawn_compositor(compositor, |_| {});
-    let link = open_stream::<State>(client).expect("a stream opens");
-    assert!(read_handles(link, deadline()).is_err());
-    thread.join().expect("the compositor thread ends");
-}
-
-#[test]
 #[ignore = "needs a live compositor socket in U23_WAYLAND_SOCKET and frame names in U23_FRAMES; run in the wl lab"]
 fn a_live_compositor_list_classifies_each_frame_name() {
     use crate::system::window::toplevel_hint::classify;

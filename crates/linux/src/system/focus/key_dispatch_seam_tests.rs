@@ -6,11 +6,13 @@ use std::process::{Child, Command, Stdio};
 use agent_desktop_core::{
     Deadline, DeliverySemantics, ErrorCode, InteractionLease, InteractionPolicy, ProcessIdentity,
 };
+use zbus::Connection;
+use zbus::connection::Builder;
 
 use super::*;
 use crate::system::focus::focus_window::seam_world::{Initial, Spec, TITLE, app, with_frame};
 use crate::system::process::process_facts;
-use crate::system::test_support::wayland_wire::serve_toplevels;
+use crate::system::test_support::wayland_wire::{first_round, serve_toplevels};
 use crate::tree::test_support::atspi_seam::{AtspiSeam, Scene, drive};
 use crate::tree::test_support::scripted_tree::{ScriptedApp, ScriptedNode};
 use crate::tree::vocabulary::states::{ACTIVE, SHOWING, VISIBLE};
@@ -59,6 +61,17 @@ fn wayland_gate(scene: &Scene) -> Result<(), AdapterError> {
 /// process that serves the scripted application would leave no window at all.
 struct Compositor {
     child: Child,
+    _shell: Option<Connection>,
+}
+
+struct Shell;
+
+#[zbus::interface(name = "org.gnome.Shell")]
+impl Shell {
+    #[zbus(property)]
+    fn overview_active(&self) -> bool {
+        false
+    }
 }
 
 impl Drop for Compositor {
@@ -97,11 +110,32 @@ fn wayland(
             }
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
+        let shell = handles
+            .as_ref()
+            .filter(|handles| handles.is_empty())
+            .map(|_| {
+                zbus::block_on(
+                    Builder::address(seam.session_address())
+                        .expect("the shell address parses")
+                        .name("org.gnome.Shell")
+                        .expect("the shell name is valid")
+                        .serve_at("/org/gnome/Shell", Shell)
+                        .expect("the shell interface registers")
+                        .build(),
+                )
+                .expect("the shell serves the session bus")
+            });
         let env = vec![
             ("WAYLAND_DISPLAY".to_owned(), COMPOSITOR.to_owned()),
             ("DISPLAY".to_owned(), String::new()),
         ];
-        (Compositor { child }, env)
+        (
+            Compositor {
+                child,
+                _shell: shell,
+            },
+            env,
+        )
     }
 }
 
@@ -132,7 +166,11 @@ fn scripted_compositor_on_demand() {
         if peeked <= 0 {
             continue;
         }
-        serve_toplevels(&mut stream, handles);
+        if handles.is_empty() {
+            first_round(&mut stream, &[]);
+        } else {
+            serve_toplevels(&mut stream, handles);
+        }
         let mut sink = [0u8; 64];
         while matches!(stream.read(&mut sink), Ok(read) if read > 0) {}
     }
@@ -262,6 +300,28 @@ fn a_compositor_that_never_lists_a_toplevel_is_refused() {
         Spec::new(Initial::Client, &[], &[]),
         None,
         |outcome| refused(outcome, "compositor_disagrees"),
+    );
+}
+
+#[test]
+fn a_compositor_that_answers_registry_and_sync_without_foreign_toplevel_is_refused() {
+    run_wayland(
+        "a_compositor_that_answers_registry_and_sync_without_foreign_toplevel_is_refused",
+        Spec::new(Initial::Client, &[], &[]),
+        Some(&[]),
+        |outcome| {
+            let socket = std::path::PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").unwrap())
+                .join(COMPOSITOR);
+            assert!(matches!(
+                crate::system::window::wayland_toplevels::read_path(
+                    &socket,
+                    Deadline::after(10_000).unwrap()
+                ),
+                Ok(None)
+            ));
+            assert_eq!(crate::system::menu::overview::overview_open(), Some(false));
+            refused(outcome, "compositor_disagrees")
+        },
     );
 }
 
