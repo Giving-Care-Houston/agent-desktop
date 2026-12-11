@@ -74,11 +74,23 @@ const CASES: &[Case] = &[
     exiting(case(Launch, Never, Ends::Quiet, (100, 450)), 150),
 ];
 
-fn after(desk: &Arc<Desk>, ms: u64, change: impl FnOnce(&Desk) + Send + 'static) {
+type Event = Box<dyn FnOnce(&Desk) + Send>;
+
+fn schedule(desk: &Arc<Desk>, mut events: Vec<(u64, Event)>) {
+    if events.is_empty() {
+        return;
+    }
+    events.sort_by_key(|(ms, _)| *ms);
     let desk = Arc::clone(desk);
     std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(ms));
-        change(&desk);
+        let start = Instant::now();
+        for (ms, change) in events {
+            let target = Duration::from_millis(ms);
+            if let Some(remaining) = target.checked_sub(start.elapsed()) {
+                std::thread::sleep(remaining);
+            }
+            change(&desk);
+        }
     });
 }
 
@@ -88,23 +100,31 @@ fn every_helper_watch_case_ends_as_the_table_says() {
         let desk = Arc::new(Desk::new(true));
         let (_, pending, lease) = run(&desk, case.wait, 5_000);
         drop(lease);
+        let mut events: Vec<(u64, Event)> = Vec::new();
         match case.appears {
             Appears::Never => {}
-            Appears::Quiet(ms) => after(&desk, ms, |desk| {
-                let mut view = front("user", &["user", "child"]);
-                view.owners = vec![1, 300];
-                *desk.now.lock().unwrap() = view;
-            }),
-            Appears::Focused(ms) => after(&desk, ms, |desk| {
-                *desk.now.lock().unwrap() = front("child", &["user", "child"]);
-            }),
+            Appears::Quiet(ms) => events.push((
+                ms,
+                Box::new(|desk| {
+                    let mut view = front("user", &["user", "child"]);
+                    view.owners = vec![1, 300];
+                    *desk.now.lock().unwrap() = view;
+                }),
+            )),
+            Appears::Focused(ms) => events.push((
+                ms,
+                Box::new(|desk| {
+                    *desk.now.lock().unwrap() = front("child", &["user", "child"]);
+                }),
+            )),
         }
         if let Front::ForeignTakesIt(ms) = case.front {
-            after(&desk, ms, Desk::other_takes_front);
+            events.push((ms, Box::new(Desk::other_takes_front)));
         }
         if let Some(ms) = case.exits_at {
-            after(&desk, ms, |desk| desk.kids.lock().unwrap().clear());
+            events.push((ms, Box::new(|desk| desk.kids.lock().unwrap().clear())));
         }
+        schedule(&desk, events);
         let started = Instant::now();
         let resolution = pending.unwrap().finish(&*desk);
         let waited = started.elapsed().as_millis() as u64;
