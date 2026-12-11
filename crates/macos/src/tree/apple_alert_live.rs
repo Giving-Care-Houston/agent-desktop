@@ -18,116 +18,127 @@ pub(crate) struct OpenAlert {
     pub(crate) pid: i32,
     pub(crate) index: usize,
     pub(crate) node: AlertNode,
-    element: AXElement,
 }
 
-fn pids_named(name: &str) -> Vec<i32> {
-    std::process::Command::new("/usr/bin/pgrep")
+/// `pgrep -x name`; exit 1 is "no such process", any other failure is an error, never an empty list.
+fn pids_named(name: &str) -> Result<Vec<i32>, AdapterError> {
+    let out = std::process::Command::new("/usr/bin/pgrep")
         .args(["-x", name])
         .output()
-        .map(|out| {
-            String::from_utf8_lossy(&out.stdout)
-                .split_whitespace()
-                .filter_map(|pid| pid.parse().ok())
-                .collect()
-        })
-        .unwrap_or_default()
+        .map_err(|error| AdapterError::internal(format!("pgrep could not run: {error}")))?;
+    match out.status.code() {
+        Some(0) => Ok(String::from_utf8_lossy(&out.stdout)
+            .split_whitespace()
+            .filter_map(|pid| pid.parse().ok())
+            .collect()),
+        Some(1) => Ok(Vec::new()),
+        _ => Err(AdapterError::internal(format!(
+            "pgrep could not list processes: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ))),
+    }
 }
 
+/// Every `AXWindow` child of every drawing process, as (pid, index, window). The application's
+/// `AXWindows` list leaves these windows out, so they are read from `AXChildren`.
+fn drawing_windows(deadline: Deadline) -> Result<Vec<(i32, usize, AXElement)>, AdapterError> {
+    let mut windows = Vec::new();
+    for name in DRAWING_PROCESSES {
+        for pid in pids_named(name)? {
+            let app = element_for_pid(pid);
+            let mut index = 0;
+            for child in surface_read::elements(&app, "AXChildren", deadline)? {
+                if surface_read::string(&child, "AXRole", deadline)?.as_deref() == Some("AXWindow")
+                {
+                    index += 1;
+                    windows.push((pid, index, child));
+                }
+            }
+        }
+    }
+    Ok(windows)
+}
+
+/// Reads `element` into an `AlertNode`, keeping the first "Allow" button it meets in `allow`, so a
+/// press acts on the very button the classification read. Text and buttons are leaves: their
+/// children are not read.
 fn read_node(
     element: &AXElement,
     depth: usize,
     deadline: Deadline,
+    allow: &mut Option<AXElement>,
 ) -> Result<AlertNode, AdapterError> {
     let role = surface_read::string(element, "AXRole", deadline)?.unwrap_or_default();
     let label = match role.as_str() {
         "AXStaticText" => surface_read::string(element, "AXValue", deadline)?,
         "AXButton" => surface_read::string(element, "AXTitle", deadline)?,
         _ => None,
-    };
+    }
+    .unwrap_or_default();
+    if role == "AXButton" && label == "Allow" && allow.is_none() {
+        *allow = Some(element.clone());
+    }
     let mut children = Vec::new();
-    if depth < MAX_DEPTH {
+    if depth < MAX_DEPTH && role != "AXStaticText" && role != "AXButton" {
         for child in surface_read::elements(element, "AXChildren", deadline)? {
-            children.push(read_node(&child, depth + 1, deadline)?);
+            children.push(read_node(&child, depth + 1, deadline, allow)?);
         }
     }
     Ok(AlertNode {
         role,
-        label: label.unwrap_or_default(),
+        label,
         children,
     })
 }
 
-/// Every window the drawing processes show right now, read from the application's `AXChildren`
-/// (their `AXWindows` list leaves these windows out).
+/// Every window the drawing processes show right now, with its text.
 pub(crate) fn open_alerts() -> Result<Vec<OpenAlert>, AdapterError> {
     let deadline = Deadline::after(READ_TIMEOUT_MS)?;
     let mut alerts = Vec::new();
-    for pid in DRAWING_PROCESSES.iter().flat_map(|name| pids_named(name)) {
-        let app = element_for_pid(pid);
-        let mut index = 0;
-        for child in surface_read::elements(&app, "AXChildren", deadline)? {
-            if surface_read::string(&child, "AXRole", deadline)?.as_deref() != Some("AXWindow") {
-                continue;
-            }
-            index += 1;
-            let node = read_node(&child, 0, deadline)?;
-            alerts.push(OpenAlert {
-                pid,
-                index,
-                node,
-                element: child,
-            });
-        }
+    for (pid, index, window) in drawing_windows(deadline)? {
+        let node = read_node(&window, 0, deadline, &mut None)?;
+        alerts.push(OpenAlert { pid, index, node });
     }
     Ok(alerts)
 }
 
-fn allow_button(
-    element: &AXElement,
-    depth: usize,
-    deadline: Deadline,
-) -> Result<Option<AXElement>, AdapterError> {
-    let role = surface_read::string(element, "AXRole", deadline)?;
-    if role.as_deref() == Some("AXButton")
-        && surface_read::string(element, "AXTitle", deadline)?.as_deref() == Some("Allow")
-    {
-        return Ok(Some(element.clone()));
-    }
-    if depth < MAX_DEPTH {
-        for child in surface_read::elements(element, "AXChildren", deadline)? {
-            if let Some(found) = allow_button(&child, depth + 1, deadline)? {
-                return Ok(Some(found));
-            }
-        }
-    }
-    Ok(None)
+fn sign_in_still_open(pid: i32, index: usize) -> Result<bool, AdapterError> {
+    Ok(open_alerts()?.iter().any(|alert| {
+        alert.pid == pid
+            && alert.index == index
+            && classify(&alert.node) == Some(AppleAlert::SignInRequest)
+    }))
 }
 
 /// Why `press_allow` did or did not press.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum PressOutcome {
-    Pressed,
-    /// The window is gone, or it is not Apple's own sign-in request.
+    /// Allow was pressed and a read afterwards no longer finds the sign-in request.
+    Confirmed,
+    /// AXPress was sent, but the sign-in request still reads as open (or AXPress did not answer
+    /// in time); the caller reads again before retrying.
+    Unconfirmed(i32),
+    /// The window is gone, or it is not Apple's own sign-in request: nothing was pressed.
     NotAppleSignIn,
-    /// AXPress answered with this AX error code.
-    Failed(i32),
+    /// AXPress refused with this AX error code: nothing was pressed.
+    Refused(i32),
 }
 
-/// Presses Allow on window `index` of `pid`, only after reading it again and finding Apple's
-/// sign-in request there.
+const AX_ERROR_CANNOT_COMPLETE: i32 = -25204;
+
+/// Presses Allow on window `index` of `pid`, only after reading that window again and finding
+/// Apple's sign-in request there.
 pub(crate) fn press_allow(pid: i32, index: usize) -> Result<PressOutcome, AdapterError> {
-    let Some(alert) = open_alerts()?
+    let deadline = Deadline::after(READ_TIMEOUT_MS)?;
+    let Some((_, _, window)) = drawing_windows(deadline)?
         .into_iter()
-        .find(|alert| alert.pid == pid && alert.index == index)
+        .find(|(p, i, _)| *p == pid && *i == index)
     else {
         return Ok(PressOutcome::NotAppleSignIn);
     };
-    if classify(&alert.node) != Some(AppleAlert::SignInRequest) {
-        return Ok(PressOutcome::NotAppleSignIn);
-    }
-    let deadline = Deadline::after(READ_TIMEOUT_MS)?;
-    let Some(button) = allow_button(&alert.element, 0, deadline)? else {
+    let mut allow = None;
+    let node = read_node(&window, 0, deadline, &mut allow)?;
+    let (Some(AppleAlert::SignInRequest), Some(button)) = (classify(&node), allow) else {
         return Ok(PressOutcome::NotAppleSignIn);
     };
     let action = CFString::new("AXPress");
@@ -136,10 +147,13 @@ pub(crate) fn press_allow(pid: i32, index: usize) -> Result<PressOutcome, Adapte
         action.as_concrete_TypeRef(),
         deadline,
     )?;
-    Ok(if error == 0 {
-        PressOutcome::Pressed
+    if error != 0 && error != AX_ERROR_CANNOT_COMPLETE {
+        return Ok(PressOutcome::Refused(error));
+    }
+    Ok(if sign_in_still_open(pid, index)? {
+        PressOutcome::Unconfirmed(error)
     } else {
-        PressOutcome::Failed(error)
+        PressOutcome::Confirmed
     })
 }
 
@@ -180,16 +194,20 @@ pub fn entry(args: &[String]) -> i32 {
         }),
         ["press", pid, index] => match (pid.parse(), index.parse()) {
             (Ok(pid), Ok(index)) => press_allow(pid, index).map(|outcome| match outcome {
-                PressOutcome::Pressed => {
+                PressOutcome::Confirmed => {
                     println!("pressed");
                     0
+                }
+                PressOutcome::Unconfirmed(error) => {
+                    println!("press sent (AX {error}) but the sign-in request still reads as open; read again before retrying");
+                    3
                 }
                 PressOutcome::NotAppleSignIn => {
                     println!("not pressed: that alert is gone or is not Apple's sign-in request");
                     1
                 }
-                PressOutcome::Failed(error) => {
-                    println!("not pressed: AXPress failed with AX error {error}");
+                PressOutcome::Refused(error) => {
+                    println!("not pressed: AXPress refused with AX error {error}");
                     1
                 }
             }),
